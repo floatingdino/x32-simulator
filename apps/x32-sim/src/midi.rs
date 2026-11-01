@@ -453,22 +453,42 @@ pub fn start(
     }
 }
 
-/// [`start`] for the daemon: logs the outcome; `None` when MIDI is unavailable.
-pub fn start_daemon(console: &crate::osc::ConsoleState) -> Option<MidiHandle> {
-    let log: LogFn = Arc::new(|m: &str| eprintln!("{m}"));
-    match start(console.store.clone(), console.library.clone(), log) {
-        Ok(h) => {
-            println!(
-                "midi: input \"{PORT_NAME}\" (X32 MIDI assignments; enable in X32-Edit \
-                 Setup > Remote: MIDI In/Out + MIDI Receive)"
-            );
-            Some(h)
-        }
-        Err(e) => {
-            eprintln!("midi off: {e}");
-            None
+/// The daemon's MIDI input, created on a background thread so CoreMIDI's client set-up never
+/// delays the OSC server or the audio start. Dropping it disposes the port (if created).
+pub struct DaemonMidi(Option<JoinHandle<Option<MidiHandle>>>);
+
+impl Drop for DaemonMidi {
+    fn drop(&mut self) {
+        match self.0.take() {
+            // a CoreMIDI set-up still hanging at exit is left behind rather than blocking it
+            Some(t) if t.is_finished() => drop(t.join()),
+            _ => {}
         }
     }
+}
+
+/// [`start`] for the daemon, logging the outcome.
+pub fn start_daemon(console: &crate::osc::ConsoleState) -> DaemonMidi {
+    let (store, library) = (console.store.clone(), console.library.clone());
+    let t = std::thread::Builder::new()
+        .name("x32-midi-setup".into())
+        .spawn(move || {
+            let log: LogFn = Arc::new(|m: &str| eprintln!("{m}"));
+            match start(store, library, log) {
+                Ok(h) => {
+                    println!(
+                        "midi: input \"{PORT_NAME}\" (X32 MIDI assignments; enable in X32-Edit \
+                         Setup > Remote: MIDI In/Out + MIDI Receive)"
+                    );
+                    Some(h)
+                }
+                Err(e) => {
+                    eprintln!("midi off: {e}");
+                    None
+                }
+            }
+        });
+    DaemonMidi(t.ok())
 }
 
 /// Worker only, no port (tests: drive it with [`MidiHandle::inject`]).
