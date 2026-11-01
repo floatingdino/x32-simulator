@@ -23,3 +23,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 ## Log
 - 2026-11-01 coordinator: created.
 - 2026-11-01 agent-X004: started in worktree .claude/worktrees/x004 (branch task/X004). Plan: fetch X32 manual, effects manual, Maillot OSC doc; write signal-flow.md then models.md.
+- 2026-11-01 agent-X004: sources gathered (Maillot OSC doc v0.64 + emulator X32.c fw4.06, X32 manual incl. block diagram p70, M32 manual FX pages, Rivers.scn fw4, X32-Edit 4.4.1 strings). Wrote docs/research/signal-flow.md. Next: models.md.
