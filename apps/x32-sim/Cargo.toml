@@ -9,6 +9,7 @@ publish.workspace = true
 libc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+x32-blocks = { path = "../../crates/x32-blocks" }
 x32-engine = { path = "../../crates/x32-engine" }
 x32-hostio = { path = "../../crates/x32-hostio" }
 x32-shm = { path = "../../crates/x32-shm" }

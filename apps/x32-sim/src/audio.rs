@@ -95,9 +95,12 @@ impl Default for AudioOptions {
 }
 
 impl AudioOptions {
-    /// Build the console for this service (placeholder blocks) and attach the meter bank.
+    /// Build the console for this service with the real X32 strip blocks (X035
+    /// `x32_blocks::assembly::build_console`: input/low cut, gate, dyn, EQ, inserts) and attach
+    /// the meter bank.
     fn build_console(&self, rate: u32, wi: Option<&WorkInterval>) -> Result<Console, String> {
-        let mut c = Console::placeholder(self.console_config(rate, wi))
+        // the key bank lives on in the strips that publish / read it
+        let (mut c, _keys) = x32_blocks::assembly::build_console(self.console_config(rate, wi))
             .map_err(|e| format!("building the console: {e}"))?;
         if let Some(m) = &self.meters {
             c.set_meters(m.0.clone());
@@ -994,7 +997,9 @@ mod tests {
             "card out 1 = AES50-B 1 (stage box), not the DAW"
         );
         let p = peak(&peaks, 0, 0);
-        assert!((0.09..=0.13).contains(&p), "P16 14: peak {p}");
+        // real strip processing (X035): ch 24's compressor (Rivers: on, -35 dB, 3:1) pulls the
+        // -20 dBFS tone down
+        assert!((0.03..0.095).contains(&p), "P16 14: peak {p}");
         assert_eq!(peak(&peaks, 0, 1), 0.0, "P16 15");
         let rep = host.report();
         assert!(!rep.attached, "detached after the run");
@@ -1089,5 +1094,230 @@ mod tests {
         daw.join().unwrap();
         svc.shutdown(&mut hostio);
         assert!(!hostio.is_attached());
+    }
+
+    /// X024: store lines for a unity passthrough console: PLAY routing (card in N -> In N),
+    /// ch N <- In N, on, fader "0 dB", no processing (power-on), card out 1-32 <- Out 1-16 + P16
+    /// 1-16, whose sources are ch 1-32 at `tap` (`PRE`: after the whole strip chain, before the
+    /// fader; `POST`: after the fader), `invert` field `ON` for an inverted path.
+    pub(crate) fn unity_lines(tap: &str, invert: bool) -> Vec<String> {
+        let inv = if invert { "ON" } else { "OFF" };
+        let mut l = vec![
+            "/config/routing PLAY".to_string(),
+            "/config/routing/PLAY CARD1-8 CARD9-16 CARD17-24 CARD25-32 AUX1-4".into(),
+            "/config/routing/CARD OUT1-8 OUT9-16 P161-8 P169-16".into(),
+        ];
+        for n in 1..=32 {
+            l.push(format!("/ch/{n:02}/config \"\" 1 RD {n}"));
+            l.push(format!("/ch/{n:02}/mix/fader 0"));
+            l.push(format!("/ch/{n:02}/mix/on ON"));
+        }
+        for n in 1..=16 {
+            // output source 26 + k = ch k + 1 (k = 0..31)
+            l.push(format!("/outputs/main/{n:02} {} {tap} {inv}", 25 + n));
+            l.push(format!("/outputs/p16/{n:02} {} {tap} {inv}", 41 + n));
+        }
+        l
+    }
+
+    /// The daemon's console (X025 host, power-on store + `lines`) for a driver session, built
+    /// and warmed up like [`start_session`].
+    fn host_console(lines: &[String]) -> (ConsoleHost, Console) {
+        let mut store = x32_model::power_on();
+        let prep = ConsoleHost::prepare(&mut store);
+        for l in lines {
+            assert!(store.apply_line(l, x32_model::ORIGIN_LOCAL).is_ok(), "{l}");
+        }
+        let host = prep.start(Arc::new(store), true);
+        let mut console = opts().build_console(48_000, None).unwrap();
+        host.attach(&mut console).unwrap();
+        console.warm_up(WARM_UP_CYCLES);
+        (host, console)
+    }
+
+    /// X024 milestone: DAW -> driver ring -> daemon service -> the daemon's console (real X035
+    /// strip blocks at their power-on settings: trim 0 dB, low cut / gate / dyn off, EQ flat) with
+    /// card in N -> ch N -> Out / P16 N -> card out N -> driver ring -> DAW, all
+    /// 32 channels **bit-exact**; the round trip (DAW output -> DAW input) is exactly the
+    /// driver's input delay (128 frames = 2.67 ms at 48 kHz), which the driver reports to the
+    /// HAL as input latency so the DAW compensates it. The engine block adds nothing: blocks are
+    /// processed in place inside that window. The inverted variant proves the path runs
+    /// through the routed strips (the driver's own loopback is +1).
+    ///
+    /// Bit-exact holds for the strip's `PRE` tap (direct out after the strip chain). Through the
+    /// fader (`POST`) the gain is that of the fader's "0 dB" step: the X32 fader has 1024 steps
+    /// and 0 dB (float 0.75) falls between steps 767 and 768, so step 767 = -0.0098 dB
+    /// (x 0.99887), as the console's own step table gives.
+    #[test]
+    fn driver_ring_unity_strips_bit_exact() {
+        // fader law above -10 dB: dB = 40 f - 30, f = step / 1023
+        let fader_0db = 10f64.powf((40.0 * 767.0 / 1023.0 - 30.0) / 20.0) as f32;
+        for (tap, invert) in [("PRE", false), ("PRE", true), ("POST", false)] {
+            const BUF: usize = 256;
+            let name = TmpName::new();
+            let create = OpenOptions {
+                create: true,
+                ..Default::default()
+            };
+            let drv = DriverSim::new(Segment::open(&name.0, &create).unwrap(), 48_000);
+            let mut link =
+                DaemonLink::attach(&name.0, &OpenOptions::default(), WakeMode::Auto).unwrap();
+            let (host, mut console) = host_console(&unity_lines(tap, invert));
+            let rep = host.report();
+            assert_eq!((rep.switch.as_str(), rep.card_strips), ("PLAY", 32));
+            let mut router = no_router();
+            let delay = drv.segment().header().input_delay_frames as i64;
+            assert_eq!(delay, 128);
+            let g = if invert { -1.0 } else { 1.0 };
+            let post = tap == "POST";
+            let mut io = vec![0.0f32; BUF * CHANNELS];
+            let (mut checked, mut bad, mut processed) = (0, 0, 0);
+            let mut first_bad = None;
+            for k in 0..400i64 {
+                let now = k * BUF as i64;
+                let ti = now - BUF as i64;
+                drv.read_input(ti, &mut io, BUF, CHANNELS);
+                for f in 0..BUF {
+                    let src = ti + f as i64 - delay;
+                    if src < BUF as i64 {
+                        continue;
+                    }
+                    checked += 1;
+                    let ok = (0..CHANNELS).all(|c| {
+                        let (y, x) = (io[f * CHANNELS + c], g * sig(c, src));
+                        if post {
+                            (y - fader_0db * x).abs() <= 1e-6
+                        } else {
+                            y == x
+                        }
+                    });
+                    if !ok && first_bad.is_none() {
+                        first_bad = Some((src, io[f * CHANNELS], sig(0, src)));
+                    }
+                    bad += !ok as usize;
+                }
+                let to = now + BUF as i64;
+                for f in 0..BUF {
+                    for c in 0..CHANNELS {
+                        io[f * CHANNELS + c] = sig(c, to + f as i64);
+                    }
+                }
+                drv.write_output(to, &io, BUF, CHANNELS);
+                link.heartbeat();
+                processed += service(&mut link, &mut console, &mut router);
+            }
+            assert!(checked > 90_000, "{checked}");
+            assert_eq!(
+                bad, 0,
+                "{tap} invert {invert}: first mismatch {first_bad:?}"
+            );
+            assert!(processed >= 399 * BUF);
+            assert_eq!(link.stats().underruns, 0);
+            host.detach(&mut console);
+        }
+    }
+
+    /// X024 milestone, Rivers virtual-soundcheck path in driver mode: a DAW plays 32 tracks
+    /// (card in N = 1 kHz at 0.01 N peak) through the driver ring into the daemon's console with
+    /// Rivers.scn as saved (`REC`, virtual soundcheck on, so ch N <- card in N), DCAs switched
+    /// on (the scene has them off); the FOH mix (main LR -> mtx 1/2 "Tops L/R" -> Out 15/16 ->
+    /// local XLR 15/16) and the in-ear click (ch 23 -> P16 15) reach a simulated host device;
+    /// card outs still carry the (silent) stage box, never the DAW's own playback. The bridge
+    /// reports its latency.
+    #[test]
+    fn driver_rivers_soundcheck_mix_reaches_host_output() {
+        let name = TmpName::new();
+        let create = OpenOptions {
+            create: true,
+            ..Default::default()
+        };
+        let drv = DriverSim::new(Segment::open(&name.0, &create).unwrap(), 48_000);
+        drv.begin_epoch(48_000);
+        let mut store = x32_model::power_on();
+        let prep = ConsoleHost::prepare(&mut store);
+        let rivers =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/Rivers.scn");
+        crate::osc::load_scene_file(&store, &rivers).unwrap();
+        for d in 1..=8 {
+            store
+                .apply_line(&format!("/dca/{d} ON"), x32_model::ORIGIN_LOCAL)
+                .unwrap();
+        }
+        let host = prep.start(Arc::new(store), true);
+        let (f, peaks) = fake_devices();
+        let mut hostio = HostIo::new(
+            routes(&[r#"local/15-16 -> "FOH" 1/2"#, r#"p16/15 -> "IEM" 1"#]),
+            Some(f),
+        );
+        let mut svc = DriverService::new(
+            &AudioOptions {
+                shm_name: name.0.clone(),
+                ..opts()
+            },
+            Some(host.clone()),
+        );
+        let mut log = |_: &str| {};
+        let stop = Arc::new(AtomicBool::new(false));
+        let st = stop.clone();
+        let card_out_peak = Arc::new(AtomicU32::new(0));
+        let cop = card_out_peak.clone();
+        let daw = std::thread::spawn(move || {
+            let mut io = vec![0.0f32; 256 * CHANNELS];
+            let mut back = vec![0.0f32; 256 * CHANNELS];
+            let mut k = 0i64;
+            let t0 = Instant::now();
+            while !st.load(Relaxed) {
+                drv.read_input((k - 1) * 256, &mut back, 256, CHANNELS);
+                let p = back.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+                cop.fetch_max(p.to_bits(), Relaxed);
+                for f in 0..256 {
+                    let t = ((k + 1) * 256 + f as i64) as f32 / 48_000.0;
+                    let x = (std::f32::consts::TAU * 1000.0 * t).sin();
+                    for c in 0..CHANNELS {
+                        io[f * CHANNELS + c] = 0.01 * (c + 1) as f32 * x;
+                    }
+                }
+                drv.write_output((k + 1) * 256, &io, 256, CHANNELS);
+                k += 1;
+                let due = t0 + Duration::from_secs_f64(k as f64 * 256.0 / 48_000.0);
+                if let Some(d) = due.checked_duration_since(Instant::now()) {
+                    std::thread::sleep(d);
+                }
+            }
+        });
+        let end = Instant::now() + Duration::from_millis(1500);
+        while Instant::now() < end {
+            svc.poll(&mut hostio, &mut log);
+            hostio.tick();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let rep = svc.report(&hostio);
+        let routing = host.report();
+        stop.store(true, Relaxed);
+        daw.join().unwrap();
+        svc.shutdown(&mut hostio);
+        assert!(rep.attached && rep.frames > 0, "{rep:?}");
+        assert_eq!(
+            (routing.switch.as_str(), routing.soundcheck_strips),
+            ("REC", 32)
+        );
+        let (foh_l, foh_r, iem) = (peak(&peaks, 0, 0), peak(&peaks, 0, 1), peak(&peaks, 1, 0));
+        assert!(foh_l > 0.01 && foh_r > 0.01, "FOH {foh_l} {foh_r}");
+        assert!(iem > 0.01, "IEM click {iem}");
+        assert_eq!(
+            f32::from_bits(card_out_peak.load(Relaxed)),
+            0.0,
+            "card outs carry the stage box, not the DAW"
+        );
+        for b in &rep.bridges {
+            eprintln!("{b:?}");
+            let lat = b.latency_ms.expect("bridge running");
+            // ring target (burst + device buffer + 5 ms margin) + resampler delay
+            assert!(lat > 5.0 && lat < 25.0, "{b:?}");
+            eprintln!(
+                "bridge {} latency {lat:.2} ms ({} target {:.2} ms)",
+                b.device, b.state, b.target_ms
+            );
+        }
     }
 }
