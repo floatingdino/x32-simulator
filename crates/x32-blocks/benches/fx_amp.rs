@@ -77,7 +77,11 @@ fn bench_amp(c: &mut Criterion) {
     for (t, busy, p) in [("AMP", AMP_BUSY, 1u16), ("DRV", DRV_BUSY, 7u16)] {
         let mut m = build(t, busy);
         let mut k = 0usize;
-        let (lo, hi) = if t == "AMP" { (0.0, 10.0) } else { (50.0, 400.0) };
+        let (lo, hi) = if t == "AMP" {
+            (0.0, 10.0)
+        } else {
+            (50.0, 400.0)
+        };
         g.bench_function(format!("{}_gliding_stereo_64", t.to_lowercase()), |b| {
             b.iter(|| {
                 let o = (k % 16) * 2 * BLOCK;

@@ -36,7 +36,7 @@ use x32_dsp::oversample::Oversampler4x;
 use x32_dsp::shaper::{Adaa2, Curve};
 use x32_dsp::smooth::{one_pole_coeff, OnePoleSmoother};
 
-use super::{db, sanitize, Align, Fo, CHUNK, OS, SMOOTH_S};
+use super::{db, sanitize, Align, Fo, Onset, CHUNK, OS, SMOOTH_S};
 use crate::fx::{FxModel, ParamBank};
 
 /// Parameter positions (one half / the stereo type).
@@ -61,7 +61,7 @@ pub const OS_DELAY: usize = 6;
 /// Latency (base-rate samples): 45.5 (oversampler) + 6 / 4.
 pub const AMP_LATENCY: usize = 47;
 /// Make-up gain (dB) putting the defaults near the input level [I].
-pub const MAKEUP_DB: f64 = -16.0;
+pub const MAKEUP_DB: f64 = -22.0;
 /// Cabinet on/off cross-fade time constant (s).
 pub const CAB_XFADE_S: f64 = 0.01;
 /// Biquads in the cabinet.
@@ -266,6 +266,7 @@ pub struct GuitarAmp {
     ch: [Chan; 2],
     os: [Oversampler4x; 2],
     hi: [Vec<f32>; 2],
+    onset: Onset,
     work: [[f64; WORK]; 2],
 }
 
@@ -286,6 +287,7 @@ impl GuitarAmp {
             ch: [Chan::default(); 2],
             os: [Oversampler4x::new(chunk), Oversampler4x::new(chunk)],
             hi: [vec![0.0; OS * chunk], vec![0.0; OS * chunk]],
+            onset: Onset::new(fs, AMP_LATENCY),
             work: [[0.0; WORK]; 2],
         };
         let fo = fs * OS as f64;
@@ -374,6 +376,8 @@ impl GuitarAmp {
         let w_start = self.cab_w;
         let mut w_end = w_start;
         let invn = 1.0 / n as f64;
+        let onset = self.onset;
+        let onset_on = onset.active();
         let cab_c = self.cab_c;
         let cab_active = w_start > 0.0 || cab_target > 0.0;
         for c in 0..N {
@@ -401,7 +405,10 @@ impl GuitarAmp {
                     }
                     y += w * (yc - y);
                 }
-                let out = g0.out + (g1.out - g0.out) * ((i + 1) as f64 * invn);
+                let mut out = g0.out + (g1.out - g0.out) * ((i + 1) as f64 * invn);
+                if onset_on {
+                    out *= onset.gain(i);
+                }
                 *x = (ch.dc.tick(y as f64) * out) as f32;
             }
             if !cab_active || w == 0.0 {
@@ -413,6 +420,7 @@ impl GuitarAmp {
             ch.flush();
         }
         self.cab_w = w_end;
+        self.onset.advance(n);
     }
 }
 
@@ -452,6 +460,7 @@ impl FxModel for GuitarAmp {
         for o in &mut self.os {
             o.reset();
         }
+        self.onset.reset();
         self.design(&cur);
         self.gains = gains(&cur);
         self.cab_w = if self.cab_on { 1.0 } else { 0.0 };

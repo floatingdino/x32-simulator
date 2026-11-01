@@ -156,6 +156,54 @@ impl<const N: usize> Align<N> {
     }
 }
 
+/// Post-reset onset ramp length (s): after `reset` the output fades in over this time, starting
+/// when the first input sample leaves the oversampler (at the latency). Without it the model's
+/// output would start with a step one latency after a type switch's fade-in began.
+pub const ONSET_S: f64 = 0.005;
+
+/// Post-reset onset ramp (see [`ONSET_S`]).
+#[derive(Clone, Copy, Debug)]
+struct Onset {
+    pos: usize,
+    lat: usize,
+    len: usize,
+}
+
+impl Onset {
+    fn new(fs: f64, lat: usize) -> Self {
+        let len = ((ONSET_S * fs) as usize).max(1);
+        Self {
+            pos: lat + len,
+            lat,
+            len,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.pos = 0;
+    }
+
+    #[inline(always)]
+    fn active(&self) -> bool {
+        self.pos < self.lat + self.len
+    }
+
+    /// Gain of sample `i` of the current chunk.
+    #[inline(always)]
+    fn gain(&self, i: usize) -> f64 {
+        let p = self.pos + i;
+        if p < self.lat {
+            0.0
+        } else {
+            ((p - self.lat) as f64 / self.len as f64).min(1.0)
+        }
+    }
+
+    fn advance(&mut self, n: usize) {
+        self.pos = (self.pos + n).min(self.lat + self.len);
+    }
+}
+
 /// Sanitise one input sample (non-finite -> 0, clamp to +-[`IN_LIMIT`]).
 #[inline(always)]
 fn sanitize(x: f32) -> f32 {

@@ -14,22 +14,25 @@
 //! The waveshaper `f(u) = u + r(u)` with the nonlinear remainder
 //!
 //! ```text
-//! r(u) = (1 - o) (L(u) - u) + o (tanh u - u) + e K tanh^2 u,   L(u) = u / sqrt(1 + (u/H)^2)
+//! r(u) = (1 - o) (L(u) - u) + o (T(u) - u) + e K T(u)^2,   L(u) = u / sqrt(1 + (u/H)^2),   T(u) = S tanh(u/S)
 //! ```
 //!
 //! * `o` = Odd / 50 (0..1) blends the symmetric (odd-only) saturation from the soft high-headroom
-//!   limiter `L` (`H` = [`HEADROOM`], +12 dBFS) to `tanh`; both are odd functions, so Odd never
-//!   creates even harmonics. `e` = Even / 50 (0..1) adds `K tanh^2 u` ([`EVEN_K`]), an *even*
+//!   limiter `L` (`H` = [`HEADROOM`], +12 dBFS) to the tube-like `T` (`S` = [`SAT`], +6 dBFS); both
+//!   are odd functions, so Odd never creates even harmonics. `e` = Even / 50 (0..1) adds `K T(u)^2`
+//!   ([`EVEN_K`]), an *even*
 //!   function: only even harmonics (and DC, removed by the DC blocker). With Even = 0 the output has
 //!   no even harmonics at all; with the default mix the stage is a classic asymmetric tube curve.
-//! * Small-signal slope is 1 for every Odd / Even setting (`L'(0) = tanh'(0) = 1`, `tanh^2` has 0
+//! * Small-signal slope is 1 for every Odd / Even setting (`L'(0) = T'(0) = 1`, `T^2` has 0
 //!   slope): Drive is gain into the stage, 0..+26 dB ([`DRIVE_DB_MAX`]). Inferred from the X32
 //!   defaults (Drive 25 % with Gain -6.5 dB = unity: 0.25 x 26 dB = 6.5 dB) [I]; the defaults are
 //!   therefore unity gain for small signals, with saturation growing with level and Drive.
 //! * Anti-aliasing: 4x oversampling (`Oversampler4x`) + first-order ADAA of `r` with closed-form
-//!   antiderivatives (`H^2 sqrt(1 + (u/H)^2) - u^2/2`, `ln cosh u - u^2/2`, `K (u - tanh u)`; short
-//!   series near 0). All three curves are analytic (no knee), so their harmonics decay
-//!   exponentially; the linear part `u` bypasses the ADAA (no HF droop). The weights ramp freely
+//!   antiderivatives (`H^2 sqrt(1 + (u/H)^2) - u^2/2`, `S^2 ln cosh(u/S) - u^2/2`,
+//!   `K S^3 (u/S - tanh(u/S))`; short series near 0). All three curves are analytic (no knee), so
+//!   their harmonics decay exponentially (the faster the farther their complex singularities:
+//!   `S` = 2 puts `T`'s at `+-i pi`, which is what keeps the 36th/37th harmonics of 5 kHz that fold
+//!   back from the 4x rate below -80 dBc at full drive); the linear part `u` bypasses the ADAA (no HF droop). The weights ramp freely
 //!   because each component's antiderivative difference is formed separately.
 //! * Latency: 45.5 (oversampler) + 2 / 4 (alignment) = **[`DRV_LATENCY`] = 46** base-rate samples.
 //! * Lo / Hi Cut = 12 dB/oct Butterworth corners [I]; Lo / Hi shelves = RBJ shelves (Q 0.707) with
@@ -40,7 +43,7 @@ use x32_dsp::biquad::{Biquad, Coeffs};
 use x32_dsp::oversample::Oversampler4x;
 use x32_dsp::smooth::OnePoleSmoother;
 
-use super::{db, sanitize, Align, Fo, CHUNK, OS, SMOOTH_S};
+use super::{db, sanitize, Align, Fo, Onset, CHUNK, OS, SMOOTH_S};
 use crate::fx::{FxModel, ParamBank};
 
 /// Parameter positions (one half / the stereo type).
@@ -63,8 +66,10 @@ pub const NP: usize = 10;
 pub const DRIVE_DB_MAX: f64 = 26.0;
 /// Headroom of the clean limiter `L` (linear FS) [I].
 pub const HEADROOM: f64 = 4.0;
-/// Scale of the even generator `K tanh^2 u` at Even = 50 % [I].
-pub const EVEN_K: f64 = 0.5;
+/// Saturation level of the tube curve `T(u) = S tanh(u / S)` (linear FS) [I].
+pub const SAT: f64 = 2.0;
+/// Scale of the even generator `K T(u)^2` at Even = 50 % [I].
+pub const EVEN_K: f64 = 0.25;
 /// Alignment delay (4x samples) making the latency an integer.
 const ALIGN: usize = 2;
 /// Latency (base-rate samples): 45.5 + 2 / 4.
@@ -120,7 +125,7 @@ fn lim_rem(u: f64) -> f64 {
     -0.5 * (u * v) * (u * v) / (s1 * s1)
 }
 
-/// `u - tanh u` for the even generator's antiderivative (`K` applied by the caller).
+/// `u - tanh u` (the even generator's antiderivative in `v = u / S`, `K S^3` applied by the caller).
 #[inline(always)]
 fn even_int(u: f64, t: f64) -> f64 {
     if u.abs() < SERIES {
@@ -129,6 +134,14 @@ fn even_int(u: f64, t: f64) -> f64 {
     } else {
         u - t
     }
+}
+
+/// Antiderivatives of `T(u) - u` and of `T(u)^2`.
+#[inline(always)]
+fn sat_parts(u: f64) -> (f64, f64) {
+    let v = u * (1.0 / SAT);
+    let (tr, t) = lncosh_rem_tanh(v);
+    (SAT * SAT * tr, SAT * SAT * SAT * even_int(v, t))
 }
 
 /// Shaper weights: limiter, tanh, even.
@@ -143,7 +156,7 @@ struct Weights {
 pub fn remainder(u: f64, odd: f64, even: f64) -> f64 {
     let (lim, tan, ev) = (1.0 - odd, odd, even * EVEN_K);
     let l = u / (1.0 + (u / HEADROOM).powi(2)).sqrt();
-    let t = u.tanh();
+    let t = SAT * (u / SAT).tanh();
     lim * (l - u) + tan * (t - u) + ev * t * t
 }
 
@@ -164,9 +177,8 @@ struct Shaper {
 impl Shaper {
     #[inline(always)]
     fn tick(&mut self, u: f64, w: Weights) -> f64 {
-        let (tr, t) = lncosh_rem_tanh(u);
+        let (tr, er) = sat_parts(u);
         let lr = lim_rem(u);
-        let er = even_int(u, t);
         let dx = u - self.x1;
         let r = if dx.abs() > ADAA_EPS * (1.0 + u.abs()) {
             (w.lim * (lr - self.l1) + w.tanh * (tr - self.t1) + w.even * (er - self.e1)) / dx
@@ -259,6 +271,7 @@ pub struct TubeStage {
     ch: [Chan; 2],
     os: [Oversampler4x; 2],
     hi: [Vec<f32>; 2],
+    onset: Onset,
 }
 
 impl TubeStage {
@@ -275,6 +288,7 @@ impl TubeStage {
             ch: [Chan::default(); 2],
             os: [Oversampler4x::new(chunk), Oversampler4x::new(chunk)],
             hi: [vec![0.0; OS * chunk], vec![0.0; OS * chunk]],
+            onset: Onset::new(fs, DRV_LATENCY),
         };
         for c in &mut m.ch {
             c.dc.set(Fo::highpass(fs, DC_HZ));
@@ -316,8 +330,9 @@ impl TubeStage {
         let nh = OS * n;
         let inv = 1.0 / nh as f64;
         let invn = 1.0 / n as f64;
-        for c in 0..N {
-            let buf = &mut *bufs[c];
+        let onset = self.onset;
+        let onset_on = onset.active();
+        for (c, buf) in bufs.into_iter().enumerate() {
             let ch = &mut self.ch[c];
             for x in buf.iter_mut() {
                 let mut y = sanitize(*x);
@@ -346,11 +361,15 @@ impl TubeStage {
                 for b in &mut ch.post {
                     y = b.tick(y);
                 }
-                let out = g0.out + (g1.out - g0.out) * ((i + 1) as f64 * invn);
+                let mut out = g0.out + (g1.out - g0.out) * ((i + 1) as f64 * invn);
+                if onset_on {
+                    out *= onset.gain(i);
+                }
                 *x = (ch.dc.tick(y as f64 * out)) as f32;
             }
             ch.flush();
         }
+        self.onset.advance(n);
     }
 }
 
@@ -389,6 +408,7 @@ impl FxModel for TubeStage {
         for o in &mut self.os {
             o.reset();
         }
+        self.onset.reset();
         self.design(&cur);
         self.gains = gains(&cur);
     }
@@ -440,8 +460,14 @@ mod tests {
         }
         for (p, &(lo, hi)) in RANGE.iter().enumerate() {
             let vals: Vec<f32> = s.params[p].values(2).collect();
-            assert!((vals[0] - lo).abs() < 1e-3 * hi.abs().max(1.0), "{p}: {vals:?}");
-            assert!((vals[1] - hi).abs() < 1e-3 * hi.abs().max(1.0), "{p}: {vals:?}");
+            assert!(
+                (vals[0] - lo).abs() < 1e-3 * hi.abs().max(1.0),
+                "{p}: {vals:?}"
+            );
+            assert!(
+                (vals[1] - hi).abs() < 1e-3 * hi.abs().max(1.0),
+                "{p}: {vals:?}"
+            );
         }
         assert_eq!(TypeSpec::by_token("DRV2").unwrap().len(), 2 * NP);
     }
@@ -456,8 +482,8 @@ mod tests {
                 even: even * EVEN_K,
             };
             let big = |u: f64| {
-                let (tr, t) = lncosh_rem_tanh(u);
-                w.lim * lim_rem(u) + w.tanh * tr + w.even * even_int(u, t)
+                let (tr, er) = sat_parts(u);
+                w.lim * lim_rem(u) + w.tanh * tr + w.even * er
             };
             for i in -400..=400 {
                 let u = i as f64 * 0.031 + 0.0007;
@@ -489,12 +515,12 @@ mod tests {
             }
             // even part is exactly the even generator
             let e = 0.5 * (curve(u, 0.3, 1.0) + curve(-u, 0.3, 1.0));
-            assert!((e - EVEN_K * u.tanh().powi(2)).abs() < 1e-12);
+            assert!((e - EVEN_K * (SAT * (u / SAT).tanh()).powi(2)).abs() < 1e-12);
         }
         // unity small-signal slope, bounded output
         for odd in [0.0, 1.0] {
             assert!((curve(1e-4, odd, 1.0) / 1e-4 - 1.0).abs() < 1e-3);
-            assert!(curve(1e6, odd, 1.0) < HEADROOM + EVEN_K + 1e-9);
+            assert!(curve(1e6, odd, 1.0) < HEADROOM + EVEN_K * SAT * SAT + 1e-9);
         }
     }
 }
