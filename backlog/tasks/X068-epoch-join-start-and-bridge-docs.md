@@ -53,3 +53,4 @@ branch: task/X068
   real driver's join behaviour; (b) to_daemon frames below an epoch's first WriteMix still hold the previous epoch's
   ring content (the daemon processes them at an IO restart; the driver output there is before the DAW's first output,
   usually never read as signal) - consider zeroing or treating them as silence.
+- 2026-11-02 coordinator: merged items 1-2 (make check passes). 8 h soak running in worktree x068 until ~16:50 (pid 65772); coordinator will record results then. Follow-ups (a) DriverSim validFrom_/crossfade model, (b) stale ring data at IO restart -> X069 after the soak.
