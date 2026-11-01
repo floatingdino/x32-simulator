@@ -141,6 +141,8 @@ and needs checking on hardware.
 - **GEQ/TEQ (FX)**: X32-Edit has no response curve (`Cfxgeq` has no eqHelper or biquad code, and `fxparcfg_GEQ/TEQ`
   is only the parameter definition). Candidate oracle: Wing's `fx_parchg_geq` (Q = 4.32·10^(|g|/40) per band; TRU
   with neighbour compensation), which is lineage-plausible but unverified for X32. Better: measure a console.
+  X041a: `hqpeq` divides that Q by 10^(|g|/40) (wing-simulator `wingcoef::peq`), so the WING GEQ is constant-Q
+  4.32 (1/3 octave) and TRU constant-Q 2.069; the X32 model now uses that (models/geq).
 - Console discretisation near Nyquist and the low-cut slopes 12/18 need hardware measurement.
 - BS24 exact constants are only in `eq-xover.json`'s biquads (the setCoeffs inline code was not reduced to closed
   form).
