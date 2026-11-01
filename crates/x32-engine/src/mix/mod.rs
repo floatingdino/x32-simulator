@@ -39,7 +39,7 @@
 //! * **Solo / monitor / talkback / oscillator** (X038): [`monitor`] ([`monitor::MonitorLogic`]
 //!   runs inside [`MixLogic`] on `MixField::Mon` bindings; DCA solo uses the same
 //!   [`MuteState`] DCA bits) and [`generator`] (oscillator + talkback injected into the send sums).
-//! * Not modelled yet: `/config/mono/link` (M/C follows main LR).
+//! * `/config/mono/link` (X065): M/C follows main LR (fader like a DCA, mute) [`compose`].
 
 pub mod automix;
 pub mod compose;

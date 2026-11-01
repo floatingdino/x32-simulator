@@ -7,8 +7,9 @@
 //! | `<strip>/mix/{on,fader,pan,st,mono,mlevel}`, `<strip>/grp/{dca,mute}` | strip, main, M/C | `MIX` | mix composer ([`crate::mix`]): `param::{FADER, MUTE, PAN_L, PAN_R}`, LR / M/C assign gains |
 //! | `<input>/mix/NN/{on,level,pan,type,panFollow}` | bus NN (pair) | `MIX` | mix composer: `SEND + bus_send(strip, tap)` gains |
 //! | `/bus/NN/mix/MM`, `/main/{st,m}/mix/MM` | matrix MM (pair) | `MIX` | mix composer: matrix send gains |
-//! | `/config/mute/N`, `/dca/N/{on,fader}`, `/config/{bus,mtx}link`, `/config/mono/mode` | (all strips) | `MIX` | mix composer: effective mute, DCA gain, links, LCR; bus / matrix `param::LINK_PAIR` + partner gains `param::PAIR_SEND` (X037) |
+//! | `/config/mute/N`, `/dca/N/{on,fader}`, `/config/{bus,mtx}link`, `/config/mono/{mode,link}` | (all strips) | `MIX` | mix composer: effective mute, DCA gain, links, LCR; bus / matrix `param::LINK_PAIR` + partner gains `param::PAIR_SEND` (X037) |
 //! | `/-stat/solosw/NN`, `/-stat/keysolo`, `/config/solo/*`, `/config/talk[/A,/B]/*`, `/-stat/talk/{A,B}`, `/config/osc/*`, `/-stat/osc/on` | monitor, generator, bus / main / M/C / matrix | `MIX` | monitor composer ([`crate::mix::monitor`], X038): monitor send gains + level / dim / mono / delay, generator gains, injection send gains |
+//! | `/config/tape/{gainL,gainR}` | output router | `MIX` | `OutputRouter::REC_GAIN + 0/1`, linear: USB recorder input trim on the `/outputs/rec` L/R signal (X065) |
 //! | `/outputs/main/NN/delay/{on,time}` | output router | `MIX` | `OutputRouter::DELAY_ON / DELAY_MS + NN-1` (0/1, ms); applied wherever output NN is patched (`RoutingTable::delay`, X037) |
 //! | `<strip>/{preamp,delay}` | strip | `slot(Input)` | [`layout::input`] |
 //! | `<strip>/gate[/filter]` | strip | `slot(Gate)` | [`layout::gate`] |
@@ -26,8 +27,8 @@
 //! Values are engineering units ([`super::Conv::Eng`]) unless the table says otherwise. Not bound
 //! yet (popped and ignored): names/icons/colours, `/config/{aux,fx}link` and the other `linkcfg`
 //! fields (parameter mirroring is a control-side store hook, `x32_blocks::assembly::link`),
-//! `/config/mono/link`, `/config/solo/{exclusive,followsel,followsolo}` (store-side, x32-proto),
-//! `/config/solo/{masterctrl,mute}`, `/config/talk/*/latch`, `/ch/09..32/automix` (group is
+//! `/config/solo/{exclusive,followsel,followsolo}` (store-side, x32-proto),
+//! `/config/tape/autoplay` (USB player track sequencing), `/config/talk/*/latch`, `/ch/09..32/automix` (group is
 //! always OFF), routing (`/config/routing`,
 //! `/outputs` src/pos: X023 `RoutingControl`), and everything outside the scene (`/-stat`,
 //! `/-prefs`, ...).
@@ -282,6 +283,17 @@ pub fn bind_console_into(b: &mut ParamMapBuilder, t: &Topology) -> Result<(), Bi
         b.bind_fields(&path, t.output, block::MIX, &fields)?;
     }
 
+    // USB recorder input trim (X065): /config/tape gainL / gainR on the /outputs/rec signal
+    for (k, f) in ["gainL", "gainR"].iter().enumerate() {
+        b.bind_param(
+            &format!("/config/tape/{f}"),
+            t.output,
+            block::MIX,
+            OutputRouter::REC_GAIN + k as u16,
+            Conv::DbToGain,
+        )?;
+    }
+
     // headamps (X035): gain on the source, in the input router
     for h in 0..HEADAMPS {
         b.bind_param(
@@ -415,6 +427,7 @@ fn bind_mix(b: &mut ParamMapBuilder) -> Result<(), BindError> {
         b.bind_mix(&path, F::MtxLink(k), Conv::Eng)?;
     }
     b.bind_mix("/config/mono/mode", F::MonoMode, Conv::Eng)?;
+    b.bind_mix("/config/mono/link", F::MonoLink, Conv::Eng)?;
     bind_monitor(b)
 }
 
@@ -447,6 +460,8 @@ fn bind_monitor(b: &mut ParamMapBuilder) -> Result<(), BindError> {
         ("delay", M::Delay, Conv::Eng),
         ("delaytime", M::DelayTime, Conv::Eng),
         ("dimpfl", M::DimPfl, Conv::Eng),
+        ("masterctrl", M::MasterCtrl, Conv::Eng),
+        ("mute", M::Mute, Conv::Eng),
     ] {
         mon(b, &format!("/config/solo/{f}"), field, conv)?;
     }

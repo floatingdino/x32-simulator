@@ -166,7 +166,12 @@ Order per manual [M]: **Insert (pre/post-EQ) -> 6-band parametric EQ -> compress
   (-oo..+10 dB, 161 steps) post-fader [O][M]. LR assignment (`mix/st`) and pan are independent of M/C.
 - `LCR`: the channel pan control pans across L-C-R ("PAN (LCR)" in the block diagram [M]); M/C carries the centre.
   The exact LCR pan law and the role of `mlevel` in LCR mode are **[I]** (section 16).
-- `/config/mono/link` ("M/C depends on Main L/R") [O]: when ON the M/C fader/mute follow main LR [I].
+- `/config/mono/link` ("M/C depends on Main LR", Setup / Global link preferences) [O]: when ON the main LR fader
+  acts like a DCA on M/C (the M/C fader does not move; forum reports [S]) and main LR's mute mutes M/C [I] (X065).
+- `/config/solo/masterctrl` = "Use Master Fader" (X32-Edit solo options), "allows the Main Fader/mute button to
+  control the solo/mon output" (manual 7.10.1) [M]; `/config/solo/mute` = monitor mute [S] (X065, `mix::monitor`).
+- `/config/tape/gainL|gainR` = USB recorder input trim L / R (manual 7.11.2) [M]; `autoplay` = the USB player plays
+  the next track (7.11.1) [M].
 
 ## 7. Sends and their taps
 
@@ -250,7 +255,8 @@ Order per manual [M]: **Insert (pre/post-EQ) -> 6-band parametric EQ -> compress
   above and below: solo replaces the source; mono PFL at unity on both sides; AFL = post-pan; `dimpfl` = PFL x
   `dimatt`; key solo = gate key (`/-stat/keysolo`); `LR` = `LRAFL` = main POST, `LRPFL` = main PRE, `AUX56/78` = raw
   aux in 5-8; `cr` = `phones` = Monitor L/R; noise at the sine's RMS; oscillator / talkback summed into the
-  destination (not replacing it); talkback compressor, `masterctrl`, solo `mute` not modelled.
+  destination (not replacing it); talkback compressor not modelled; `masterctrl` and solo `mute`
+  modelled since X065 (`mix::monitor` docs).
 - **RTA** (fw 2.0): source selectable, pre/post EQ per channel view [M]; metering only (X039).
 
 ## 12. Fader, pan and level laws

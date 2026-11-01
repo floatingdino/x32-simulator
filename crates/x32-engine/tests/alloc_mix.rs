@@ -116,6 +116,10 @@ fn zero_allocations_in_the_mix_path() {
         paths.push((format!("/outputs/main/{}/delay/time", n2(k)), 4998));
     }
     paths.push(("/config/mono/mode".into(), 2));
+    paths.push(("/config/mono/link".into(), 2));
+    paths.push(("/main/st/mix/fader".into(), 1024));
+    paths.push(("/config/tape/gainL".into(), 61));
+    paths.push(("/config/tape/gainR".into(), 61));
     paths.push(("/main/st/mix/pan".into(), 101));
     let ranges: Vec<i32> = paths.iter().map(|p| p.1).collect();
     let pids = ids(&st, paths.into_iter().map(|p| p.0));
