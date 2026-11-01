@@ -32,11 +32,6 @@ fn main() {
     }
 
     let driver = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../driver");
-    // The C++ driver side arrives with the driver fork (X020).
-    if !driver.join("tools/x32_shm_selftest.cpp").exists() {
-        println!("cpp_selftest: skipped (driver/ not forked yet, X020)");
-        return;
-    }
     let exe = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("x32_shm_selftest");
     let status = Command::new("c++")
         .args([
