@@ -2,10 +2,10 @@
 id: X040
 title: FX rack framework (8 slots, send/insert, stereo/dual)
 stage: S4
-status: todo
-owner: -
+status: in_progress
+owner: agent-X040
 depends: [X036, X03A]
-branch: -
+branch: task/X040
 ---
 
 ## Goal
@@ -23,3 +23,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 coordinator: created.
 - 2026-11-01 coordinator (from X006 docs/research/wing-reuse.md): add generic Dual (two mono A/B) and M/S model wrappers (14 X32 types need them); FX 5-8 offer only insert types (verify list vs X32-Edit); tests derive slot latency from the registry max_latency, never hard-code.
 - 2026-11-01 coordinator: (from X039) implement StripBlock::fx_meters / TelemetryWriter::fx_meter_words(slot) (FX_METER10/FX_METER14: 4 words/slot on /meters/10, 10 on /14 — guessed); push pre-GEQ RTA signal for GEQ RTA sources 74+2k+side / 90+k.
+- 2026-11-01 agent-X040: started in worktree .claude/worktrees/x040 (branch task/X040). Plan: x32-blocks `fx/` (FxModel trait, TypeSpec decoding, Dual/M-S wrappers, registry with max_latency, FxRack with per-half insert ownership, send/return FX node effects, L0 service for type switches and split-stereo inserts, meters/RTA), `models/` family table + GEQ/GEQ2 reference, generic harness, docs/research/fx-framework.md.
