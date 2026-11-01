@@ -41,3 +41,5 @@ Additional rules (from the Wing project, X006)
 - No test binds the real UDP port 10023 (use port 0 / ephemeral ports) so tests don't collide with a running daemon.
 - Dev-only GPL analysis tools (e.g. Unicorn) must never ship in `make dist`. GPL sources (pmaillot X32-Behringer,
   OpenX32) are behaviour/fact references only: never copy their code.
+- Never launch or drive GUI apps (X32-Edit, REAPER, the menu app) natively: the user is using the desktop. Write
+  human steps into the Log instead. Use your own subfolder in the scratchpad (other agents share it).

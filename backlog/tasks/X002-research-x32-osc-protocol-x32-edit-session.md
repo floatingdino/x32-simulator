@@ -2,7 +2,7 @@
 id: X002
 title: Research: X32 OSC protocol + X32-Edit session
 stage: S0
-status: review
+status: done
 owner: agent-X002
 depends: []
 branch: task/X002
@@ -49,3 +49,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   (b) x32-proto task should use x32edit_client.py as an integration test against x32-sim;
   (c) X003 should generate the /node reply formatting and the full node list (Maillot X32ds_node.h has 2281 paths)
   so x32-sim can answer every /node X32-Edit asks during sync.
+- 2026-11-01 coordinator: merged. Live connect capture is HUMAN-ACTIONS #5.

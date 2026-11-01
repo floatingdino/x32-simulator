@@ -21,3 +21,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 
 ## Log
 - 2026-11-01 coordinator: created.
+- 2026-11-01 coordinator (from X002): meter banks used by X32-Edit: 0-6, 9-12, 14-16 (layouts in protocol.md §meters; 15/16 are 16-bit packed; 9/10/14 depend on FX type).
