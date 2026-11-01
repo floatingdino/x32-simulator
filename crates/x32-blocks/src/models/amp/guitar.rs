@@ -27,7 +27,7 @@
 //! * Cabinet: SansAmp-style speaker emulation, a 6-biquad cascade at the base rate ([`cab_coeffs`]:
 //!   HP 70 Hz, low resonance 160 Hz, mid scoop 700 Hz, presence 2 kHz, 2 low-passes 4.5 / 5.5 kHz):
 //!   a short **minimum-phase** filter (every pole and zero on or inside the unit circle; no IR, no
-//!   latency), ~-3 dB at ~85 Hz and ~4.6 kHz. OFF/ON cross-fades over 10 ms [I].
+//!   latency), -6 dB below its peak at ~57 Hz and ~4.2 kHz. OFF/ON cross-fades over 10 ms [I].
 //! * Knob changes glide (20 ms one-pole per knob, EQ redesigned per 64-sample chunk, gains ramped
 //!   per sample).
 
