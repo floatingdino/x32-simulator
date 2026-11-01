@@ -499,6 +499,8 @@ impl DriverService {
             r.peak_load_pct = st.peak_load_pct();
             r.avg_cycle_us = st.avg_cycle_ns as f64 / 1e3;
             r.max_cycle_us = st.max_cycle_ns as f64 / 1e3;
+            let ring = s.watch.status();
+            r.xruns = u64::from(ring.from_daemon.underruns) + u64::from(ring.to_daemon.overruns);
             r.bridges = hostio.reports();
         }
         r
@@ -595,6 +597,7 @@ impl DummyService {
             peak_load_pct: st.peak_load_pct(),
             avg_cycle_us: st.avg_cycle_ns as f64 / 1e3,
             max_cycle_us: st.max_cycle_ns as f64 / 1e3,
+            xruns: 0,
             bridges: hostio.reports(),
             message: format!("audio: dummy clock {} Hz, block {}", self.rate, self.block),
         }

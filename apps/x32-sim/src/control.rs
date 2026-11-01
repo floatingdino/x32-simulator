@@ -74,6 +74,10 @@ pub struct AudioReport {
     pub peak_load_pct: f64,
     pub avg_cycle_us: f64,
     pub max_cycle_us: f64,
+    /// Driver ring xruns as counted in the driver segment (X054): blocks the driver read before the
+    /// daemon wrote them (`from_daemon` underruns) plus input blocks overwritten before the
+    /// daemon read them (`to_daemon` overruns). Always 0 with the dummy clock.
+    pub xruns: u64,
     /// One bridge per host device.
     pub bridges: Vec<BridgeReport>,
     /// Last state message (`audio: attached ...`, `audio: no driver segment ...`).
@@ -609,6 +613,7 @@ mod tests {
                 peak_load_pct: 12.0,
                 avg_cycle_us: 100.0,
                 max_cycle_us: 160.0,
+                xruns: 2,
                 bridges: vec![BridgeReport {
                     device: "Scarlett 2i4 USB".into(),
                     channels: vec![1, 2],
