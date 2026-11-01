@@ -269,10 +269,7 @@ pub(crate) mod tests {
         let r = restore_state(&back, &path, 0).unwrap();
         assert!(r.rejected.is_empty(), "{r}");
         assert_eq!(state_text(&back), state_text(&st));
-        assert_eq!(
-            back.get_raw(p(&back, "/-show/showfile/cue/000/scene")),
-            4
-        );
+        assert_eq!(back.get_raw(p(&back, "/-show/showfile/cue/000/scene")), 4);
         let _ = fs::remove_dir_all(&d);
     }
 

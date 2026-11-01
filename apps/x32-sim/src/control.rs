@@ -441,7 +441,10 @@ mod tests {
             Ok(Command::ShowSave("My Show".into()))
         );
         assert!(Command::parse("show-load").is_err());
-        assert_eq!(Command::parse("show-new"), Ok(Command::ShowNew(String::new())));
+        assert_eq!(
+            Command::parse("show-new"),
+            Ok(Command::ShowNew(String::new()))
+        );
         assert_eq!(
             Command::parse("strip-safes 0,1"),
             Ok(Command::StripSafes(Some("0,1".into())))
