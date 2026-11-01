@@ -8,6 +8,7 @@
 use crate::fx::ModelEntry;
 
 pub mod delay; // X041d (family F4: DLY, 3TAP, 4TAP)
+pub mod dynfx; // X041h (family F8: DES DES2 WAVD LIM CMB CMB2)
 pub mod geq; // X040 reference (family F1: X041a)
 pub mod vcomp; // X041j (family F10: vintage compressors)
 
@@ -27,4 +28,10 @@ pub static MODELS: &[ModelEntry] = &[
     delay::DLY,       // X041d
     delay::THREE_TAP, // X041d
     delay::FOUR_TAP,  // X041d
+    dynfx::DES,       // X041h
+    dynfx::DES2,      // X041h
+    dynfx::WAVD,      // X041h
+    dynfx::LIM,       // X041h
+    dynfx::CMB,       // X041h
+    dynfx::CMB2,      // X041h
 ];
