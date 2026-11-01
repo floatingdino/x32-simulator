@@ -1300,6 +1300,38 @@ fn fx_all(out: &mut Out, mode: Mode, summaries: &mut Vec<FxSummary>) {
                     2.0,
                 );
             }
+            Cat::Combo => {
+                // impulse response: decay of the combined effect (reverb part, if any) and the
+                // first echo; X041g's laws are inferred, so measured only
+                m.reset();
+                let n = (mode.ir_s * FS) as usize;
+                let mut imp = vec![0.0f32; n];
+                imp[0] = 0.5;
+                let (l, r) = run(m.as_mut(), &imp, &imp);
+                let h: Vec<f32> = l.iter().zip(&r).map(|(a, b)| (a + b) / 2.0).collect();
+                let rt = rt60_mid(&h);
+                let decay = spec.pos("Decay").map(|p| m.param(p).unwrap() as f64);
+                let pk = h.iter().fold(0.0f32, |a, v| a.max(v.abs()));
+                let first = h
+                    .iter()
+                    .position(|v| v.abs() > pk * 0.5)
+                    .map_or(f64::NAN, |i| i as f64 * 1000.0 / FS);
+                s.measured.push(format!(
+                    "RT60(mid) {}, first peak {first:.1} ms",
+                    rt.map_or("n/a".into(), |v| format!("{v:.2} s"))
+                ));
+                out.measure(
+                    "fx",
+                    tok,
+                    "RT60 500 Hz-2 kHz of the impulse response (Schroeder T20), defaults",
+                    rt.unwrap_or(f64::NAN),
+                    "s",
+                    format!(
+                        "Decay {}; first peak (-6 dB re max) {first:.1} ms",
+                        decay.map_or("-".into(), |d| format!("{d:.2}"))
+                    ),
+                );
+            }
             Cat::Pitch if tok != "SUB" => {
                 // +12 semitones (voice 1) on 440 Hz: output fundamental, cents error
                 let semi = spec.pos("Semi").or(spec.pos("Semi1")).unwrap();

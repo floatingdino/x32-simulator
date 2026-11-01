@@ -6,7 +6,7 @@ Run mode: full (every reference curve, 8 s reverb impulse responses).
 
 Oracles: **X32-Edit curve** = X007's reference curves (exact prototypes at the 96 kHz display rate, [reference-curves.md](research/reference-curves.md)); **param spec** = the parameter's documented meaning (Decay = mid-band RT60, delay Time, pitch Semi, slider gain); **model contract** = what the simulator itself relies on (reported FX latency = measured delay); **WING lineage** = the WING's law for the same block; **none** = only a console can tell. Status: PASS / FAIL against the oracle, UNVERIFIED = measured value with no oracle (needs hardware: [VERIFY-ON-HARDWARE.md](VERIFY-ON-HARDWARE.md), `tools/verify-hardware/`), STUB = FX type not emulated yet (pass-through).
 
-**Totals: 91 PASS, 0 FAIL, 167 UNVERIFIED (needs hardware), 6 STUB** over 264 rows.
+**Totals: 91 PASS, 0 FAIL, 179 UNVERIFIED (needs hardware), 0 STUB** over 270 rows.
 
 ## Channel blocks
 
@@ -92,12 +92,12 @@ One line per type: the measurements at the type's defaults and the checks' outco
 | 18 | `ROTA` | Rotary Speaker | X041f | modulation (time-variant) | 1 kHz -12 dBFS: -2.22 dB; THD 0.057 %; latency 0 smp | 0/0 | UNVERIFIED |
 | 19 | `PAN` | Tremolo / Panner | X041f | modulation (time-variant) | 1 kHz -12 dBFS: -4.13 dB; THD 0.020 %; latency 0 smp | 0/0 | UNVERIFIED |
 | 20 | `SUB` | Suboctaver | X041f | pitch / octaver | 1 kHz -12 dBFS: +0.00 dB; THD 0.000 %; latency 0 smp | 0/0 | UNVERIFIED |
-| 21 | `D/RV` | Delay + Chamber | X041g | combination | - | 0/0 | STUB |
-| 22 | `CR/R` | Chorus + Chamber | X041g | combination | - | 0/0 | STUB |
-| 23 | `FL/R` | Flanger + Chamber | X041g | combination | - | 0/0 | STUB |
-| 24 | `D/CR` | Delay + Chorus | X041g | combination | - | 0/0 | STUB |
-| 25 | `D/FL` | Delay + Flanger | X041g | combination | - | 0/0 | STUB |
-| 26 | `MODD` | Modulation Delay | X041g | combination | - | 0/0 | STUB |
+| 21 | `D/RV` | Delay + Chamber | X041g | combination | 1 kHz -12 dBFS: +6.09 dB; latency 0 smp; RT60(mid) 1.76 s, first peak 180.0 ms | 0/0 | UNVERIFIED |
+| 22 | `CR/R` | Chorus + Chamber | X041g | combination | 1 kHz -12 dBFS: -9.15 dB; latency 0 smp; RT60(mid) 1.30 s, first peak 15.0 ms | 0/0 | UNVERIFIED |
+| 23 | `FL/R` | Flanger + Chamber | X041g | combination | 1 kHz -12 dBFS: -13.29 dB; latency 0 smp; RT60(mid) 1.02 s, first peak 2.2 ms | 0/0 | UNVERIFIED |
+| 24 | `D/CR` | Delay + Chorus | X041g | combination | 1 kHz -12 dBFS: -6.00 dB; latency 0 smp; RT60(mid) 1.16 s, first peak 201.0 ms | 0/0 | UNVERIFIED |
+| 25 | `D/FL` | Delay + Flanger | X041g | combination | 1 kHz -12 dBFS: -2.26 dB; latency 0 smp; RT60(mid) 1.15 s, first peak 185.0 ms | 0/0 | UNVERIFIED |
+| 26 | `MODD` | Modulation Delay | X041g | combination | 1 kHz -12 dBFS: +1.07 dB; latency 0 smp; RT60(mid) 1.78 s, first peak 299.6 ms | 0/0 | UNVERIFIED |
 | 27 | `GEQ2` | Dual Graphic EQ | X041a | EQ / tone / saturation | 1 kHz -12 dBFS: +0.00 dB; THD 0.000 %; latency 0 smp; FR -0.0..+0.0 dB; 1k +12 dB: Q 4.32 | 3/3 | PASS + UNVERIFIED voicing |
 | 28 | `GEQ` | Stereo Graphic EQ | X041a | EQ / tone / saturation | 1 kHz -12 dBFS: +0.00 dB; THD 0.000 %; latency 0 smp; FR -0.0..+0.0 dB; 1k +12 dB: Q 4.32 | 3/3 | PASS + UNVERIFIED voicing |
 | 29 | `TEQ2` | Dual TruEQ | X041a | EQ / tone / saturation | 1 kHz -12 dBFS: +0.00 dB; THD 0.000 %; latency 0 smp; FR -0.0..+0.0 dB; 1k +12 dB: Q 4.70 | 3/3 | PASS + UNVERIFIED voicing |
@@ -187,6 +187,18 @@ One line per type: the measurements at the type's defaults and the checks' outco
 | `PAN` | THD H2-H10 of 1 kHz at -12 dBFS, defaults | none | 0.020 % | - | UNVERIFIED |  |
 | `SUB` | 1 kHz -12 dBFS gain at the defaults (louder channel) | none | 2.9e-7 dB | - | UNVERIFIED |  |
 | `SUB` | THD H2-H10 of 1 kHz at -12 dBFS, defaults | none | 1.0e-6 % | - | UNVERIFIED |  |
+| `D/RV` | 1 kHz -12 dBFS gain at the defaults (louder channel) | none | 6.093 dB | - | UNVERIFIED |  |
+| `D/RV` | RT60 500 Hz-2 kHz of the impulse response (Schroeder T20), defaults | none | 1.761 s | - | UNVERIFIED | Decay 1.43; first peak (-6 dB re max) 180.0 ms |
+| `CR/R` | 1 kHz -12 dBFS gain at the defaults (louder channel) | none | -9.146 dB | - | UNVERIFIED |  |
+| `CR/R` | RT60 500 Hz-2 kHz of the impulse response (Schroeder T20), defaults | none | 1.297 s | - | UNVERIFIED | Decay 1.32; first peak (-6 dB re max) 15.0 ms |
+| `FL/R` | 1 kHz -12 dBFS gain at the defaults (louder channel) | none | -13.293 dB | - | UNVERIFIED |  |
+| `FL/R` | RT60 500 Hz-2 kHz of the impulse response (Schroeder T20), defaults | none | 1.022 s | - | UNVERIFIED | Decay 0.97; first peak (-6 dB re max) 2.2 ms |
+| `D/CR` | 1 kHz -12 dBFS gain at the defaults (louder channel) | none | -6.002 dB | - | UNVERIFIED |  |
+| `D/CR` | RT60 500 Hz-2 kHz of the impulse response (Schroeder T20), defaults | none | 1.162 s | - | UNVERIFIED | Decay -; first peak (-6 dB re max) 201.0 ms |
+| `D/FL` | 1 kHz -12 dBFS gain at the defaults (louder channel) | none | -2.258 dB | - | UNVERIFIED |  |
+| `D/FL` | RT60 500 Hz-2 kHz of the impulse response (Schroeder T20), defaults | none | 1.153 s | - | UNVERIFIED | Decay -; first peak (-6 dB re max) 185.0 ms |
+| `MODD` | 1 kHz -12 dBFS gain at the defaults (louder channel) | none | 1.070 dB | - | UNVERIFIED |  |
+| `MODD` | RT60 500 Hz-2 kHz of the impulse response (Schroeder T20), defaults | none | 1.781 s | - | UNVERIFIED | Decay 5.00; first peak (-6 dB re max) 299.6 ms |
 | `GEQ2` | 1 kHz -12 dBFS gain at the defaults (louder channel) | none | 2.9e-7 dB | - | UNVERIFIED |  |
 | `GEQ2` | THD H2-H10 of 1 kHz at -12 dBFS, defaults | none | 1.0e-6 % | - | UNVERIFIED |  |
 | `GEQ2` | reported latency within [impulse onset - 4, noise cross-correlation peak] | model contract | +0 samples | 0 samples | PASS | reported 0, onset 0, xcorr peak 0 |
