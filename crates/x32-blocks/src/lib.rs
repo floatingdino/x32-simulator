@@ -2,6 +2,8 @@
 //!
 //! Stub (X001); blocks are built on `x32-dsp` in later tasks.
 
+pub mod dynamics;
+
 /// Number of FX slots on the X32.
 pub const FX_SLOTS: usize = 8;
 
