@@ -123,103 +123,14 @@ pub enum Position {
     Post,
 }
 
-/// `dyn/filter/type` (and `gate/filter/type`): schema order, index = OSC int.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyFilterType {
-    /// 1st-order high-pass ("low cut").
-    Lc6,
-    /// 2nd-order Butterworth high-pass.
-    Lc12,
-    /// 1st-order low-pass ("high cut").
-    Hc6,
-    /// 2nd-order Butterworth low-pass.
-    Hc12,
-    /// Band-pass, 0 dB peak, Q 1.
-    Bp1,
-    /// Band-pass Q 2.
-    Bp2,
-    /// Band-pass Q 3.
-    Bp3,
-    /// Band-pass Q 5.
-    Bp5,
-    /// Band-pass Q 10.
-    Bp10,
-}
+/// `dyn/filter/type`: the key filter family shared with the gate ([`crate::key::KeyFilterType`],
+/// X035 dedupe: one definition of the types and their designs).
+pub use crate::key::KeyFilterType;
 
-impl KeyFilterType {
-    /// All types in schema order.
-    pub const ALL: [Self; 9] = [
-        Self::Lc6,
-        Self::Lc12,
-        Self::Hc6,
-        Self::Hc12,
-        Self::Bp1,
-        Self::Bp2,
-        Self::Bp3,
-        Self::Bp5,
-        Self::Bp10,
-    ];
-
-    /// From the schema index (clamped).
-    pub fn from_index(i: usize) -> Self {
-        Self::ALL[i.min(Self::ALL.len() - 1)]
-    }
-
-    /// The schema / scene token (`LC6`, ..., `10.0`).
-    pub fn token(self) -> &'static str {
-        [
-            "LC6", "LC12", "HC6", "HC12", "1.0", "2.0", "3.0", "5.0", "10.0",
-        ][self as usize]
-    }
-
-    /// Band-pass Q, if a band-pass type.
-    pub fn bp_q(self) -> Option<f64> {
-        match self {
-            Self::Bp1 => Some(1.0),
-            Self::Bp2 => Some(2.0),
-            Self::Bp3 => Some(3.0),
-            Self::Bp5 => Some(5.0),
-            Self::Bp10 => Some(10.0),
-            _ => None,
-        }
-    }
-}
-
-/// Key (side-chain) filter coefficients: analog prototype, bilinear transform prewarped at `f`
-/// (`K = tan(pi f / fs)`), exactly X32-Edit's `CenvCurve::setCoeffs` family (X007) at the given `fs`.
-/// First-order types return `b2 = a2 = 0`.
+/// Key (side-chain) filter coefficients at `fs`: [`KeyFilterType::coeffs`] (bilinear, prewarped at `f`,
+/// X32-Edit's `CenvCurve::setCoeffs` family, X007).
 pub fn key_filter_coeffs(kind: KeyFilterType, f_hz: f64, fs: f64) -> Coeffs {
-    let f = f_hz.clamp(1.0, fs * 0.49);
-    let k = (core::f64::consts::PI * f / fs).tan();
-    // 1st order: (n1 s + n0) / (s + 1), s -> (1/K)(1 - z^-1)/(1 + z^-1)
-    let sec1 = |n1: f64, n0: f64| {
-        let d0 = 1.0 + k;
-        Coeffs::from_raw(n1 + n0 * k, n0 * k - n1, 0.0, d0, k - 1.0, 0.0)
-    };
-    // 2nd order: (a s^2 + b s + c) / (s^2 + s/q + 1)
-    let sec2 = |num: (f64, f64, f64), q: f64| {
-        let p = |a: f64, b: f64, c: f64| {
-            (
-                a + b * k + c * k * k,
-                2.0 * (c * k * k - a),
-                a - b * k + c * k * k,
-            )
-        };
-        let (n0, n1, n2) = p(num.0, num.1, num.2);
-        let (d0, d1, d2) = p(1.0, 1.0 / q, 1.0);
-        Coeffs::from_raw(n0, n1, n2, d0, d1, d2)
-    };
-    const BW: f64 = core::f64::consts::FRAC_1_SQRT_2;
-    match kind {
-        KeyFilterType::Lc6 => sec1(1.0, 0.0),
-        KeyFilterType::Hc6 => sec1(0.0, 1.0),
-        KeyFilterType::Lc12 => sec2((1.0, 0.0, 0.0), BW),
-        KeyFilterType::Hc12 => sec2((0.0, 0.0, 1.0), BW),
-        bp => {
-            let q = bp.bp_q().unwrap_or(1.0);
-            sec2((0.0, 1.0 / q, 0.0), q)
-        }
-    }
+    kind.coeffs(f_hz, fs)
 }
 
 /// `dyn/filter {on type f}`.
@@ -242,8 +153,8 @@ impl Default for KeyFilterParams {
     }
 }
 
-/// Per-channel key filter (f64 state: low corner frequencies stay accurate at 48 kHz).
-/// Shared shape with the gate's key filter (X032): dedupe follow-up once both are on `main`.
+/// Per-channel key filter (f64 state: low corner frequencies stay accurate at 48 kHz): the stereo
+/// per-sample form of [`crate::key::KeyFilter`], same types and designs.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct KeyFilter {
     on: bool,
@@ -639,7 +550,10 @@ impl Dynamics {
             param::MIX => p.mix_pct = v,
             param::AUTO => p.auto = on,
             param::FILTER_ON => p.filter.on = on,
-            param::FILTER_TYPE => p.filter.kind = KeyFilterType::from_index(idx),
+            param::FILTER_TYPE => {
+                p.filter.kind = KeyFilterType::from_index(idx.min(KeyFilterType::ALL.len() - 1) as u32)
+                    .unwrap_or_default()
+            }
             param::FILTER_F => p.filter.freq_hz = v,
             param::LINK => p.link = on,
             _ => return,
@@ -691,6 +605,14 @@ impl Dynamics {
     /// Gain reduction of one channel in dB.
     pub fn channel_gain_reduction_db(&self, ch: usize) -> f32 {
         self.st[ch.min(MAX_CHANNELS - 1)].gr_db
+    }
+
+    /// The linear gain currently applied (channel 0): `(1 - w) + w * makeup * g` with `w` = on ramp x
+    /// mix and `g` the gain computer's output (X035: EQ-state rescale when the slot moves across the EQ).
+    pub fn current_gain(&self) -> f32 {
+        let w = self.active.value() * self.mix.value();
+        let g = db_to_lin(-self.st[0].gr_db);
+        (1.0 - w) + w * self.makeup.value() * g
     }
 
     /// Maximum gain reduction (dB) during the last `process` call (peak hold for meters).
@@ -1053,7 +975,7 @@ mod tests {
         // Q 10 band-pass one octave away: -23.5 dB (reference-curves.md sanity value)
         let c = key_filter_coeffs(KeyFilterType::Bp10, f, fs);
         assert!((c.magnitude_db(fs, 2.0 * f) + 23.5).abs() < 0.1);
-        assert_eq!(KeyFilterType::from_index(99), KeyFilterType::Bp10);
+        assert_eq!(KeyFilterType::from_index(99), None);
         assert_eq!(KeyFilterType::Bp3.token(), "3.0");
     }
 
