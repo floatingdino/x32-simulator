@@ -2,10 +2,10 @@
 id: X062
 title: Fidelity suite + report
 stage: S6
-status: todo
-owner: -
+status: in_progress
+owner: agent-X062
 depends: [X03C]
-branch: -
+branch: task/X062
 ---
 
 ## Goal
@@ -35,3 +35,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 coordinator (X041k): ENH/EXC/IMG/EDI/SON laws per task log; ENH/EXC console latency.
 - 2026-11-01 coordinator (X065): verify main LR mute mutes M/C under mono/link; main holds level during Use-Master-Fader solo; main fader drives monitor only while soloed.
 - 2026-11-01 coordinator (X041l): AMP voicing/cabinet sweep, AMP default level, DRV drive range/unity, Even=0 no H2, cut slopes, latency.
+- 2026-11-01 agent-X062: started (worktree .claude/worktrees/x062). Done: `crates/x32-blocks/tests/fidelity_all.rs` (sampled variant in `make check`, ~3 s dev; `fidelity_all_full` #[ignore]) + `make fidelity-report` (release, ~30 s) -> docs/fidelity-report.md: lowcut/keyfilter/EQ/dyn/gate vs X007 curves, time constants as UNVERIFIED rows, all 61 FX types (gain, THD, latency contract, FR, RT60 vs Decay, delay taps, pitch, GEQ Q vs WING 4.32, LIM ceiling). 91 PASS / 0 FAIL / 167 UNVERIFIED / 6 STUB (X041g combos). Latency contract: reported latency in [impulse onset - 4, xcorr peak] (AMP/DRV2 min-phase band limits start 1-2 samples late; ULC linear-phase rings early). Next: verify kit (apps/x32-render/src/verify, bin x32-verify), docs/VERIFY-ON-HARDWARE.md.
