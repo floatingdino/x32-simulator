@@ -24,3 +24,4 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
 ## Log
 - 2026-11-01 coordinator: created from X004 models.md §9 decomposition.
 - 2026-11-01 coordinator (X030): LrCrossover/BandSplitter only 24/48 dB/oct; add LR2 if CMB uses 12 dB/oct.
+- 2026-11-01 coordinator (from X040, docs/research/fx-framework.md): follow the 'adding a model' checklist; pass fx::harness::check_type per type; each slot preallocates one instance per offered type — keep model memory modest, or build the per-slot pool described in the doc if your family needs large buffers (reverbs/delays/pitch).

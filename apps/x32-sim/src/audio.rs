@@ -95,8 +95,8 @@ impl Default for AudioOptions {
 
 impl AudioOptions {
     /// Build the console for this service with the real X32 strip blocks (X035
-    /// `x32_blocks::assembly::build_console`: input/low cut, gate, dyn, EQ, inserts) and attach
-    /// the meter bank.
+    /// `x32_sim::session::build_console`: input/low cut, gate, dyn, EQ, inserts) and the FX
+    /// rack (X040), and attach the meter bank (the rack feeds the GEQ RTA sources).
     fn build_console(&self, rate: u32, wi: Option<&WorkInterval>) -> Result<Console, String> {
         x32_sim::session::build_console(
             self.console_config(rate, wi),

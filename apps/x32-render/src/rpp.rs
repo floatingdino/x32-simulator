@@ -257,7 +257,14 @@ fn lanes_for(
         };
         let picks = if mono_out { &picks[..1] } else { &picks[..] };
         for (k, &p) in picks.iter().enumerate() {
-            lanes.push((p, first + k as u16));
+            let out = first + k as u16;
+            if out as usize > CARD_INPUTS {
+                notes.push(format!(
+                    "{name}: hardware output {out} is beyond card in {CARD_INPUTS}: ignored"
+                ));
+                continue;
+            }
+            lanes.push((p, out));
         }
     }
     lanes
@@ -566,6 +573,7 @@ mod tests {
     NAME Keys
     HWOUT 4 0 1 0 0 0 0 -1:U -1
     HWOUT 1030 0 1 0 0 0 0 -1:U -1
+    HWOUT 31 0 1 0 0 0 0 -1:U -1
     <ITEM
       <SOURCE WAVE
         FILE "keys.wav"
@@ -590,10 +598,23 @@ mod tests {
             lanes,
             [
                 vec![(Pick::Channel(0), 1)],
-                vec![(Pick::Channel(0), 5), (Pick::Channel(1), 6), (Pick::Mix, 7)],
+                vec![
+                    (Pick::Channel(0), 5),
+                    (Pick::Channel(1), 6),
+                    (Pick::Mix, 7),
+                    (Pick::Channel(0), 32)
+                ],
             ]
         );
-        assert!(plan.notes.join("\n").contains("hardware outputs"));
+        let notes = plan.notes.join("\n");
+        assert!(
+            notes.contains("mapped by their hardware outputs"),
+            "{notes}"
+        );
+        assert!(
+            notes.contains("hardware output 33 is beyond card in 32"),
+            "{notes}"
+        );
         // forced track order ignores the hardware outputs
         let plan = plan_from_rpp(&p, RppMapping::TrackOrder).unwrap();
         let firsts: Vec<_> = plan.sources.iter().map(|s| s.lanes[0].1).collect();

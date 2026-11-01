@@ -27,17 +27,19 @@ use crate::console_host::ConsoleHost;
 pub const WARM_UP_CYCLES: usize = 32;
 
 /// Build a session console with the real X32 strip blocks (X035
-/// `x32_blocks::assembly::build_console`: input/low cut, gate, dyn, EQ, inserts), publishing
-/// into `meters` if given. Not attached to a store yet ([`ConsoleHost::attach`]).
+/// `x32_blocks::assembly::build_console_fx`: input/low cut, gate, dyn, EQ, inserts) and the FX
+/// rack (X040), publishing into `meters` if given (the rack feeds the GEQ RTA sources). Not
+/// attached to a store yet ([`ConsoleHost::attach`]).
 pub fn build_console(
     cfg: ConsoleConfig,
     meters: Option<Arc<LevelBank>>,
 ) -> Result<Console, String> {
-    // the key bank lives on in the strips that publish / read it
-    let (mut c, _keys) = x32_blocks::assembly::build_console(cfg)
+    // the key bank and the rack live on in the strips / FX nodes that use them
+    let (mut c, _keys, fx) = x32_blocks::assembly::build_console_fx(cfg)
         .map_err(|e| format!("building the console: {e}"))?;
     if let Some(m) = meters {
-        c.set_meters(m);
+        c.set_meters(m.clone());
+        fx.attach_meters(m);
     }
     Ok(c)
 }

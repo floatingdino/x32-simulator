@@ -1,5 +1,6 @@
 //! X050: 10 s of the user's real multitrack (32 x 44.1 kHz 24-bit WAVs + REAPER project, read
-//! only, never committed) through `Rivers.scn` with virtual soundcheck, converted to 48 kHz.
+//! only, never committed) through the matching scene `fixtures/rivers-reaper.scn` with virtual
+//! soundcheck, converted to 48 kHz.
 //! Reports the speed factor. `#[ignore]`d (needs the session; run with `make check-full`).
 //!
 //! The session is found at `$X32_MULTITRACK` (the `.RPP` or its folder), else at
@@ -35,12 +36,10 @@ fn real_multitrack_10s() {
     assert!(plan.sources.len() >= 20, "{}", plan.describe().join("\n"));
     let out = std::env::temp_dir().join(format!("x32render-real-{}", std::process::id()));
     std::fs::create_dir_all(&out).unwrap();
-    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/Rivers.scn");
-    // Rivers was saved with most DCAs muted: unmute them so main LR carries the mix
-    let lines: Vec<String> = (1..=8).map(|n| format!("/dca/{n}/on ON")).collect();
+    let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/rivers-reaper.scn");
     let recall = Recall {
         scene: Some(&scene),
-        lines: &lines,
+        lines: &[],
     };
     let taps = ["mainlr", "bus/01-02", "card/1-32"];
     let cfg = RenderConfig {

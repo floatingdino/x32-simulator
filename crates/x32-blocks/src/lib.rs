@@ -5,9 +5,14 @@
 //! - [`eq`]: channel 4-band and bus / main / matrix 6-band EQ (X033).
 //! - [`assembly`]: the strip assembly (X035): block factory for every strip, slot adapters,
 //!   processing order, stereo links.
+//! - [`fx`]: the FX rack framework (X040): model trait, registry, Dual / M-S wrappers, 8 slots
+//!   with send/return and insert routing, the generic per-type test harness.
+//! - [`models`]: the FX models, one module per family (X041a-l).
 
 pub mod assembly;
 pub mod eq;
+pub mod fx;
+pub mod models;
 
 pub mod dynamics;
 pub mod gate;
