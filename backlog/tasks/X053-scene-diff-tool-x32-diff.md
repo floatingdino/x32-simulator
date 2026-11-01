@@ -2,7 +2,7 @@
 id: X053
 title: Scene diff tool (x32-diff)
 stage: S5
-status: review
+status: done
 owner: agent-X053
 depends: [X011]
 branch: task/X053
@@ -42,3 +42,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   Proposed follow-ups: (1) a `--strips ch/1-8,bus` filter like wing-diff `--filter`; (2) markdown output;
   (3) attribute `/config/userrout` and `/config/routing` changes to the affected channels; (4) X32SimMenu
   integration (Wing T063 had a diff panel).
+- 2026-11-01 coordinator: merged (make check passes).
