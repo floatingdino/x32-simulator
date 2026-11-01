@@ -22,3 +22,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 ## Log
 - 2026-11-01 coordinator: created.
 - 2026-11-01 coordinator (from X006 docs/research/wing-reuse.md): fork ModelSlot/FaderGain from wing-engine params/strip.rs; routing/feedback.rs for key-source loop checks.
+- 2026-11-01 coordinator (X004): channel delay position, pre-send tap vs POST insert, pan/LCR laws, GRP send level, oscillator injection are open questions in docs/research/signal-flow.md; VEQ/shelf/cut curve shapes unmeasured -> use X007 curves.

@@ -2,7 +2,7 @@
 id: X004
 title: Research: X32 signal flow + DSP model catalog
 stage: S0
-status: review
+status: done
 owner: agent-X004
 depends: []
 branch: task/X004
@@ -28,3 +28,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   Key findings: 61 FX types unchanged fw2..fw4 (OSC doc v0.64 = emulator fw4.06 = X32-Edit 4.4.1 strings); FX5-8 = 34 insert-only types; ~47 of 61 X32 FX have a WING model with the same reference and nearly identical parameters (fork candidates, X006); WING GATE/COMP/EQ STD are internally `xseries_*` = X32 algorithms. [O] doc has label errors fixed here from X32-Edit strings (P1A 11 params incl. LoAtten/HiWidth/HiAttenF; PQ5 MidCut; ENH MidQ; GATE/RVRS HiSv freq; 3TAP param 1 = Time).
   Open questions: POST insert vs PRE tap ([W] vs manual); channel delay position; <-EQ with dyn PRE; pan/LCR laws; GRP send semantics; osc injection; fw4 FX range diffs [O] vs [E] (X003); FX integer type order for some pairs (X003); PIT2/ENH2 param lists; EQ VEQ/shelf/cut curve shapes and gate/dyn constants need hardware measurement.
   Proposed follow-ups: X003 to confirm FX param tables/type ints from X32-Edit; X062/verify-hardware to capture X32 IRs, EQ sweeps and dyn time constants; coordinator to create X041a..X041l from models.md section 9.
+- 2026-11-01 coordinator: merged; X041 decomposed into X041a-l.

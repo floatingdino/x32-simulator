@@ -4,9 +4,9 @@ Source of truth is each task file's header. `python3 tools/backlog.py [--ready]`
 
 ```
 X001  S0 done        agent-X001   Repo scaffold: workspace + forked reusable crates
-X002  S0 todo        -            Research: X32 OSC protocol + X32-Edit session
-X003  S0 todo        -            Research: X32 parameter schema (every node)
-X004  S0 todo        -            Research: X32 signal flow + DSP model catalog
+X002  S0 done        agent-X002   Research: X32 OSC protocol + X32-Edit session
+X003  S0 done        agent-X003   Research: X32 parameter schema (every node)
+X004  S0 done        agent-X004   Research: X32 signal flow + DSP model catalog
 X005  S0 done        agent-X005   Research: X32 firmware container (timeboxed 2h)
 X006  S0 done        agent-X006   Research: Wing Simulator reuse audit + DSP licensing
 X007  S0 todo        -            Research: X32-Edit emulation harness -> exact tapers + EQ/GEQ/dyn curves
@@ -16,6 +16,7 @@ X012  S1 todo        -            OSC server UDP 10023 (get/set/node/subscriptio
 X013  S1 todo        -            Meter transport (synthetic)
 X014  S1 todo        -            Milestone v0.1: X32-Edit control loop
 X015  S1 todo        -            Shows, scenes, snippets, cues, libraries + persistence
+X016  S1 todo        -            Research: power-on defaults + .shw/.snp/.bnk headers via X32-Edit emulation
 X020  S2 done        agent-X020   HAL driver: X32 Simulator 32x32
 X021  S2 todo        -            Engine RT host + parallel scheduler (X32 graph skeleton)
 X022  S2 todo        -            Host output bridge + routing config
@@ -35,7 +36,19 @@ X03A  S3 todo        -            Control->RT parameter pipeline
 X03B  S3 todo        -            Automixer (X/Y groups)
 X03C  S3 todo        -            Milestone v0.3: full standard mix
 X040  S4 todo        -            FX rack framework (8 slots, send/insert, stereo/dual)
-X041  S4 todo        -            EPIC: FX models (decompose after X004/X006)
+X041  S4 todo        -            FX milestone: all 61 FX types (umbrella)
+X041a S4 todo        -            FX family: Graphic EQs
+X041b S4 todo        -            FX family: Lexicon-480L-style reverb engine
+X041c S4 todo        -            FX family: Vintage and shaped reverbs
+X041d S4 todo        -            FX family: Delays
+X041e S4 todo        -            FX family: Chorus, flanger, phaser, dimension
+X041f S4 todo        -            FX family: Filter, rotary, tremolo, sub-octave, pitch
+X041g S4 todo        -            FX family: Combination effects
+X041h S4 todo        -            FX family: Dynamics effects
+X041i S4 todo        -            FX family: Pultec family (Xtec EQ1/EQ5)
+X041j S4 todo        -            FX family: Vintage compressors (Fair/Leisure/Ultimo)
+X041k S4 todo        -            FX family: Enhancers and stereo tools
+X041l S4 todo        -            FX family: Amp and tube
 X050  S5 todo        -            Offline renderer (x32-render)
 X051  S5 todo        -            Record/bounce outputs from the daemon
 X052  S5 todo        -            A/B scenes + save console-compatible .scn
