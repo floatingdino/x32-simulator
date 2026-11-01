@@ -39,5 +39,9 @@ name = "fx_geq"
 harness = false
 
 [[bench]]
+name = "fx_vcomp"
+harness = false
+
+[[bench]]
 name = "fx_delay"
 harness = false
