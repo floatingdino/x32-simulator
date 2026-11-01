@@ -2,10 +2,10 @@
 id: X003
 title: Research: X32 parameter schema (every node)
 stage: S0
-status: todo
-owner: -
+status: in_progress
+owner: agent-X003
 depends: []
-branch: -
+branch: task/X003
 ---
 
 ## Goal
