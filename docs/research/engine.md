@@ -151,8 +151,8 @@ bump on the setting thread) and poll `ChangeWatch::take()` from their own loop. 
 
 ### Not bound yet (popped and ignored)
 
-`/config/mono/link`, `/config/solo/{exclusive,followsel,followsolo}` (store-side in x32-proto, X038),
-`/config/solo/{masterctrl,mute}`, talkback `latch`, `automix` (X03B), routing (`/config/routing`, `/outputs` src/pos,
+`/config/solo/{exclusive,followsel,followsolo}` (store-side in x32-proto, X038), `/config/tape/autoplay` (no USB
+file player), talkback `latch`, `automix` (X03B), routing (`/config/routing`, `/outputs` src/pos,
 channel `source`: X023 `RoutingControl`), aux/fx links and the other `linkcfg` fields (parameter mirroring is the
 control-side `x32_blocks::assembly::link::LinkMirror`).
 
@@ -187,6 +187,11 @@ by `console_map`; every mix parameter is a `Kind::Mix` binding into one RT compo
   applied too. X038's DCA solo reads the same `MuteState` DCA bits (no second computation).
 - **LCR** (`/config/mono/mode` LCR): a strip assigned to LR *and* M/C pans L-C-R, the centre leg x `mlevel`;
   with only one assign the plain LR law / plain `mlevel` apply [I].
+- **M/C depends on main LR** (`/config/mono/link`, X065): M/C `FADER` x main LR fader (x DCAs), main LR's mute
+  mutes M/C (`MuteState::mc_link`, also in the routing's `+M` taps). **Use Master Fader**
+  (`/config/solo/masterctrl`): while a solo is active main LR holds the fader / mute latched at solo start and the
+  live main fader / mute scale the monitor level; `/config/solo/mute` mutes the monitor (`mix::monitor` docs).
+  **USB recorder trim** (`/config/tape/gainL|gainR`): `OutputRouter::REC_GAIN + 0/1` on the `/outputs/rec` L/R.
 - **Output delay**: `/outputs/main/NN/delay/{on,time}` -> `OutputRouter` (`DELAY_ON/DELAY_MS + k`), a 500 ms delay
   line per local XLR out after tap and gain; a time change crossfades old -> new read position over one block.
   X037: the delay follows the output signal (`RoutingTable::delay`): the local XLR out it is patched to and

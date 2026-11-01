@@ -18,6 +18,7 @@ use x32_engine::strip::{block, param, tap};
 use x32_engine::swap::TableSender;
 use x32_engine::topology::{
     self, Placeholders, StripRef, Topology, BUSES, CHANNELS, INPUT_STRIPS, MATRICES, OUT_LOCAL,
+    OUT_REC,
 };
 use x32_engine::{Console, ConsoleConfig, EngineConfig, NodeId};
 use x32_model::ParamStore;
@@ -594,4 +595,48 @@ fn local_output_delay() {
     assert_eq!(at(&y2), Some(2 * blk));
     assert_eq!(at(&y1), Some(2 * blk + 48), "1.0 ms at 48 kHz");
     assert_eq!(y1[2 * blk + 48], 1.0);
+}
+
+/// X065 `/config/tape/gainL|gainR`: USB recorder input trim on `/outputs/rec`, ramped over one
+/// block (no step), the other side untouched.
+#[test]
+fn usb_recorder_trim_ramps() {
+    let st = x32_model::power_on();
+    let mut c = console();
+    c.attach_store(&st).unwrap();
+    let t = c.topology().clone();
+    let mut rc = RoutingControl::new(t.clone(), c.take_routing().unwrap());
+    set(
+        &st,
+        &[
+            "/config/routing PLAY",
+            "/config/routing/PLAY CARD1-8 CARD9-16 CARD17-24 CARD25-32 AUX1-4",
+            "/outputs/rec/01 26 IN/LC",
+            "/outputs/rec/02 26 IN/LC",
+        ],
+    );
+    rc.refresh(&st);
+    let rec = |c: &Console, k: u32| c.port(Port::node(t.output, OUT_REC as u32 + k)).to_vec();
+    run(&mut c, 4, |ch| if ch == 0 { 0.5 } else { 0.0 });
+    assert!(rec(&c, 0).iter().all(|&v| (v - 0.5).abs() < 1e-6), "unity");
+    set(&st, &["/config/tape/gainL 6.0"]);
+    run(&mut c, 1, |ch| if ch == 0 { 0.5 } else { 0.0 });
+    let y = rec(&c, 0);
+    let want = 0.5 * 10f32.powf(6.0 / 20.0);
+    let max_step = (want - 0.5) / y.len() as f32 + 1e-6;
+    let mut prev = 0.5;
+    for &v in &y {
+        assert!(
+            v >= prev - 1e-6 && v - prev <= max_step,
+            "ramp {prev} -> {v}"
+        );
+        prev = v;
+    }
+    close(*y.last().unwrap(), want, "ramp end");
+    run(&mut c, 1, |ch| if ch == 0 { 0.5 } else { 0.0 });
+    assert!(rec(&c, 0).iter().all(|&v| (v - want).abs() < 1e-5), "+6 dB");
+    assert!(
+        rec(&c, 1).iter().all(|&v| (v - 0.5).abs() < 1e-6),
+        "R untouched"
+    );
 }

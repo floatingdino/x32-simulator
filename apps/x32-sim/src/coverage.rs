@@ -35,6 +35,8 @@ enum Class {
     Link,
     Proto,
     NoAudio(&'static str),
+    /// No parameter is a gap since X065; kept so a future schema field can be recorded as one.
+    #[allow(dead_code)]
     Gap(&'static str),
 }
 
