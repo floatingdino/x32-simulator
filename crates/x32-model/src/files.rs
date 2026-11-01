@@ -4,13 +4,17 @@
 //! Every X32 file is one header line followed by `.scn`-style body lines
 //! (`<path> <value> ...`, see [`crate::store::ParamStore::apply_line`]):
 //!
-//! | kind | header | body |
+//! | kind | header (X016, docs/research/x32-edit-schema.md §6) | body |
 //! |---|---|---|
-//! | scene `.scn` | `#4.0# "<name>" "<note>" %<9-bit safes> <hasdata>`, padded to 127 chars | absolute, tree order, `/-stat` tail |
-//! | snippet `.snp` | not verified yet (X016) | absolute subset |
-//! | channel `.chn` | `#2.0# <slot> "<name>" 0 %<16-bit flags> 1` | relative to the strip (`/eq/1 ...`) |
-//! | effect `.efx` | `#2.0# <slot> "<name>" 1 <algorithm> 1` | relative to `/fx/N`, no slash (`par ...`) |
-//! | routing `.rou` | `#2.0# <slot> "<name>" 2 %<16-bit flags> 1` | absolute `/config/routing/...` |
+//! | scene `.scn` | `#4.0# "<name>" "<notes>" %<9-bit safes> <hasdata>` | absolute, tree order |
+//! | snippet `.snp` | `#4.0# "<name>" <eventtyp> <channels> <auxbuses> <maingrps> <hasdata>` | absolute subset |
+//! | channel `.chn` | `#4.0# <pos> "<name>" 0 %<16-bit scope> <hasdata>` | strip-relative (`/eq/1 ...`) + `/headamp/NNN` |
+//! | effect `.efx` | `#4.0# <pos> "<name>" 1 %<algorithm> <hasdata>` (FX window: no header) | `type`, `source`, `par` |
+//! | routing `.rou` | `#4.0# <pos> "<name>" 2 %<16-bit flags> <hasdata>` | absolute routing/outputs/userrout |
+//!
+//! X32-Edit writes every header as a 128-byte line (space-padded to 127 characters + `\n`,
+//! [`HEADER_WIDTH`]). The 134 factory presets embedded in X32-Edit use the older `#2.0#` format
+//! (short lines, FX flags in decimal, FX headers unpadded); they load and save back unchanged.
 //!
 //! The header line keeps its trailing-space padding ([`Header::width`]) so loaded files save back
 //! byte-identically. Typed views live in [`crate::scene`] and [`crate::preset`]; new header formats
@@ -21,7 +25,10 @@ use std::fmt;
 use crate::line::Tokens;
 use crate::schema::{Addr, ParamId};
 use crate::store::{LineError, Origin, ParamStore};
-use crate::value::SetError;
+use crate::value::{Kind, SetError};
+
+/// Width X32-Edit pads `#4.0#` header lines to (the 128-byte header line, newline excluded).
+pub const HEADER_WIDTH: usize = 127;
 
 /// X32 file kinds (X32-Edit 4.4.1 file filters; there is no `.tsk`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -87,19 +94,34 @@ impl FileKind {
         }
     }
 
-    /// Guess the kind from a file's header line: `#2.x# <slot> "<name>" <type> ...` is a library
-    /// preset of that type; any other `#V.V#` header is taken as a scene.
+    /// Guess the kind from a file's header line: `<pos> "<name>" <type> ...` is a library preset
+    /// of that type, `"<name>" "<notes>" ...` a scene, `"<name>" <masks...>` a snippet. Files
+    /// without a header (FX-window `.efx`, `.bnk`) give `None`.
     pub fn sniff(text: &str) -> Option<FileKind> {
         let h = Header::parse(text.lines().next()?).ok()?;
-        if h.version.starts_with("2.") && h.fields.len() >= 3 {
-            return match h.fields[2].as_str() {
-                "0" => Some(FileKind::Channel),
-                "1" => Some(FileKind::Effect),
-                "2" => Some(FileKind::Routing),
+        let f = &h.fields;
+        let quoted = |i: usize| f.get(i).is_some_and(|t| t.starts_with('"'));
+        if quoted(0) {
+            return Some(if quoted(1) {
+                FileKind::Scene
+            } else if f.len() >= 5 {
+                FileKind::Snippet
+            } else {
+                return None;
+            });
+        }
+        if f.is_empty() {
+            return Some(FileKind::Show);
+        }
+        if quoted(1) {
+            return match f.get(2).map(String::as_str) {
+                Some("0") => Some(FileKind::Channel),
+                Some("1") => Some(FileKind::Effect),
+                Some("2") => Some(FileKind::Routing),
                 _ => None,
             };
         }
-        Some(FileKind::Scene)
+        None
     }
 }
 
@@ -122,7 +144,11 @@ impl fmt::Display for FileError {
             FileError::NoHeader => f.write_str("missing #V.V# header line"),
             FileError::BadHeader(s) => write!(f, "bad header: {s}"),
             FileError::WrongKind { expected, found } => {
-                write!(f, "not a .{} file (preset type {found})", expected.extension())
+                write!(
+                    f,
+                    "not a .{} file (preset type {found})",
+                    expected.extension()
+                )
             }
             FileError::BadTarget(t) => write!(f, "bad target {t}"),
         }
@@ -185,15 +211,13 @@ impl Header {
 }
 
 /// Split a file into its header and numbered body lines (1-based line numbers of the file;
-/// `\r\n` accepted, blank lines skipped).
+/// `\r\n` accepted; blank lines included).
 pub fn split(text: &str) -> Result<(Header, impl Iterator<Item = (usize, &str)>), FileError> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines = text.lines().enumerate();
     let (_, first) = lines.next().ok_or(FileError::NoHeader)?;
     let header = Header::parse(first)?;
-    let body = lines
-        .map(|(i, l)| (i + 1, l.strip_suffix('\r').unwrap_or(l)))
-        .filter(|(_, l)| !l.trim().is_empty());
+    let body = lines.map(|(i, l)| (i + 1, l.strip_suffix('\r').unwrap_or(l)));
     Ok((header, body))
 }
 
@@ -306,6 +330,10 @@ pub(crate) fn apply_tokens<'a>(
         let r = match store.set_token(p, tok, origin) {
             Ok(_) => Ok(()),
             Err(SetError::Inactive) => store.def(p).parse(tok).map(|_| ()),
+            Err(SetError::BadValue) => match lenient_enum(store.def(p).kind, tok) {
+                Some(raw) => store.set_raw(p, raw, origin).map(|_| ()),
+                None => Err(SetError::BadValue),
+            },
             Err(e) => Err(e),
         };
         match r {
@@ -314,6 +342,23 @@ pub(crate) fn apply_tokens<'a>(
         }
     }
     Ok(out)
+}
+
+/// Enum tokens X32-Edit's file parser accepts besides the exact spelling (X016, emulated
+/// `processLine`; the `#2.0#` factory presets use them): the enum index (`Freeze 0`) and
+/// `OFF`/`ON` for any 2-valued enum.
+fn lenient_enum(kind: Kind, tok: &str) -> Option<i32> {
+    let Kind::Enum(values) = kind else {
+        return None;
+    };
+    if let Ok(i) = tok.parse::<i32>() {
+        return (0..values.len() as i32).contains(&i).then_some(i);
+    }
+    match (values.len(), tok) {
+        (2, "OFF") => Some(0),
+        (2, "ON") => Some(1),
+        _ => None,
+    }
 }
 
 /// Apply `line` (absolute path) with `allow`, recording the outcome in `report`. Returns the
@@ -351,6 +396,101 @@ pub(crate) fn apply_reported(
         });
     }
     Some(addr)
+}
+
+// ---- line layouts (presets, snippets) -------------------------------------------------------
+
+/// One line of a preset or snippet body, kept so the file saves back in its own layout (which
+/// lines, in which order, how many values each: `#2.0#` presets have short lines).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LayoutLine {
+    /// `<path> <first `values` values>`; `path` as written in the file (relative or absolute).
+    Values { path: String, values: usize },
+    /// An unknown (or blank) line, written back verbatim.
+    Verbatim(String),
+}
+
+/// Maps a layout path to `(absolute path, path to write)`; `None` drops the line on save.
+pub(crate) type Resolve<'a> = &'a dyn Fn(&str) -> Option<(String, String)>;
+
+/// Apply body lines through `resolve`, recording the layout.
+pub(crate) fn load_layout<'t>(
+    store: &ParamStore,
+    body: impl Iterator<Item = (usize, &'t str)>,
+    resolve: Resolve<'_>,
+    origin: Origin,
+    allow: &dyn Fn(ParamId) -> bool,
+    report: &mut LoadReport,
+) -> Vec<LayoutLine> {
+    let mut layout = Vec::new();
+    for (no, line) in body {
+        if line.trim().is_empty() {
+            layout.push(LayoutLine::Verbatim(line.to_string()));
+            continue;
+        }
+        let mut toks = Tokens::new(line);
+        let path = toks.next().unwrap_or("");
+        let resolved = resolve(path).and_then(|(abs, _)| store.lookup(&abs).map(|a| (abs, a)));
+        let Some((abs, addr)) = resolved else {
+            report.lines += 1;
+            report.unknown.push(FileLine {
+                line_no: no,
+                text: line.to_string(),
+            });
+            layout.push(LayoutLine::Verbatim(line.to_string()));
+            continue;
+        };
+        let rest = &line[line.find(path).unwrap_or(0) + path.len()..];
+        let abs_line = format!("{abs}{rest}");
+        apply_reported(store, no, &abs_line, &abs, origin, allow, report);
+        let fields = match addr {
+            Addr::Param(_) => 1,
+            Addr::Node(n) => store.schema().node(n).param_count as usize,
+        };
+        layout.push(LayoutLine::Values {
+            path: path.to_string(),
+            values: toks.count().min(fields),
+        });
+    }
+    layout
+}
+
+/// Write the values of `addr` (the first `n` for a node) as ` <v> <v>...`.
+pub(crate) fn write_values(store: &ParamStore, addr: Addr, n: usize, out: &mut String) {
+    let ids: Box<dyn Iterator<Item = ParamId>> = match addr {
+        Addr::Param(p) => Box::new(std::iter::once(p)),
+        Addr::Node(nd) => Box::new(store.schema().params_of(nd)),
+    };
+    for p in ids.take(n) {
+        out.push(' ');
+        // writing to a String cannot fail
+        let _ = store.format_value(p, out);
+    }
+}
+
+/// Write a layout's lines (each ending in `\n`).
+pub(crate) fn write_layout(
+    store: &ParamStore,
+    layout: &[LayoutLine],
+    resolve: Resolve<'_>,
+    out: &mut String,
+) {
+    for l in layout {
+        match l {
+            LayoutLine::Verbatim(t) => out.push_str(t),
+            LayoutLine::Values { path, values } => {
+                let Some((abs, written)) = resolve(path) else {
+                    continue;
+                };
+                let Some(addr) = store.lookup(&abs) else {
+                    continue;
+                };
+                out.push_str(&written);
+                write_values(store, addr, *values, out);
+            }
+        }
+        out.push('\n');
+    }
 }
 
 // ---- scene safes / recall scope -----------------------------------------------------------
@@ -548,13 +688,41 @@ mod tests {
         assert_eq!(FileKind::from_extension("000"), None);
         assert_eq!(FileKind::from_extension("efx"), Some(FileKind::Effect));
         assert_eq!(FileKind::from_extension("tsk"), None);
-        assert_eq!(FileKind::sniff("#4.0# \"a\" \"\" %0 1\n"), Some(FileKind::Scene));
+        assert_eq!(
+            FileKind::sniff("#4.0# \"a\" \"\" %0 1\n"),
+            Some(FileKind::Scene)
+        );
         assert_eq!(
             FileKind::sniff("#2.0# 4 \"Kick\" 0 %0011111100111100 1\n/eq ON\n"),
             Some(FileKind::Channel)
         );
-        assert_eq!(FileKind::sniff("#2.0# 4 \"x\" 2 %0 1"), Some(FileKind::Routing));
+        assert_eq!(
+            FileKind::sniff("#2.0# 4 \"x\" 2 %0 1"),
+            Some(FileKind::Routing)
+        );
         assert_eq!(FileKind::sniff("hello"), None);
+        assert_eq!(
+            FileKind::sniff("#4.0# \"s\" 3 3 0 0 1"),
+            Some(FileKind::Snippet)
+        );
+        assert_eq!(FileKind::sniff("#4.0#\nshow"), Some(FileKind::Show));
+        assert_eq!(FileKind::sniff("type HALL\n"), None);
+    }
+
+    #[test]
+    fn lenient_enums() {
+        let st = ParamStore::new();
+        let mut r = LoadReport::default();
+        let all = |_| true;
+        // /ch/01/mix/on is OFF/ON; /ch/01/gate/mode by index
+        apply_reported(&st, 1, "/ch/01/gate ON 2", "/ch/01/gate", 0, &all, &mut r);
+        assert!(r.is_clean(), "{r}");
+        let p = st.schema().lookup_param("/ch/01/gate/mode").unwrap();
+        assert_eq!(st.get_raw(p), 2);
+        apply_reported(&st, 2, "/ch/01/gate MAYBE", "/ch/01/gate", 0, &all, &mut r);
+        assert_eq!(r.rejected.len(), 1);
+        assert_eq!(lenient_enum(Kind::Enum(&["A", "B", "C"]), "ON"), None);
+        assert_eq!(lenient_enum(Kind::Enum(&["LO", "HI"]), "ON"), Some(1));
     }
 
     #[test]
@@ -566,11 +734,23 @@ mod tests {
         assert!(!s.protects("/config/chlink"));
         assert!(!s.protects("/config/routingx"));
         assert!(!s.protects("/-stat/selidx"));
-        assert_eq!(SceneSafes::group_of("/main/st/mix"), Some(SceneSafes::BUSES));
-        assert_eq!(SceneSafes::group_of("/fxrtn/01/mix"), Some(SceneSafes::CHANNELS));
+        assert_eq!(
+            SceneSafes::group_of("/main/st/mix"),
+            Some(SceneSafes::BUSES)
+        );
+        assert_eq!(
+            SceneSafes::group_of("/fxrtn/01/mix"),
+            Some(SceneSafes::CHANNELS)
+        );
         assert_eq!(SceneSafes::group_of("/fx/1/par"), Some(SceneSafes::EFFECTS));
-        assert_eq!(SceneSafes::group_of("/outputs/main/01"), Some(SceneSafes::OUT_PATCH));
-        assert_eq!(SceneSafes::group_of("/headamp/000"), Some(SceneSafes::PREAMP));
+        assert_eq!(
+            SceneSafes::group_of("/outputs/main/01"),
+            Some(SceneSafes::OUT_PATCH)
+        );
+        assert_eq!(
+            SceneSafes::group_of("/headamp/000"),
+            Some(SceneSafes::PREAMP)
+        );
         assert_eq!(SceneSafes(0b101).to_string(), "%000000101");
     }
 }
