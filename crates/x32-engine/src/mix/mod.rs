@@ -31,11 +31,14 @@
 //!   its own pan. Only *sends into* a linked bus / matrix pair change (odd send's level + pan).
 //! * **Smoothing**: the composer emits target gains; the strip nodes and send sums ramp every
 //!   changed gain linearly across the next block (no steps; `tests/recall.rs`).
+//! * **Automix** ([`automix`], X03B): Dugan-style gain sharing of ch 1-8 in groups X / Y, applied
+//!   by the channel strip node on its post-fader path.
 //! * **Solo / monitor / talkback / oscillator** (X038): [`monitor`] ([`monitor::MonitorLogic`]
 //!   runs inside [`MixLogic`] on `MixField::Mon` bindings; DCA solo uses the same
 //!   [`MuteState`] DCA bits) and [`generator`] (oscillator + talkback injected into the send sums).
 //! * Not modelled yet: `/config/mono/link` (M/C follows main LR).
 
+pub mod automix;
 pub mod compose;
 pub mod generator;
 pub mod law;

@@ -26,5 +26,9 @@ name = "params"
 harness = false
 
 [[bench]]
+name = "automix"
+harness = false
+
+[[bench]]
 name = "monitor"
 harness = false
