@@ -19,6 +19,12 @@ struct MenuContentView: View {
             daemonButtons
             Divider()
             sceneSection
+            if model.isRunning {
+                ABSection(model: model) {
+                    openWindow(id: "diff")
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+            }
             Toggle("Virtual soundcheck (card in → recorded channels)", isOn: Binding(
                 get: { model.soundcheck },
                 set: { model.setSoundcheck($0) }))
@@ -167,6 +173,73 @@ struct StatusGrid: View {
         GridRow {
             Text(k).foregroundStyle(.secondary).lineLimit(1)
             Text(v).lineLimit(2).textSelection(.enabled)
+        }
+    }
+}
+
+/// A/B compare (X052): switch between two mixes while playback runs, load / capture / save each
+/// slot, diff A against B. All logic is in the daemon (`ab` command) and X32SimCore.
+struct ABSection: View {
+    @Bindable var model: AppModel
+    let showDiff: () -> Void
+
+    var body: some View {
+        let ab = model.ab ?? ABReport()
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("A/B").font(.subheadline.bold())
+                Picker("", selection: Binding(
+                    get: { ab.activeSide },
+                    set: { if let s = $0 { model.abSelect(s) } })) {
+                    ForEach(ABSide.allCases, id: \.self) { s in
+                        Text(s.label).tag(Optional(s))
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 90)
+                .labelsHidden()
+                Button("Toggle") { model.abToggle() }
+                    .keyboardShortcut("t")
+                    .disabled(!ab.ready)
+                Spacer()
+                Toggle("Safes", isOn: Binding(get: { ab.safes }, set: { model.abSafes($0) }))
+                    .toggleStyle(.checkbox)
+                    .help("Honour scene safes, Safe Main Levels and strip safes when switching")
+            }
+            ForEach(ABSide.allCases, id: \.self) { side in
+                slotRow(side, ab.slot(side), active: ab.activeSide == side)
+            }
+            HStack {
+                Button("Diff A/B") {
+                    model.abDiff()
+                    showDiff()
+                }
+                .disabled(!ab.ready)
+                if ab.activeSide != nil {
+                    Button("Leave A/B") { model.abOff() }
+                }
+            }
+        }
+        .disabled(model.busy)
+    }
+
+    private func slotRow(_ side: ABSide, _ slot: ABSlot?, active: Bool) -> some View {
+        HStack {
+            Text(side.label).font(.caption.bold()).frame(width: 14)
+                .foregroundStyle(active ? Color.accentColor : .secondary)
+            Text(slot?.label ?? "empty")
+                .font(.caption).lineLimit(1).truncationMode(.middle)
+                .foregroundStyle(slot == nil ? .secondary : .primary)
+                .help(slot?.path ?? "")
+            Spacer()
+            Menu("…") {
+                Button("Load into \(side.label)…") { model.abLoad(side) }
+                Button("Capture Live Mix into \(side.label)") { model.abCapture(side) }
+                Button("Save \(side.label) as Scene…") { model.abSave(side) }
+                    .disabled(slot == nil)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
         }
     }
 }

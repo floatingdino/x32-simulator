@@ -44,6 +44,10 @@ func tempDir(_ tag: String) throws -> URL {
         let surface = try #require(midi.surface)
         #expect(surface.layer == "BUS 9-16" && surface.faders.count == 8 && surface.muteLeds[1])
         #expect(surface.names.last == "Vocals")
+        let ab = try #require(s.ab)
+        #expect(ab.activeSide == .b && ab.safes && ab.ready)
+        #expect(ab.a?.label == "rivers-reaper.scn" && ab.a?.source == "file")
+        #expect(ab.b?.label == "\"Mix B\" (captured)" && ab.b?.path == nil)
     }
 
     @Test func `older and minimal documents still decode`() throws {
@@ -57,7 +61,7 @@ func tempDir(_ tag: String) throws -> URL {
         """
         let s = try DaemonStatus.decode(Data(json.utf8))
         #expect(s.osc == nil && s.show == nil && s.sceneFile == nil && s.editClients == 0)
-        #expect(s.audio?.xruns == nil && s.midi == nil)
+        #expect(s.audio?.xruns == nil && s.midi == nil && s.ab == nil)
     }
 
     @Test(arguments: [
@@ -415,5 +419,36 @@ final class FakeServer: @unchecked Sendable {
         shutdown(fd, SHUT_RDWR)
         close(fd)
         unlink(path)
+    }
+}
+
+@Suite struct ABTests {
+    @Test func `control lines for the ab command`() {
+        let f = URL(filePath: "/Users/x/My Mixes/riversxsam.scn")
+        #expect(ABCommand.select(.a) == "ab a")
+        #expect(ABCommand.toggle == "ab toggle" && ABCommand.off == "ab off")
+        #expect(ABCommand.load(.b, f) == "ab load b /Users/x/My Mixes/riversxsam.scn")
+        #expect(ABCommand.save(.a, f) == "ab save a /Users/x/My Mixes/riversxsam.scn")
+        #expect(ABCommand.capture(.b) == "ab capture b")
+        #expect(ABCommand.capture(.a, name: " Gig ") == "ab capture a Gig")
+        #expect(ABCommand.diff() == "ab diff")
+        #expect(ABCommand.diff(only: "eq dyn, sends") == "ab diff eq,dyn,sends")
+        #expect(ABCommand.safes(false) == "ab safes off")
+        #expect(ABSide.a.other == .b && ABSide.b.label == "B")
+    }
+
+    @Test func `decodes the ab diff reply`() throws {
+        let d = try ABCommand.decodeDiff(#"{"changes":2,"differs":true,"text":"Ch 01 Kick\n  fader: +1.9 dB"}"#)
+        #expect(d == SceneDiff(text: "Ch 01 Kick\n  fader: +1.9 dB", differs: true))
+        #expect(throws: (any Error).self) { try ABCommand.decodeDiff("not json") }
+    }
+
+    @Test func `suggested save names`() {
+        #expect(ABCommand.suggestedFileName(ABSlot(name: "x", path: "/a/riversxsam.scn", source: "file"))
+                == "riversxsam.scn")
+        #expect(ABCommand.suggestedFileName(ABSlot(name: "Mix A/B", path: nil, source: "live")) == "Mix A-B.scn")
+        #expect(ABCommand.suggestedFileName(nil) == "Mix.scn")
+        let r = ABReport(active: "A", a: ABSlot(name: "R", path: nil, source: "live"))
+        #expect(r.activeSide == .a && !r.ready && r.slot(.a)?.name == "R" && r.slot(.b) == nil)
     }
 }
