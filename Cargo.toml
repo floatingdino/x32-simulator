@@ -1,0 +1,43 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/x32-proto",
+    "crates/x32-model",
+    "crates/x32-dsp",
+    "crates/x32-blocks",
+    "crates/x32-engine",
+    "crates/x32-shm",
+    "crates/x32-hostio",
+    "apps/x32-sim",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+libc = "0.2"
+criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
+socket2 = { version = "0.6", features = ["all"] }
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+
+# The drift simulation tests run an hour of audio; keep them fast in `cargo test`.
+[profile.dev.package.x32-hostio]
+opt-level = 2
+
+# Block fidelity tests are far too slow unoptimised (as in wing-simulator).
+[profile.dev.package.x32-blocks]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+
+[profile.bench]
+lto = "thin"
+codegen-units = 1
