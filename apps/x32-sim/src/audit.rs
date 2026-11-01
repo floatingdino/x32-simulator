@@ -599,6 +599,8 @@ fn insert_slot_bypass() {
         ],
     );
     let a = 0.1;
+    // FX 1 = GEQ at its flat defaults: a bit-exact dry slot (the power-on VRM is a reverb since X041c)
+    r.t("/fx/1/type GEQ");
     let m0 = r.measure(4);
     for (sel, pos) in [(1, 0), (2, 1), (17, 1)] {
         r.i("/ch/01/insert/sel", sel);
@@ -1636,8 +1638,8 @@ fn aux_outputs_user_routing_and_card_blocks() {
 
 #[test]
 fn fx_return_strips_with_a_dry_slot() {
-    // ch 1 -> bus 13 -> FX 1 (source MIX13, type VRM as at power-on: no model yet, passes dry) ->
-    // FX return 1L/1R -> main LR
+    // ch 1 -> bus 13 -> FX 1 (source MIX13, type GEQ at its flat defaults: passes dry; the power-on VRM
+    // is a reverb since X041c) -> FX return 1L/1R -> main LR
     let mut r = ch1_rig(
         "PRE",
         &[
@@ -1650,9 +1652,10 @@ fn fx_return_strips_with_a_dry_slot() {
         ],
     );
     let a = 0.1;
+    r.t("/fx/1/type GEQ");
     let m = r.measure(8);
     eprintln!(
-        "fx return 1L IN/LC {:.2} dB, main L {:.2} dB (FX 1 = VRM, no model yet: dry)",
+        "fx return 1L IN/LC {:.2} dB, main L {:.2} dB (FX 1 = flat GEQ: dry)",
         m.db(out(7), a),
         m.db(out(1), a)
     );
