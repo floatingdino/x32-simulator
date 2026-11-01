@@ -322,6 +322,23 @@ Implementation (X013): `crates/x32-proto/src/meters.rs` (`encode`, word order pe
 `x32_engine::meters::LevelBank`. Choices where DOC is silent: input strips meter pre-fader, bus/mtx/LR/M/C
 post-fader; `/meters/13` repeats the `/meters/0` input part; `/meters/5` bank b = 0 reads silence.
 
+RTA source (X039) [RE: X32-Edit 4.4.1 `RtaModule::setrtasource` 0x100383054, `ChannelEq::setrtasource`
+0x1004581e8, `Cfxgeq::setRtaSource` 0x1003a52b8]: X32-Edit computes the source itself, stores it in
+`/-stat/rtasource` (0..195) and sends `/-action/setrtasrc <v>`. `v = s + 98 * post`; `s` 0..71 = strip in
+`/-stat/selidx` order, 72 = monitor (solo) bus, 74 + 2k + side = GEQ in FX slot k (A/B), 90 + k = stereo GEQ in
+slot k (73 unused). `post` = `/-prefs/rta/pos` POST for the RTA window, "not pre EQ" (`/-stat/rtaeqpre` off) for
+the channel EQ overlay, `rtageqpost` for GEQ pages. From `/-prefs/rta/source` (-1..73): 0 = selected strip
+(`/-stat/selidx`), 1 = monitor (power-on default), 2..73 = strip `source - 2`, -1 = keep the current source;
+options bit 5 ("Solo Priority") with a solo active forces the monitor. The simulator
+(`x32_engine::rta::RtaControl`) applies `/-action/setrtasrc` and re-derives `/-stat/rtasource` from the prefs and
+selection when they change; `/meters/15` is a 100-band 1/10-octave analysis (`10 kHz * 2^((k-90)/10)`: exactly
+the DOC list 20 Hz .. 18.66 kHz rounded) of that source (strips: PRE = `<-EQ` tap, POST = `EQ->`).
+X039 word choices: `/meters/4` P16 = `/outputs/p16` patch, AES = AES/EBU out, monitor = 0 until X038;
+`/meters/11` = monitor L/R (0 until X038), talkback internal / external mic, oscillator (0); `/meters/12` =
+`/outputs/rec` L/R, USB player (aux in 7/8); `/meters/9` sends = the FX node's selected input; `/meters/10` and
+`/14` are split evenly over the 8 FX slots (4 and 10 words per slot) [L], written by FX models through
+`x32_engine::meters::FxMeterWords`; `/meters/16` automix = `meters::automix_cell` (X03B).
+
 ## 8. Library and data operations [DOC p.43-54][EMU][RE]
 
 X32-Edit has one sender per command (`OscCom::send_load_command(const char*, int, int, int)`,
