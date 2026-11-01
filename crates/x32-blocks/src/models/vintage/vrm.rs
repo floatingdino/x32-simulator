@@ -1,8 +1,8 @@
-//! `VRM` (Vintage Room, Quantec QRS [M][M32]): 16-line FDN room with a dense early-reflection pattern,
+//! `VRM` (Vintage Room, Quantec QRS \[M]\[M32]): 16-line FDN room with a dense early-reflection pattern,
 //! separate L/R first reflections and Freeze. Forked from WING `V-ROOM` (`fx_reverb/vintage.rs` @ 957b406:
 //! same parameters; X32 has no `ADD`, Size 2..100 instead of 1..50, Level +-12 dB instead of +-6).
 //!
-//! | pos | name | range | mapping [I] |
+//! | pos | name | range | mapping \[I] |
 //! |---|---|---|---|
 //! | 0 | RevDelay | 0..200 ms | pre-delay of the whole wet signal (reflections count from its end) |
 //! | 1 | Decay | 0.1..20 s | mid T60 |
@@ -18,7 +18,7 @@
 //!
 //! (*) An HF T60 longer than the mid T60 (`HiMult` > 1) is capped in the top octaves by the interpolation
 //! loss of the modulated reads (core). The QRS is essentially unmodulated: a slow, shallow drift only breaks
-//! up metallic modes. The unit's bandwidth (15 kHz [I]) band-limits the input permanently.
+//! up metallic modes. The unit's bandwidth (15 kHz \[I]) band-limits the input permanently.
 
 use super::{VintageParams, VintageSpec};
 use crate::fx::ParamBank;
@@ -27,7 +27,7 @@ use crate::models::reverb::{db_gain, get};
 
 /// HF multiplier corner (Hz).
 pub const DAMP_HZ: f32 = 2000.0;
-/// QRS audio bandwidth [I].
+/// QRS audio bandwidth \[I].
 pub const BANDWIDTH_HZ: f32 = 15_000.0;
 /// Freeze T60 (s); the core caps the loop gain just below 1.
 pub const FREEZE_T60: f32 = 3000.0;

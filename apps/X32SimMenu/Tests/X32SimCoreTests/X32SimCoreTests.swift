@@ -134,6 +134,30 @@ func tempDir(_ tag: String) throws -> URL {
         #expect(throws: HostIOError.self) { try TapRef.parse(text) }
     }
 
+    /// X063: `+`-joined routes (as x32-sim's `status` prints them) load as editable routes.
+    @Test func `joined taps split into editable routes`() throws {
+        #expect(try TapRef.parseJoined("card/31+card/32") == [TapRef(kind: .card, channels: [31, 32])])
+        #expect(try TapRef.parseJoined("cr.L+cr.R") == [TapRef(kind: .cr)])
+        #expect(try TapRef.parseJoined("cr+card/1").count == 2)
+        let rs = try HostRoute.parseAll(#"cr+card/1+card/2 -> "Dev" 1/2/5/6"#)
+        #expect(rs.map(\.mapLine) == [#"cr -> "Dev" 1/2"#, #"card/1/2 -> "Dev" 5/6"#])
+        #expect(throws: HostIOError.self) { try HostRoute.parseAll(#"cr+card/1 -> "Dev" 1/2"#) }
+        #expect(throws: HostIOError.self) { try HostRoute.parse(#"cr+card/1 -> "Dev" 1/2/3"#) }
+        let cfg = try HostIOConfig.parse(toml: """
+        [[hostio.route]]
+        map = 'card/31+card/32 -> "default" 1/2'
+        [[hostio.route]]
+        source = "p16/1+aux/2"
+        device = "X"
+        channels = "3/4"
+        latency_ms = 7
+        """)
+        #expect(cfg.routes.map(\.mapLine) == [#"card/31/32 -> "default" 1/2"#, #"p16/1 -> "X" 3"#,
+                                              #"aux/2 -> "X" 4"#])
+        #expect(cfg.routes.map(\.latencyMs) == [nil, 7, 7])
+        #expect(try HostIOConfig.parse(toml: cfg.toml()) == cfg)
+    }
+
     @Test func `channel lists`() throws {
         #expect(try ChannelList.parse("1/2") == [1, 2])
         #expect(try ChannelList.parse("1-4, 7") == [1, 2, 3, 4, 7])
@@ -440,6 +464,9 @@ final class FakeServer: @unchecked Sendable {
         #expect(ABCommand.load(.b, f) == "ab load b /Users/x/My Mixes/riversxsam.scn")
         #expect(ABCommand.save(.a, f) == "ab save a /Users/x/My Mixes/riversxsam.scn")
         #expect(ABCommand.capture(.b) == "ab capture b")
+        #expect(SceneCommand.load(f) == "scene-load /Users/x/My Mixes/riversxsam.scn")
+        #expect(SceneCommand.isUnsupported(ControlError.daemon(#"unknown command "scene-load""#)))
+        #expect(!SceneCommand.isUnsupported(ControlError.daemon("/x.scn: No such file")))
         #expect(ABCommand.capture(.a, name: " Gig ") == "ab capture a Gig")
         #expect(ABCommand.diff() == "ab diff")
         #expect(ABCommand.diff(only: "eq dyn, sends") == "ab diff eq,dyn,sends")

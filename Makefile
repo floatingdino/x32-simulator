@@ -1,4 +1,4 @@
-.PHONY: check check-full perf fmt build bench app
+.PHONY: check check-full perf fmt build bench app dist doc
 
 check:
 	cargo fmt --all --check
@@ -32,7 +32,17 @@ bench:
 # X32SimMenu menu-bar app (X054, macOS): release daemon + diff, the .app, its Swift tests and a
 # headless smoke test (never shows UI). Not part of `make check`.
 app:
-	cargo build --release -p x32-sim -p x32-diff
+	cargo build --release -p x32-sim -p x32-render -p x32-diff
 	apps/X32SimMenu/build.sh
 	cd apps/X32SimMenu && swift test
 	apps/X32SimMenu/smoke.sh
+
+# Rustdoc with warnings as errors (X063; also a CI step). Evidence markers in doc comments are
+# written \[I], \[H], ... so rustdoc does not read them as links.
+doc:
+	RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
+
+# Release bundle dist/X32Simulator-<version>/ (X063): release binaries, ad-hoc signed driver, menu
+# app with the tools inside, install/uninstall scripts, docs. Never runs sudo or installs anything.
+dist:
+	tools/dist/dist.sh

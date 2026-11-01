@@ -20,24 +20,24 @@
 //!   73-80 DCA 1-8). A soloed DCA solos its members (`grp/dca`, the shared
 //!   [`super::MuteState`] bits). Mode: `/config/solo chmode` for input strips, `busmode` for
 //!   bus / matrix / main / M/C, `dcamode` for strips soloed through a DCA (PFL / AFL). With
-//!   `/-stat/keysolo` ON a soloed input strip plays its gate key instead [I]. Solo replaces the
-//!   monitor source while any switch is on [I]. PFL of a mono strip is the mono signal at unity on
-//!   both sides [I]; `dimpfl` ON attenuates PFL solos by `dimatt` [I].
+//!   `/-stat/keysolo` ON a soloed input strip plays its gate key instead \[I]. Solo replaces the
+//!   monitor source while any switch is on \[I]. PFL of a mono strip is the mono signal at unity on
+//!   both sides \[I]; `dimpfl` ON attenuates PFL solos by `dimatt` \[I].
 //! * **Source** (no solo): `OFF`, `LR` / `LRAFL` = main LR `POST`, `LR+C` = main LR + M/C `POST`
 //!   (L+C / R+C), `LRPFL` = main LR `PRE`, `AUX56` / `AUX78` = aux in 5/6, 7/8 (USB player)
-//!   raw inputs [I], x `sourcetrim`.
+//!   raw inputs \[I], x `sourcetrim`.
 //! * **Monitor**: `mono`, `dim` (x `dimatt`; also while a talkback with `dim` ON is active),
 //!   `level` (161-step level law), `delay` / `delaytime` (0.3..500 ms). `cr` and `phones` (and
 //!   the output sources Monitor L/R) carry the same signal: the phones level knob is a hardware
-//!   control the console does not expose [I]. `followsel` / `followsolo` / `exclusive` are switch
+//!   control the console does not expose \[I]. `followsel` / `followsolo` / `exclusive` are switch
 //!   bookkeeping (done by `x32_proto::Service` on the store), talkback `latch` is button behaviour.
 //! * **Monitor mute** (`/config/solo/mute`, X065): ON silences the monitor output (cr, phones,
 //!   Monitor L/R), ramped like `level`. Evidence: X32-Edit's monitor solo options are exactly
 //!   `exclusive` .. `dimpfl` + "Use Master Fader" (labels in the X32-Edit 4.4.1 binary), so
-//!   `mute` is the monitor section's own mute, the "ability to mute" of the X32-Mix monitor tab [S].
+//!   `mute` is the monitor section's own mute, the "ability to mute" of the X32-Mix monitor tab \[S].
 //! * **Use Master Fader** (`/config/solo/masterctrl`, X065): "allows the Main Fader/mute button to
 //!   control the solo/mon output" (X32 manual 7.10.1, Monitor tab); "the master output level
-//!   cannot be changed in this mode" (preliminary manual, same section). Modelled [I]: while ON
+//!   cannot be changed in this mode" (preliminary manual, same section). Modelled \[I]: while ON
 //!   and any solo is active, the monitor level is also x the main LR fader (x its DCAs) and
 //!   silenced by the main LR mute (live values, [`MonitorLogic::set_master`]), while main LR's
 //!   own output holds the fader / mute it had when the solo engaged ([`MonitorLogic::master_hold`],
@@ -46,7 +46,7 @@
 //! * **Oscillator** (`/config/osc`, `/-stat/osc/on`): `dest` 0-15 bus 1-16, 16 L, 17 R, 18 L+R,
 //!   19 M/C, 20-25 matrix 1-6; **talkback** A / B (`/config/talk/A|B`, `/-stat/talk/A|B`):
 //!   `destmap` bit 0-15 bus 1-16, 16 LR, 17 M/C. Both are summed into the destination's send sum
-//!   [I] (signal-flow.md 16.8).
+//!   \[I] (signal-flow.md 16.8).
 //! * **Glitch-free**: every gain (solo / source / destinations / level / dim / mono) ramps over one
 //!   block; a delay change crossfades the old and new delay over one block.
 //! * **RT**: [`MonitorLogic::set`] / [`MonitorLogic::flush`] and the nodes never allocate.

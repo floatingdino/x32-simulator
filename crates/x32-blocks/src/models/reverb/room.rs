@@ -1,9 +1,9 @@
-//! `ROOM` (Room Reverb, Lexicon 480L room [M]): 8-line FDN with a short, strongly diffused early field and
+//! `ROOM` (Room Reverb, Lexicon 480L room \[M]): 8-line FDN with a short, strongly diffused early field and
 //! the Lexicon "pre-echoes": two recirculating echo lines (EcLeft/EcRight time, EcFbL/EcFbR feedback,
 //! negative = phase-inverted) that are heard and also feed the tail. Forked from WING `ROOM`
 //! (`fx_reverb/room.rs` @ 957b406: identical parameter set plus `Level`).
 //!
-//! | pos | name | range | mapping [I] |
+//! | pos | name | range | mapping \[I] |
 //! |---|---|---|---|
 //! | 0 | PreDelay | 0..200 ms | pre-delay (echoes count from its end) |
 //! | 1 | Decay | 0.3..29 s | mid T60 |
@@ -19,7 +19,7 @@
 //! | 12/13 | EcLeft / EcRight | 0..1200 ms | echo delay |
 //! | 14/15 | EcFbL / EcFbR | -100..+100 % | echo recirculation (clamped to +-98 %) |
 //!
-//! Echo output level is fixed at [`ECHO_LEVEL`] with half of it fed into the tail [I] (no level control).
+//! Echo output level is fixed at [`ECHO_LEVEL`] with half of it fed into the tail \[I] (no level control).
 
 use super::core::{Character, CoreParams, Echo};
 use super::{db_gain, get, ReverbSpec};

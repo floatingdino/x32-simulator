@@ -105,7 +105,7 @@ public struct TapRef: Equatable, Sendable {
         let s = raw.trimmingCharacters(in: .whitespaces)
         if s.isEmpty { throw HostIOError("empty tap") }
         if s.contains("+") {
-            throw HostIOError("tap '\(s)': joined taps ('+') are not editable here; use one route per tap")
+            throw HostIOError("tap '\(s)': joined taps ('+') need TapRef.parseJoined")
         }
         let split = s.firstIndex { $0 == "/" || $0 == "." || $0.isWhitespace } ?? s.endIndex
         let kindText = String(s[..<split])
@@ -140,6 +140,32 @@ public struct TapRef: Equatable, Sendable {
             throw HostIOError("\(kind.rawValue) has \(kind.width) lanes, got \(bad)")
         }
         return TapRef(kind: kind, channels: chans)
+    }
+}
+
+extension TapRef {
+    /// `parse_tap` with `+` joins (`card/31+card/32`, `cr.L+phones.R`, X063): the parts in order,
+    /// adjacent parts of the same tap merged (`card/31+card/32` -> `card/31/32`, `cr.L+cr.R` -> `cr`).
+    /// The editor keeps one tap per route, so a joined route becomes one route per merged part.
+    public static func parseJoined(_ raw: String) throws(HostIOError) -> [TapRef] {
+        var out: [TapRef] = []
+        for part in raw.split(separator: "+", omittingEmptySubsequences: false) {
+            let t = try TapRef.parse(String(part))
+            if var last = out.last, last.kind == t.kind {
+                if t.kind.isStereo, last.side == .left, t.side == .right {
+                    last.side = .both
+                    out[out.count - 1] = last
+                    continue
+                }
+                if !t.kind.isStereo, Set(last.channels).isDisjoint(with: t.channels) {
+                    last.channels += t.channels
+                    out[out.count - 1] = last
+                    continue
+                }
+            }
+            out.append(t)
+        }
+        return out
     }
 }
 
@@ -210,8 +236,19 @@ public struct HostRoute: Equatable, Sendable, Identifiable {
         "\(source.text) -> \"\(device)\" \(ChannelList.format(deviceChannels))"
     }
 
-    /// Parse a `map` line.
+    /// Parse a `map` line with one tap (see `parseAll` for `+` joins).
     public static func parse(_ line: String) throws(HostIOError) -> HostRoute {
+        let routes = try parseAll(line)
+        guard routes.count == 1 else {
+            throw HostIOError("route '\(line)': joined taps ('+') make \(routes.count) routes")
+        }
+        return routes[0]
+    }
+
+    /// Parse a `map` line; a `+`-joined source becomes one route per tap (X063), each taking its
+    /// share of the device channels in order: `cr+card/1 -> "X" 1/2/3` is `cr -> "X" 1/2` and
+    /// `card/1 -> "X" 3`. x32-sim treats both forms the same (lanes per device).
+    public static func parseAll(_ line: String) throws(HostIOError) -> [HostRoute] {
         guard let arrow = line.range(of: "->") else { throw HostIOError("route '\(line)': missing '->'") }
         let src = String(line[..<arrow.lowerBound])
         let dst = line[arrow.upperBound...].trimmingCharacters(in: .whitespaces)
@@ -229,7 +266,24 @@ public struct HostRoute: Equatable, Sendable, Identifiable {
         } else {
             throw HostIOError("route '\(line)': expected '<device> <channels>'")
         }
-        return try build(TapRef.parse(src), device, ChannelList.parse(chans))
+        return try split(TapRef.parseJoined(src), device, ChannelList.parse(chans))
+    }
+
+    /// One route per tap of `taps`, splitting `chans` by lanes.
+    static func split(_ taps: [TapRef], _ device: String, _ chans: [Int],
+                      latencyMs: Double? = nil) throws(HostIOError) -> [HostRoute] {
+        let lanes = taps.reduce(0) { $0 + $1.lanes }
+        if taps.count > 1, lanes != chans.count {
+            throw HostIOError("route to '\(device)': tap has \(lanes) lanes but \(chans.count) device channels given")
+        }
+        var out: [HostRoute] = []
+        var i = 0
+        for tap in taps {
+            let n = taps.count == 1 ? chans.count : tap.lanes
+            out.append(try build(tap, device, Array(chans[i..<(i + n)]), latencyMs: latencyMs))
+            i += n
+        }
+        return out
     }
 
     static func build(_ tap: TapRef, _ device: String, _ chans: [Int],
@@ -313,19 +367,18 @@ public struct HostIOConfig: Equatable, Sendable {
             }
             var latency: Double? = nil
             if let l = r["latency_ms"] { latency = try l.number("latency_ms") }
-            let built: HostRoute
+            var built: [HostRoute]
             switch (r["map"], r["source"], r["device"], r["channels"]) {
             case (let m?, nil, nil, nil):
-                built = try HostRoute.parse(m.string("map"))
+                built = try HostRoute.parseAll(m.string("map"))
             case (nil, let s?, let d?, let c?):
-                built = try HostRoute.build(TapRef.parse(s.string("source")), d.string("device"),
+                built = try HostRoute.split(TapRef.parseJoined(s.string("source")), d.string("device"),
                                             ChannelList.parse(c.string("channels")))
             default:
                 throw HostIOError("route needs either 'map' or all of 'source', 'device', 'channels'")
             }
-            var r2 = built
-            r2.latencyMs = latency
-            cfg.routes.append(r2)
+            for i in built.indices { built[i].latencyMs = latency }
+            cfg.routes += built
         }
         for (n, rawLine) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
             let line = TOMLValue.stripComment(String(rawLine)).trimmingCharacters(in: .whitespaces)

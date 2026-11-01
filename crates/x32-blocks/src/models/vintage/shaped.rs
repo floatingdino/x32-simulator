@@ -1,7 +1,7 @@
 //! Shaped (non-linear-envelope) reverbs `GATE` (Gated Reverb) and `RVRS` (Reverse Reverb), X041c.
 //!
 //! Hardware reference: the AMS RMX16 "Nonlin" / "Reverse" and Lexicon 224 / 480L non-linear and reverse
-//! programs [M][M32] (docs/research/models.md 8.2). Those are linear effects built from a dense, diffused
+//! programs \[M]\[M32] (docs/research/models.md 8.2). Those are linear effects built from a dense, diffused
 //! pattern of delay taps whose gain envelope is fixed: flat-then-cut (gated) or rising-then-cut (reverse).
 //! This engine implements exactly that (our own design; see the family docs in [`super`] for why the WING
 //! trigger-gate models are not forked):
@@ -26,7 +26,7 @@
 //! Every input event at any level produces its own envelope (no level trigger, no threshold); overlapping
 //! events superimpose. The time from an event to the end of its envelope is exactly `PreDelay + Decay`.
 //!
-//! | type | pos | name | range | mapping [I] |
+//! | type | pos | name | range | mapping \[I] |
 //! |---|---|---|---|---|
 //! | both | 0 | PreDelay | 0..200 ms | delay of the first tap (sample-exact) |
 //! | both | 1 | Decay | 140..1000 ms | envelope length D |
@@ -37,7 +37,7 @@
 //! | GATE 9 / RVRS 3 | | Diffusion | 1..30 | diffuser gain `0.1 + 0.5 (d-1)/29` ([`DIFF_GAIN`]; never 0: a 0-gain allpass is a pure delay, a non-zero one keeps the onset sample-exact) |
 //! | both | 5 | Level | -12..+12 dB | output gain |
 //! | both | 6 | LoCut | 10..500 Hz | 12 dB/oct high-pass on the output |
-//! | both | 7 / 8 | HiSvFreq / HiSvGain | 200..20k Hz / -30..0 dB | high shelf on the output (X004: the [O] "Hi Cut" is a shelf) |
+//! | both | 7 / 8 | HiSvFreq / HiSvGain | 200..20k Hz / -30..0 dB | high shelf on the output (X004: the \[O] "Hi Cut" is a shelf) |
 //!
 //! `RVRS` uses [`MAX_TAPS`] taps per side. Tap times are jittered deterministically (no two settings share a
 //! regular comb); any change of a tap-relevant parameter crossfades to a new tap set over [`XFADE_S`] (no

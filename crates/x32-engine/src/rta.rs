@@ -21,12 +21,12 @@
 //!   Sources ([`src`]): `0..72` strips in `/-stat/selidx` order, `72` the monitor bus,
 //!   `74 + 2k + side` GEQ in FX slot `k` (A/B half), `90 + k` stereo GEQ in FX slot `k`. The `/-prefs/rta`
 //!   form is [`rtasource_from_prefs`] (`source` 0 = selected strip, 1 = monitor, `2..74` = strip
-//!   `source - 2`, -1 = keep). [H] for the encoding (code), [M] for what 73 and the GEQ
+//!   `source - 2`, -1 = keep). \[H] for the encoding (code), \[M] for what 73 and the GEQ
 //!   variants mean.
 //! * **Taps** ([`RtaPorts`]): a strip's PRE / POST is its `<-EQ` / `EQ->` tap ([`tap::PRE_EQ`],
 //!   [`tap::POST_EQ`]; X32-Edit's channel EQ overlay uses the same flag as "pre EQ"). Source 72
 //!   reads the monitor node's L/R (X038: the solo bus while soloing, else the monitor source,
-//!   after level / dim) for PRE and POST alike [I]. GEQ sources (PRE = the GEQ input, POST = its
+//!   after level / dim) for PRE and POST alike \[I]. GEQ sources (PRE = the GEQ input, POST = its
 //!   output) have no port: the slot may run as an insert inside a strip, so the FX rack (X040,
 //!   `x32_blocks::fx::rack`) pushes them itself from whichever path runs the slot
 //!   ([`RtaFeed::active`] + [`RtaFeed::push_mono`] / [`RtaFeed::push_stereo`]; one producer per
@@ -467,7 +467,7 @@ impl Default for RtaSettings {
     }
 }
 
-/// Fall rate (dB/s) for a `/-prefs/rta/decay` time (s): 20 dB per `decay` [L].
+/// Fall rate (dB/s) for a `/-prefs/rta/decay` time (s): 20 dB per `decay` \[L].
 pub fn decay_db_per_s(decay_s: f32) -> f32 {
     20.0 / decay_s.clamp(0.05, 60.0)
 }

@@ -12,7 +12,7 @@
 //! TUNE). Output `Dry + MIX * added` with the dry signal delayed by [`super::OS_LATENCY`]; `Solo`
 //! removes the dry signal (added signal only).
 //!
-//! Shaper [I] (TIMBRE = odd <-> even, models.md 8.11): with `w = (TIMBRE + 50) / 100`,
+//! Shaper \[I] (TIMBRE = odd <-> even, models.md 8.11): with `w = (TIMBRE + 50) / 100`,
 //! `f(u) = (1 - w) tanh u + w (u + E tanh^2 u) + z tanh(5 u)`, `E` = [`EVEN_GAIN`], `z = 0.3
 //! ZEROFILL` (WING's zero-crossing filler: a steep odd edge). TIMBRE -50 is WING's symmetric tanh
 //! (odd harmonics only), +50 a linear part plus the even generator `tanh^2` (even harmonics only;
@@ -36,7 +36,7 @@ use crate::fx::{FxModel, ParamBank, TypeSpec};
 
 /// Positions per type (`EXC`) / half (`EXC2`).
 pub const NPAR: u16 = 7;
-/// Even-generator gain `E` at TIMBRE +50 [I].
+/// Even-generator gain `E` at TIMBRE +50 \[I].
 pub const EVEN_GAIN: f64 = 0.5;
 /// Zero-fill term gain at 100 % (WING).
 pub const ZERO_FILL: f64 = 0.3;

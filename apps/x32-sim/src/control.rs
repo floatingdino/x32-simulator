@@ -33,6 +33,9 @@
 //! ab <op>               -> A/B scene compare (X052, crate::ab): status | load a|b <path> |
 //!                                         capture a|b [name] | a | b | toggle | off |
 //!                                         save a|b <path> | diff [sections] | safes on|off
+//! scene-load <path.scn> -> ok <path>: N lines applied, M rejected  (X063: recall a scene file
+//!                                         into the live console, full scope like `--scene`;
+//!                                         routing refreshes at once; absolute path)
 //! loudness <op>         -> engineer loudness meter (X056, crate::loudness): status | reset |
 //!                                         source [main|mc|mon|bus N[-N+1]|mtx N[-N+1]]
 //! reference <op>        -> reference track A/B on cr / phones (X056): status | load <wav> |
@@ -259,6 +262,8 @@ pub enum Command {
     MidiRemote(String),
     /// A/B scene compare (X052).
     Ab(crate::ab::AbCommand),
+    /// Recall a `.scn` file into the live console (X063).
+    SceneLoad(PathBuf),
     /// Engineer loudness meter (X056).
     Loudness(crate::loudness::LoudnessCommand),
     /// Reference track A/B (X056).
@@ -304,6 +309,11 @@ impl Command {
             "midi-remote" if arg.is_empty() => Err("midi-remote needs an operation".into()),
             "midi-remote" => Ok(Command::MidiRemote(arg.into())),
             "ab" => crate::ab::AbCommand::parse(arg).map(Command::Ab),
+            "scene-load" if arg.is_empty() => Err("scene-load needs a .scn path".into()),
+            "scene-load" if !Path::new(arg).is_absolute() => {
+                Err(format!("scene-load needs an absolute path, not {arg:?}"))
+            }
+            "scene-load" => Ok(Command::SceneLoad(arg.into())),
             "loudness" => crate::loudness::LoudnessCommand::parse(arg).map(Command::Loudness),
             "reference" => crate::loudness::ReferenceCommand::parse(arg).map(Command::Reference),
             "quit" => no_arg(Command::Quit),
@@ -530,6 +540,13 @@ mod tests {
         );
         assert_eq!(Command::parse("hostio-off"), Ok(Command::HostIoOff));
         assert_eq!(Command::parse("quit"), Ok(Command::Quit));
+        let scn = std::env::temp_dir().join("My Show.scn");
+        assert_eq!(
+            Command::parse(&format!("scene-load {}", scn.display())),
+            Ok(Command::SceneLoad(scn))
+        );
+        assert!(Command::parse("scene-load").is_err());
+        assert!(Command::parse("scene-load rel.scn").is_err());
         assert_eq!(Command::parse("shows"), Ok(Command::Shows));
         assert_eq!(
             Command::parse("show-save My Show"),

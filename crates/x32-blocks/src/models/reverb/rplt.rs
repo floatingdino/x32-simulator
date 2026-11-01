@@ -1,4 +1,4 @@
-//! `RPLT` (Rich Plate Reverb, Lexicon 480L plate [M]): Lexicon-style plate with recirculating pre-echoes.
+//! `RPLT` (Rich Plate Reverb, Lexicon 480L plate \[M]): Lexicon-style plate with recirculating pre-echoes.
 //! Forked from WING `PLATE` (`fx_reverb/plate.rs` `PLATE_SPEC` @ 957b406: same controls, Size 4..39 here).
 //!
 //! A mechanical plate has no discrete early reflections: the echo density reaches its maximum within a few
@@ -6,7 +6,7 @@
 //! at scale 1), Dattorro-length input diffusers at high gain, strong in-loop allpasses, an ER window of
 //! only 0.5..15 ms at low level (the "attack" of the build-up) and a high HF ratio (0.5, bright decay).
 //!
-//! | pos | name | range | mapping [I] |
+//! | pos | name | range | mapping \[I] |
 //! |---|---|---|---|
 //! | 0..=9, 11 | as `ROOM` | | Size 4..39 m: scale `(size+16)/56` (0.36..0.98); crossover 600 Hz |
 //! | 10 | Attack | 0..100 | onset sharpness: build-up shape `0.7 (1 - attack/100)` (100 = explosive) |

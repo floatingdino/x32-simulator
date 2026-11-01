@@ -11,9 +11,9 @@
 //! | aux in, FX return, bus, matrix | every processing / mix parameter | - |
 //!
 //! Never mirrored: `config/*` (name, icon, colour, source), `preamp/invert`, `mix/pan` and send
-//! `pan` (balance per side [I]), `insert/sel` (each side uses its own FX half). Headamp gains of a
+//! `pan` (balance per side \[I]), `insert/sel` (each side uses its own FX half). Headamp gains of a
 //! linked pair's sources (`hadly`) are not mirrored (the headamp is a property of the source;
-//! follow-up). Which fields the console really links outside the `linkcfg` categories is [I]
+//! follow-up). Which fields the console really links outside the `linkcfg` categories is \[I]
 //! (hardware check, X062).
 //!
 //! The mirror is a store hook ([`x32_model::Hook`]) that runs on the setting thread (never on the

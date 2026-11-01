@@ -75,7 +75,7 @@ pub const RATIOS: [f32; 4] = [4.0, 8.0, 12.0, 20.0];
 /// Threshold offset (dB) and knee width (dB) per button (index 4 = ALL) [H, Wing 76LA].
 pub const THR_OFFSET_DB: [f32; 5] = [0.0, 2.0, 3.0, 4.0, 4.0];
 pub const KNEE_DB: [f32; 5] = [10.0, 6.0, 4.0, 2.0, 2.0];
-/// ALL buttons: ratio, dip, overshoot (Wing 76LA) [H].
+/// ALL buttons: ratio, dip, overshoot (Wing 76LA) \[H].
 pub const ALL_RATIO: f32 = 20.0;
 pub const ALL_DIP_SLOPE: f32 = 0.3;
 pub const ALL_DIP_SCALE_DB: f32 = 8.0;
@@ -83,14 +83,14 @@ pub const ALL_OVERSHOOT: f32 = 0.5;
 pub const ALL_OVERSHOOT_TAU_S: f64 = 0.010;
 /// ALL buttons: extra level through the effect (X32 measured, about +1 dB).
 pub const ALL_GAIN_DB: f32 = 1.0;
-/// Programme-dependent release (Wing 76LA) [H].
+/// Programme-dependent release (Wing 76LA) \[H].
 pub const PD_HIST_TAU_S: f64 = 0.3;
 pub const PD_MIN: f32 = 0.5;
-/// FET 2nd harmonic, its GR dependence and the ALL bias factor [H].
+/// FET 2nd harmonic, its GR dependence and the ALL bias factor \[H].
 pub const FET_K2: f32 = 0.01;
 pub const FET_GR_HALF_DB: f32 = 6.0;
 pub const ALL_BIAS: f32 = 3.0;
-/// Class-A output stage: 2nd-harmonic coefficient and soft-saturation headroom [H].
+/// Class-A output stage: 2nd-harmonic coefficient and soft-saturation headroom \[H].
 pub const OUT_K2: f32 = 0.004;
 pub const OUT_HEADROOM: f32 = 4.0;
 /// DC blocker corner (Hz), gain de-zipper (s), GR ceiling (dB).

@@ -12,14 +12,14 @@
 //!   `fxrtn` strips one block later (engine.md). FX 5-8 have no return.
 //! * **Inserts**: `/{ch,bus,main/st,main/m,mtx}/NN/insert/sel` = `OFF, FX1L, FX1R .. FX8R,
 //!   AUX1-6`. A mono strip owns one half of a slot; the stereo main LR owns both halves of the slot
-//!   it selects (L -> L, R -> R) [I]. Every insert that selects a half claims it (on or off); the
+//!   it selects (L -> L, R -> R) \[I]. Every insert that selects a half claims it (on or off); the
 //!   owner is the claiming insert with the lowest id ([`insert_id`]: ch, bus, LR, M/C, mtx order),
 //!   so the result does not depend on scene load order; a second claim passes dry (the console
-//!   warns about double use [M]). [`FxRack::owner`] answers `/-insert`. While any half is claimed
+//!   warns about double use \[M]). [`FxRack::owner`] answers `/-insert`. While any half is claimed
 //!   the slot is an insert ([`SlotMode::Insert`]) and its FX node outputs silence: inserts win
-//!   over a send source [I]. `AUX1-6` inserts pass dry (no external loop is modelled) [I].
+//!   over a send source \[I]. `AUX1-6` inserts pass dry (no external loop is modelled) \[I].
 //! * **Insert on/off** fades the slot in/out over [`XFADE_S`] (dry <-> wet); while off the slot
-//!   receives silence [I].
+//!   receives silence \[I].
 //!
 //! # Topologies and insert paths
 //!
@@ -27,18 +27,18 @@
 //! |---|---|---|---|
 //! | dual (A/B halves) | any | each half runs its own instance inline in its owner strip (two strips may run them at once) | model |
 //! | stereo / M-S | one strip owns both halves (main LR) | inline stereo | model |
-//! | stereo / M-S | one mono strip owns one half | inline stereo, the other input silent, the other output discarded [I] | model |
+//! | stereo / M-S | one mono strip owns one half | inline stereo, the other input silent, the other output discarded \[I] | model |
 //! | stereo / M-S | the halves are owned by two different strips | **deferred**: each owner feeds its half and receives the result of the previous block; the model runs once per cycle at level 0 | model + 1 block |
 //!
 //! The deferred path is the price of mono strips in a parallel graph: two strips of the same level
 //! cannot both see each other's insert signal in the same block, and a stereo-coupled model (LIM,
 //! FAC, a reverb) must see both. Both sides are delayed equally, so a linked pair stays aligned;
 //! [`FxInsert`] reports the extra block in its latency. On the console the FX DSP has its own
-//! latency anyway (X32 does not report it, signal-flow.md 9 [I]).
+//! latency anyway (X32 does not report it, signal-flow.md 9 \[I]).
 //!
 //! # Scheduling and safety
 //!
-//! Every slot's state lives in interior-mutable cells ([`SlotCell`]) mutated without locks under
+//! Every slot's state lives in interior-mutable cells (`SlotCell`) mutated without locks under
 //! the engine's phase discipline:
 //! * **driver thread, between cycles**: parameters (`set_model`, `set_param`, `commit` on the FX
 //!   node), insert claims ([`FxInsert::configure`] from the Insert slot's commit), telemetry and

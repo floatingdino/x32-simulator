@@ -21,7 +21,7 @@
 //! * The knob ratios `v/min(v, 10)` of WING's 125 % mix are always 1 and are dropped.
 //! * WING-Edit's stale-register quirk in the MEQ-5 mid dip (the dip's gain/Q scaled by
 //!   `low boost / mid cut` when the low boost is the larger) is **not** kept: it lets the dip
-//!   exceed the MEQ-5's 10 dB by up to 10x and has no counterpart in the hardware [I].
+//!   exceed the MEQ-5's 10 dB by up to 10x and has no counterpart in the hardware \[I].
 //! * The `eq1` / `eq5` in-switches are handled by the X32 `On` parameter (a true bypass) instead.
 
 // The ports keep WING-Edit's `fmax`/`fmin` sequences (NaN behaviour, operation order) instead of `clamp`.

@@ -9,12 +9,12 @@
 //! DSP: mono sum -> 800 Hz crossover (12 dB/oct) into horn (treble) and drum (bass). Each rotor has
 //! its own speed with inertia: a one-pole towards the setpoint, spin-down [`DECEL`] x slower than
 //! spin-up; time constants from `Accel` ([`time_constants`]: horn 0.25..2.75 s, drum 0.8..8.8 s
-//! [I]). Setpoints: `Stop` = 0 (both rotors coast to a halt), else `HiSpeed` (`Fast`) or
+//! \[I]). Setpoints: `Stop` = 0 (both rotors coast to a halt), else `HiSpeed` (`Fast`) or
 //! `LoSpeed` for the horn and [`DRUM_RATIO`] x that for the drum (Leslie chorale/tremolo ratios).
 //! Doppler: a delay read modulated by the rotor angle (horn radius 15 cm = +-0.44 ms, drum
-//! +-0.15 ms [I]); amplitude modulation and, for the horn, a beaming low-pass that closes when the
+//! +-0.15 ms \[I]); amplitude modulation and, for the horn, a beaming low-pass that closes when the
 //! horn faces away. Two mics on opposite sides give the stereo image; `Distance` reduces the AM
-//! depth and narrows the image [I]. Cabinet colour: horn driver roll-off (7 kHz), drum port bump
+//! depth and narrows the image \[I]. Cabinet colour: horn driver roll-off (7 kHz), drum port bump
 //! (90 Hz). `Mix` 0 is bit-exact dry.
 
 use core::f32::consts::TAU;
@@ -41,15 +41,15 @@ pub mod pos {
 pub const XOVER_HZ: f64 = 800.0;
 /// Horn Doppler swing: 15 cm horn radius at 343 m/s.
 pub const HORN_DOPPLER_MS: f32 = 0.15 / 343.0 * 1000.0;
-/// Drum (rotating baffle) effective Doppler swing [I].
+/// Drum (rotating baffle) effective Doppler swing \[I].
 pub const DRUM_DOPPLER_MS: f32 = 0.15;
 /// Drum setpoint relative to the horn (Leslie chorale 0.67/0.83 Hz, tremolo 5.7/6.75 Hz).
 pub const DRUM_RATIO: f64 = 0.85;
-/// Spin-down is slower than spin-up by this factor [I].
+/// Spin-down is slower than spin-up by this factor \[I].
 pub const DECEL: f64 = 1.6;
 const BASE_MS: f32 = 1.0;
 
-/// Spin-up time constants (horn, drum) in seconds for `Accel` 0..100 % [I]: horn 2.75..0.25 s,
+/// Spin-up time constants (horn, drum) in seconds for `Accel` 0..100 % \[I]: horn 2.75..0.25 s,
 /// drum 8.8..0.8 s.
 pub fn time_constants(accel_pct: f32) -> (f64, f64) {
     let a = 1.0 - accel_pct.clamp(0.0, 100.0) as f64 * 0.01;
