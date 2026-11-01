@@ -16,10 +16,28 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "schema-extract"))
 import x32emu  # noqa: E402
 
-from unicorn.arm64_const import UC_ARM64_REG_LR, UC_ARM64_REG_S0, UC_ARM64_REG_S1  # noqa: E402
+from unicorn.arm64_const import UC_ARM64_REG_D0, UC_ARM64_REG_S0  # noqa: E402
 from unicorn import UC_HOOK_CODE  # noqa: E402
 
-DEFAULT_APP = os.path.join(HERE, "..", "..", "fixtures", "extracted", "X32-Edit.app")
+def _default_app():
+    """fixtures/ is not committed: look in this checkout, then in the main checkout of a worktree."""
+    cands = [os.path.join(HERE, "..", "..", "fixtures", "extracted", "X32-Edit.app")]
+    try:
+        import subprocess
+        common = subprocess.run(["git", "-C", HERE, "rev-parse", "--git-common-dir"], capture_output=True,
+                                text=True).stdout.strip()
+        if common:
+            cands.append(os.path.join(os.path.dirname(os.path.abspath(os.path.join(HERE, common))), "fixtures",
+                                      "extracted", "X32-Edit.app"))
+    except OSError:
+        pass
+    for c in cands:
+        if os.path.exists(c):
+            return os.path.normpath(c)
+    return cands[0]
+
+
+DEFAULT_APP = _default_app()
 
 # ---------------------------------------------------------------- symbols (X32-Edit 4.4.1 arm64)
 S_EQHELPER = "__Z8eqHelperPdifffi"                       # eqHelper(double*, int, float, float, float, int)
@@ -88,11 +106,9 @@ class CurveEmu(x32emu.Emu):
         """Call with float32 args in s0..s7 (x32emu.call passes doubles in d-regs)."""
         if isinstance(func, str):
             func = self.sym[func]
-        from unicorn.arm64_const import UC_ARM64_REG_D0
         # Write each float32 into the low 32 bits of d_i (upper bits zero): that is s_i.
-        import unicorn.arm64_const as C
         for i, f in enumerate(fargs):
-            self.w(C.UC_ARM64_REG_D0 + i, struct.unpack("<I", struct.pack("<f", f))[0])
+            self.w(UC_ARM64_REG_D0 + i, struct.unpack("<I", struct.pack("<f", f))[0])
         return self.call(func, *args)
 
     def f64s(self, addr, n):
