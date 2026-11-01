@@ -334,6 +334,10 @@ X32-Edit has one sender per command (`OscCom::send_load_command(const char*, int
 | `/delete` | `,si <type> <idx>` | `/delete ,si <type> 1` |
 
 - Indices are 0..99. The status may be returned before the operation completes. [DOC fn.40-42]
+- x32-sim (X015, `apps/x32-sim/src/library.rs`): a cue exists when its `numb` is not 0 (what X32-Edit's show writer
+  and `/showdump` list); cues are kept sorted by number at positions 000.. without gaps. `/load cue N` and
+  `/-action/gocue N` recall the cue's scene, then its snippet; `/-action/goscene|gosnippet N` recall that slot;
+  every recall sets `/-show/prepos/current`. Recalls are pushed to every `/xremote` client including the requester.
 - A `/save scene` also changes `/-show/showfile/scene/NNN/name|notes|hasdata`, which the console pushes to `/xremote`
   clients (EMU does this).
 - Libraries: `/-libs/{ch,fx,r,mon}/001..100/{pos,name,type,flags,hasdata}`. [DOC p.48-49]

@@ -11,7 +11,8 @@
 //!
 //! A snippet is `#4.0# "<name>" <eventtyp> <channels> <auxbuses> <maingrps> <hasdata>` plus a
 //! subset of absolute lines (single-parameter lines are common). It loads and saves in its own
-//! [`LayoutLine`] layout; generating a new snippet's layout from its masks is X015.
+//! [`LayoutLine`] layout; a new snippet's layout comes from its masks
+//! ([`crate::show::snippet_layout`]).
 //!
 //! Power-on state: [`power_on`] / [`reset_to_power_on`] load X016's
 //! `data/schema/x32-defaults.scn` and `x32-defaults-internal.scn` (the `/-...` trees) on top of
