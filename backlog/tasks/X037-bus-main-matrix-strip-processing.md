@@ -2,7 +2,7 @@
 id: X037
 title: Bus/main/matrix strip processing
 stage: S3
-status: review
+status: done
 owner: agent-X037
 depends: [X036]
 branch: task/X037
@@ -54,3 +54,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   SEND (16..): no number collisions, LINK_PAIR stays 3) and docs/research/engine.md (kept both the Output strips
   (X037) and Automix (X03B) sections). topology.rs auto-merged (partner sum + automix both attached). `make check`
   passes. Status stays review.
+- 2026-11-01 coordinator: merged after re-merge (make check passes).
