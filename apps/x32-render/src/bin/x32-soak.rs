@@ -26,8 +26,8 @@
 //! * **Sampling** every `--interval-secs`: xruns (driver underruns / daemon overruns, attributed),
 //!   engine cycle p50 / p99 / max (daemon `cycles` histogram), RSS / footprint / fds / threads /
 //!   CPU of the daemon (`proc_pidinfo`), OSC latency, meter freshness, the daemon's output lead
-//!   (latency growth), the host bridges (state, underruns, drift estimate, latency). CSV + Markdown summary with the pass / fail verdict
-//!   ([`x32_render::soak::evaluate`]).
+//!   (latency growth), the host bridges (state, underruns, drift estimate, latency). CSV +
+//!   Markdown summary with the pass / fail verdict ([`x32_render::soak::evaluate`]).
 //!
 //! Exit status: 0 PASS, 1 FAIL, 2 bad arguments / setup failure. Ctrl-C ends the run early and
 //! still writes the summary. macOS only (the driver ring and the daemon's audio path).
