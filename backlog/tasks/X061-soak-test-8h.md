@@ -41,3 +41,7 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   `cargo test -p x32-engine --lib stats`, `make soak`.
   Proposed follow-ups: fix the flaky usb_recorder_follows_the_panel race; optionally alternate HAL buffer
   sizes (64/512 IO restarts) and add the host bridge (simulated device) to the soak once X066 lands.
+- 2026-11-02 agent-X061: 8 h run interim at 3.3 h (t = 11,740 s, 1,169 samples): 0 xruns after the warm-up
+  (the 2 in the counters came during the warm-up's attach), RSS 59.0 MB at the first sample -> 61.7 MB (max 61.7),
+  fds max 11 (floor 6), threads max 22 (floor 21), worst 10 s cycle max 229 us, OSC round trip max 6.3 ms,
+  meter gap max 346 ms; scenes alternating (21 loads by 1.8 h), A/B, FX switches and recordings running.
