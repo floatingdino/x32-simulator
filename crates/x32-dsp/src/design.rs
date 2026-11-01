@@ -482,10 +482,13 @@ pub enum Discretisation {
     /// prototype at `tan(pi f/fs) / tan(pi f0/fs)`. Exact at DC and `f0`, cramped towards Nyquist.
     #[default]
     Bilinear,
-    /// Magnitude-matched (Vicanek, "Matched Second Order Digital Filters", 2016): impulse-invariant poles,
-    /// numerator chosen so `|H|` equals the analog prototype at DC, `f0` and Nyquist (1st order: DC and Nyquist;
-    /// high-passes: zeros kept at DC and matched at `f0`). Falls back to [`Discretisation::Bilinear`] when the
-    /// match has no real solution or `f0 >= 0.45 fs`.
+    /// Decramped: sections designed at `f0 >= fs/8` use the [`AnalogSection::matched`] design (Vicanek,
+    /// "Matched Second Order Digital Filters", 2016: impulse-invariant poles, numerator chosen so `|H|` equals
+    /// the analog prototype at DC, `f0` and Nyquist) when it is closer to the analog magnitude than
+    /// [`AnalogSection::bilinear`] over all check frequencies ([`AnalogSection::max_dev_db`]) *and* not worse
+    /// (+0.02 dB) below `fs/4`; otherwise (and below `fs/8`, where bilinear cramping is negligible) the bilinear
+    /// design. The three-point match alone trades mid-band accuracy for the Nyquist region on very wide /
+    /// overdamped sections (e.g. a -15 dB VEQ at q 0.5 and 2.5 kHz is off by up to 1 dB at 6 kHz).
     Matched,
 }
 
@@ -545,10 +548,61 @@ impl AnalogSection {
     pub fn design(&self, fs: f64, f0: f64, d: Discretisation) -> Coeffs {
         match d {
             Discretisation::Bilinear => self.bilinear(fs, f0),
-            Discretisation::Matched => self
-                .matched(fs, f0)
-                .unwrap_or_else(|| self.bilinear(fs, f0)),
+            Discretisation::Matched => {
+                let b = self.bilinear(fs, f0);
+                if f0 < fs / 8.0 {
+                    return b;
+                }
+                match self.matched(fs, f0) {
+                    Some(m) => {
+                        let (ml, ma) = self.max_dev_db(&m, fs, f0);
+                        let (bl, ba) = self.max_dev_db(&b, fs, f0);
+                        if ma < ba && ml <= bl + 0.02 {
+                            m
+                        } else {
+                            b
+                        }
+                    }
+                    None => b,
+                }
+            }
         }
+    }
+
+    /// Max |dB| deviation of `c` from this prototype at the check frequencies `f0 * {1/4, 1/2, 0.71, 1.41, 2,
+    /// 4}` and `fs * {1/16, 1/8, 0.25, 0.35, 0.45}` (below `0.47 fs`; points where the prototype is below
+    /// -60 dB are skipped): `(below fs/4, all)`.
+    pub fn max_dev_db(&self, c: &Coeffs, fs: f64, f0: f64) -> (f64, f64) {
+        let pts = [
+            f0 * 0.25,
+            f0 * 0.5,
+            f0 * core::f64::consts::FRAC_1_SQRT_2,
+            f0 * core::f64::consts::SQRT_2,
+            f0 * 2.0,
+            f0 * 4.0,
+            fs * 0.0625,
+            fs * 0.125,
+            fs * 0.25,
+            fs * 0.35,
+            fs * 0.45,
+        ];
+        let (mut low, mut all) = (0.0f64, 0.0f64);
+        for f in pts {
+            if f >= 0.47 * fs {
+                continue;
+            }
+            let a = self.mag2(f / f0);
+            if a < 1e-6 {
+                continue;
+            }
+            let d = c.response(fs, f).norm();
+            let e = (10.0 * (d * d / a).log10()).abs();
+            all = all.max(e);
+            if f < 0.25 * fs {
+                low = low.max(e);
+            }
+        }
+        (low, all)
     }
 
     /// Bilinear transform pre-warped at `f0` (`K = tan(pi f0/fs)`, `f0` clamped below Nyquist).
@@ -636,7 +690,7 @@ impl AnalogSection {
         let (sb0, sb1) = (bb0.sqrt(), bb1.sqrt());
         let w = (sb0 + sb1) / 2.0;
         let disc = w * w + bb2;
-        if !(disc >= 0.0) || w <= 0.0 {
+        if disc.is_nan() || disc < 0.0 || w <= 0.0 {
             return None;
         }
         let b0 = (w + disc.sqrt()) / 2.0;

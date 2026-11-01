@@ -856,7 +856,7 @@ impl Eq {
         let mut p = self.params.bands[band];
         match i % param::FIELDS {
             param::TYPE => {
-                if !(value >= 0.0) {
+                if value.is_nan() || value < 0.0 {
                     return false;
                 }
                 match BandType::from_index(value.round() as usize) {
