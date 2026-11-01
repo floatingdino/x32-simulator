@@ -1,0 +1,1268 @@
+/-prefs "ablesque" 80 50 100 50 ON 48K INT ON ON ON ON OFF OFF ON %0000 OFF CUES 24h OFF OFF NORM "" USB
+/-prefs/ip ON
+/-prefs/ip/addr 0 0 0 0
+/-prefs/ip/mask 0 0 0 0
+/-prefs/ip/gateway 0 0 0 0
+/-prefs/remote OFF MC CARD %00000000000000
+/-prefs/card USB 32/32 32/32 IN WC 64 1-32 1-32 BOTH 32Ch USB AUTO SD1
+/-prefs/rta 70% 18 ON 1 POST BAR %000000 PEAK 1.00 OFF 1 1 OFF 0
+/-show/showfile/show "MyShow" 0 0 0 0 0 0 0 0 0 0 "X32-Edit 4.00"
+/-show/showfile/cue/000 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/001 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/002 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/003 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/004 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/005 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/006 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/007 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/008 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/009 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/010 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/011 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/012 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/013 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/014 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/015 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/016 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/017 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/018 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/019 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/020 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/021 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/022 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/023 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/024 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/025 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/026 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/027 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/028 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/029 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/030 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/031 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/032 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/033 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/034 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/035 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/036 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/037 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/038 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/039 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/040 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/041 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/042 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/043 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/044 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/045 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/046 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/047 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/048 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/049 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/050 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/051 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/052 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/053 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/054 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/055 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/056 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/057 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/058 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/059 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/060 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/061 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/062 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/063 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/064 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/065 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/066 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/067 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/068 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/069 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/070 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/071 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/072 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/073 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/074 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/075 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/076 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/077 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/078 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/079 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/080 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/081 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/082 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/083 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/084 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/085 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/086 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/087 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/088 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/089 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/090 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/091 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/092 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/093 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/094 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/095 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/096 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/097 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/098 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/099 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/100 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/101 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/102 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/103 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/104 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/105 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/106 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/107 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/108 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/109 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/110 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/111 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/112 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/113 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/114 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/115 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/116 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/117 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/118 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/119 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/120 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/121 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/122 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/123 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/124 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/125 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/126 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/127 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/128 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/129 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/130 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/131 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/132 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/133 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/134 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/135 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/136 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/137 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/138 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/139 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/140 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/141 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/142 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/143 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/144 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/145 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/146 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/147 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/148 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/149 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/150 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/151 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/152 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/153 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/154 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/155 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/156 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/157 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/158 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/159 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/160 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/161 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/162 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/163 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/164 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/165 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/166 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/167 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/168 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/169 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/170 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/171 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/172 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/173 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/174 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/175 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/176 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/177 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/178 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/179 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/180 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/181 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/182 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/183 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/184 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/185 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/186 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/187 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/188 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/189 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/190 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/191 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/192 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/193 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/194 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/195 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/196 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/197 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/198 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/199 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/200 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/201 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/202 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/203 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/204 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/205 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/206 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/207 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/208 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/209 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/210 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/211 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/212 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/213 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/214 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/215 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/216 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/217 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/218 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/219 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/220 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/221 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/222 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/223 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/224 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/225 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/226 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/227 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/228 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/229 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/230 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/231 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/232 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/233 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/234 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/235 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/236 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/237 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/238 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/239 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/240 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/241 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/242 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/243 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/244 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/245 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/246 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/247 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/248 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/249 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/250 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/251 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/252 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/253 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/254 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/255 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/256 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/257 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/258 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/259 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/260 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/261 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/262 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/263 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/264 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/265 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/266 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/267 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/268 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/269 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/270 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/271 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/272 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/273 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/274 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/275 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/276 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/277 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/278 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/279 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/280 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/281 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/282 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/283 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/284 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/285 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/286 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/287 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/288 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/289 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/290 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/291 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/292 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/293 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/294 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/295 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/296 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/297 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/298 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/299 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/300 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/301 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/302 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/303 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/304 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/305 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/306 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/307 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/308 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/309 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/310 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/311 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/312 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/313 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/314 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/315 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/316 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/317 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/318 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/319 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/320 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/321 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/322 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/323 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/324 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/325 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/326 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/327 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/328 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/329 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/330 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/331 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/332 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/333 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/334 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/335 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/336 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/337 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/338 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/339 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/340 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/341 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/342 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/343 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/344 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/345 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/346 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/347 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/348 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/349 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/350 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/351 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/352 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/353 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/354 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/355 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/356 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/357 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/358 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/359 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/360 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/361 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/362 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/363 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/364 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/365 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/366 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/367 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/368 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/369 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/370 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/371 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/372 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/373 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/374 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/375 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/376 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/377 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/378 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/379 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/380 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/381 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/382 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/383 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/384 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/385 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/386 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/387 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/388 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/389 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/390 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/391 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/392 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/393 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/394 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/395 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/396 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/397 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/398 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/399 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/400 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/401 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/402 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/403 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/404 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/405 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/406 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/407 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/408 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/409 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/410 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/411 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/412 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/413 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/414 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/415 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/416 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/417 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/418 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/419 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/420 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/421 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/422 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/423 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/424 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/425 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/426 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/427 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/428 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/429 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/430 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/431 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/432 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/433 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/434 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/435 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/436 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/437 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/438 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/439 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/440 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/441 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/442 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/443 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/444 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/445 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/446 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/447 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/448 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/449 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/450 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/451 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/452 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/453 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/454 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/455 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/456 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/457 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/458 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/459 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/460 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/461 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/462 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/463 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/464 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/465 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/466 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/467 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/468 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/469 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/470 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/471 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/472 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/473 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/474 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/475 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/476 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/477 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/478 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/479 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/480 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/481 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/482 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/483 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/484 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/485 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/486 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/487 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/488 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/489 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/490 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/491 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/492 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/493 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/494 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/495 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/496 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/497 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/498 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/cue/499 0 "" 0 -1 -1 0 1 0 0
+/-show/showfile/scene/000 "" "" %000000000 0
+/-show/showfile/scene/001 "" "" %000000000 0
+/-show/showfile/scene/002 "" "" %000000000 0
+/-show/showfile/scene/003 "" "" %000000000 0
+/-show/showfile/scene/004 "" "" %000000000 0
+/-show/showfile/scene/005 "" "" %000000000 0
+/-show/showfile/scene/006 "" "" %000000000 0
+/-show/showfile/scene/007 "" "" %000000000 0
+/-show/showfile/scene/008 "" "" %000000000 0
+/-show/showfile/scene/009 "" "" %000000000 0
+/-show/showfile/scene/010 "" "" %000000000 0
+/-show/showfile/scene/011 "" "" %000000000 0
+/-show/showfile/scene/012 "" "" %000000000 0
+/-show/showfile/scene/013 "" "" %000000000 0
+/-show/showfile/scene/014 "" "" %000000000 0
+/-show/showfile/scene/015 "" "" %000000000 0
+/-show/showfile/scene/016 "" "" %000000000 0
+/-show/showfile/scene/017 "" "" %000000000 0
+/-show/showfile/scene/018 "" "" %000000000 0
+/-show/showfile/scene/019 "" "" %000000000 0
+/-show/showfile/scene/020 "" "" %000000000 0
+/-show/showfile/scene/021 "" "" %000000000 0
+/-show/showfile/scene/022 "" "" %000000000 0
+/-show/showfile/scene/023 "" "" %000000000 0
+/-show/showfile/scene/024 "" "" %000000000 0
+/-show/showfile/scene/025 "" "" %000000000 0
+/-show/showfile/scene/026 "" "" %000000000 0
+/-show/showfile/scene/027 "" "" %000000000 0
+/-show/showfile/scene/028 "" "" %000000000 0
+/-show/showfile/scene/029 "" "" %000000000 0
+/-show/showfile/scene/030 "" "" %000000000 0
+/-show/showfile/scene/031 "" "" %000000000 0
+/-show/showfile/scene/032 "" "" %000000000 0
+/-show/showfile/scene/033 "" "" %000000000 0
+/-show/showfile/scene/034 "" "" %000000000 0
+/-show/showfile/scene/035 "" "" %000000000 0
+/-show/showfile/scene/036 "" "" %000000000 0
+/-show/showfile/scene/037 "" "" %000000000 0
+/-show/showfile/scene/038 "" "" %000000000 0
+/-show/showfile/scene/039 "" "" %000000000 0
+/-show/showfile/scene/040 "" "" %000000000 0
+/-show/showfile/scene/041 "" "" %000000000 0
+/-show/showfile/scene/042 "" "" %000000000 0
+/-show/showfile/scene/043 "" "" %000000000 0
+/-show/showfile/scene/044 "" "" %000000000 0
+/-show/showfile/scene/045 "" "" %000000000 0
+/-show/showfile/scene/046 "" "" %000000000 0
+/-show/showfile/scene/047 "" "" %000000000 0
+/-show/showfile/scene/048 "" "" %000000000 0
+/-show/showfile/scene/049 "" "" %000000000 0
+/-show/showfile/scene/050 "" "" %000000000 0
+/-show/showfile/scene/051 "" "" %000000000 0
+/-show/showfile/scene/052 "" "" %000000000 0
+/-show/showfile/scene/053 "" "" %000000000 0
+/-show/showfile/scene/054 "" "" %000000000 0
+/-show/showfile/scene/055 "" "" %000000000 0
+/-show/showfile/scene/056 "" "" %000000000 0
+/-show/showfile/scene/057 "" "" %000000000 0
+/-show/showfile/scene/058 "" "" %000000000 0
+/-show/showfile/scene/059 "" "" %000000000 0
+/-show/showfile/scene/060 "" "" %000000000 0
+/-show/showfile/scene/061 "" "" %000000000 0
+/-show/showfile/scene/062 "" "" %000000000 0
+/-show/showfile/scene/063 "" "" %000000000 0
+/-show/showfile/scene/064 "" "" %000000000 0
+/-show/showfile/scene/065 "" "" %000000000 0
+/-show/showfile/scene/066 "" "" %000000000 0
+/-show/showfile/scene/067 "" "" %000000000 0
+/-show/showfile/scene/068 "" "" %000000000 0
+/-show/showfile/scene/069 "" "" %000000000 0
+/-show/showfile/scene/070 "" "" %000000000 0
+/-show/showfile/scene/071 "" "" %000000000 0
+/-show/showfile/scene/072 "" "" %000000000 0
+/-show/showfile/scene/073 "" "" %000000000 0
+/-show/showfile/scene/074 "" "" %000000000 0
+/-show/showfile/scene/075 "" "" %000000000 0
+/-show/showfile/scene/076 "" "" %000000000 0
+/-show/showfile/scene/077 "" "" %000000000 0
+/-show/showfile/scene/078 "" "" %000000000 0
+/-show/showfile/scene/079 "" "" %000000000 0
+/-show/showfile/scene/080 "" "" %000000000 0
+/-show/showfile/scene/081 "" "" %000000000 0
+/-show/showfile/scene/082 "" "" %000000000 0
+/-show/showfile/scene/083 "" "" %000000000 0
+/-show/showfile/scene/084 "" "" %000000000 0
+/-show/showfile/scene/085 "" "" %000000000 0
+/-show/showfile/scene/086 "" "" %000000000 0
+/-show/showfile/scene/087 "" "" %000000000 0
+/-show/showfile/scene/088 "" "" %000000000 0
+/-show/showfile/scene/089 "" "" %000000000 0
+/-show/showfile/scene/090 "" "" %000000000 0
+/-show/showfile/scene/091 "" "" %000000000 0
+/-show/showfile/scene/092 "" "" %000000000 0
+/-show/showfile/scene/093 "" "" %000000000 0
+/-show/showfile/scene/094 "" "" %000000000 0
+/-show/showfile/scene/095 "" "" %000000000 0
+/-show/showfile/scene/096 "" "" %000000000 0
+/-show/showfile/scene/097 "" "" %000000000 0
+/-show/showfile/scene/098 "" "" %000000000 0
+/-show/showfile/scene/099 "" "" %000000000 0
+/-show/showfile/snippet/000 "" 0 0 0 0 0
+/-show/showfile/snippet/001 "" 0 0 0 0 0
+/-show/showfile/snippet/002 "" 0 0 0 0 0
+/-show/showfile/snippet/003 "" 0 0 0 0 0
+/-show/showfile/snippet/004 "" 0 0 0 0 0
+/-show/showfile/snippet/005 "" 0 0 0 0 0
+/-show/showfile/snippet/006 "" 0 0 0 0 0
+/-show/showfile/snippet/007 "" 0 0 0 0 0
+/-show/showfile/snippet/008 "" 0 0 0 0 0
+/-show/showfile/snippet/009 "" 0 0 0 0 0
+/-show/showfile/snippet/010 "" 0 0 0 0 0
+/-show/showfile/snippet/011 "" 0 0 0 0 0
+/-show/showfile/snippet/012 "" 0 0 0 0 0
+/-show/showfile/snippet/013 "" 0 0 0 0 0
+/-show/showfile/snippet/014 "" 0 0 0 0 0
+/-show/showfile/snippet/015 "" 0 0 0 0 0
+/-show/showfile/snippet/016 "" 0 0 0 0 0
+/-show/showfile/snippet/017 "" 0 0 0 0 0
+/-show/showfile/snippet/018 "" 0 0 0 0 0
+/-show/showfile/snippet/019 "" 0 0 0 0 0
+/-show/showfile/snippet/020 "" 0 0 0 0 0
+/-show/showfile/snippet/021 "" 0 0 0 0 0
+/-show/showfile/snippet/022 "" 0 0 0 0 0
+/-show/showfile/snippet/023 "" 0 0 0 0 0
+/-show/showfile/snippet/024 "" 0 0 0 0 0
+/-show/showfile/snippet/025 "" 0 0 0 0 0
+/-show/showfile/snippet/026 "" 0 0 0 0 0
+/-show/showfile/snippet/027 "" 0 0 0 0 0
+/-show/showfile/snippet/028 "" 0 0 0 0 0
+/-show/showfile/snippet/029 "" 0 0 0 0 0
+/-show/showfile/snippet/030 "" 0 0 0 0 0
+/-show/showfile/snippet/031 "" 0 0 0 0 0
+/-show/showfile/snippet/032 "" 0 0 0 0 0
+/-show/showfile/snippet/033 "" 0 0 0 0 0
+/-show/showfile/snippet/034 "" 0 0 0 0 0
+/-show/showfile/snippet/035 "" 0 0 0 0 0
+/-show/showfile/snippet/036 "" 0 0 0 0 0
+/-show/showfile/snippet/037 "" 0 0 0 0 0
+/-show/showfile/snippet/038 "" 0 0 0 0 0
+/-show/showfile/snippet/039 "" 0 0 0 0 0
+/-show/showfile/snippet/040 "" 0 0 0 0 0
+/-show/showfile/snippet/041 "" 0 0 0 0 0
+/-show/showfile/snippet/042 "" 0 0 0 0 0
+/-show/showfile/snippet/043 "" 0 0 0 0 0
+/-show/showfile/snippet/044 "" 0 0 0 0 0
+/-show/showfile/snippet/045 "" 0 0 0 0 0
+/-show/showfile/snippet/046 "" 0 0 0 0 0
+/-show/showfile/snippet/047 "" 0 0 0 0 0
+/-show/showfile/snippet/048 "" 0 0 0 0 0
+/-show/showfile/snippet/049 "" 0 0 0 0 0
+/-show/showfile/snippet/050 "" 0 0 0 0 0
+/-show/showfile/snippet/051 "" 0 0 0 0 0
+/-show/showfile/snippet/052 "" 0 0 0 0 0
+/-show/showfile/snippet/053 "" 0 0 0 0 0
+/-show/showfile/snippet/054 "" 0 0 0 0 0
+/-show/showfile/snippet/055 "" 0 0 0 0 0
+/-show/showfile/snippet/056 "" 0 0 0 0 0
+/-show/showfile/snippet/057 "" 0 0 0 0 0
+/-show/showfile/snippet/058 "" 0 0 0 0 0
+/-show/showfile/snippet/059 "" 0 0 0 0 0
+/-show/showfile/snippet/060 "" 0 0 0 0 0
+/-show/showfile/snippet/061 "" 0 0 0 0 0
+/-show/showfile/snippet/062 "" 0 0 0 0 0
+/-show/showfile/snippet/063 "" 0 0 0 0 0
+/-show/showfile/snippet/064 "" 0 0 0 0 0
+/-show/showfile/snippet/065 "" 0 0 0 0 0
+/-show/showfile/snippet/066 "" 0 0 0 0 0
+/-show/showfile/snippet/067 "" 0 0 0 0 0
+/-show/showfile/snippet/068 "" 0 0 0 0 0
+/-show/showfile/snippet/069 "" 0 0 0 0 0
+/-show/showfile/snippet/070 "" 0 0 0 0 0
+/-show/showfile/snippet/071 "" 0 0 0 0 0
+/-show/showfile/snippet/072 "" 0 0 0 0 0
+/-show/showfile/snippet/073 "" 0 0 0 0 0
+/-show/showfile/snippet/074 "" 0 0 0 0 0
+/-show/showfile/snippet/075 "" 0 0 0 0 0
+/-show/showfile/snippet/076 "" 0 0 0 0 0
+/-show/showfile/snippet/077 "" 0 0 0 0 0
+/-show/showfile/snippet/078 "" 0 0 0 0 0
+/-show/showfile/snippet/079 "" 0 0 0 0 0
+/-show/showfile/snippet/080 "" 0 0 0 0 0
+/-show/showfile/snippet/081 "" 0 0 0 0 0
+/-show/showfile/snippet/082 "" 0 0 0 0 0
+/-show/showfile/snippet/083 "" 0 0 0 0 0
+/-show/showfile/snippet/084 "" 0 0 0 0 0
+/-show/showfile/snippet/085 "" 0 0 0 0 0
+/-show/showfile/snippet/086 "" 0 0 0 0 0
+/-show/showfile/snippet/087 "" 0 0 0 0 0
+/-show/showfile/snippet/088 "" 0 0 0 0 0
+/-show/showfile/snippet/089 "" 0 0 0 0 0
+/-show/showfile/snippet/090 "" 0 0 0 0 0
+/-show/showfile/snippet/091 "" 0 0 0 0 0
+/-show/showfile/snippet/092 "" 0 0 0 0 0
+/-show/showfile/snippet/093 "" 0 0 0 0 0
+/-show/showfile/snippet/094 "" 0 0 0 0 0
+/-show/showfile/snippet/095 "" 0 0 0 0 0
+/-show/showfile/snippet/096 "" 0 0 0 0 0
+/-show/showfile/snippet/097 "" 0 0 0 0 0
+/-show/showfile/snippet/098 "" 0 0 0 0 0
+/-show/showfile/snippet/099 "" 0 0 0 0 0
+/-show/prepos -1
+/-libs/ch/001 1 "" 0 %0000000000000000 0
+/-libs/ch/002 2 "" 0 %0000000000000000 0
+/-libs/ch/003 3 "" 0 %0000000000000000 0
+/-libs/ch/004 4 "" 0 %0000000000000000 0
+/-libs/ch/005 5 "" 0 %0000000000000000 0
+/-libs/ch/006 6 "" 0 %0000000000000000 0
+/-libs/ch/007 7 "" 0 %0000000000000000 0
+/-libs/ch/008 8 "" 0 %0000000000000000 0
+/-libs/ch/009 9 "" 0 %0000000000000000 0
+/-libs/ch/010 10 "" 0 %0000000000000000 0
+/-libs/ch/011 11 "" 0 %0000000000000000 0
+/-libs/ch/012 12 "" 0 %0000000000000000 0
+/-libs/ch/013 13 "" 0 %0000000000000000 0
+/-libs/ch/014 14 "" 0 %0000000000000000 0
+/-libs/ch/015 15 "" 0 %0000000000000000 0
+/-libs/ch/016 16 "" 0 %0000000000000000 0
+/-libs/ch/017 17 "" 0 %0000000000000000 0
+/-libs/ch/018 18 "" 0 %0000000000000000 0
+/-libs/ch/019 19 "" 0 %0000000000000000 0
+/-libs/ch/020 20 "" 0 %0000000000000000 0
+/-libs/ch/021 21 "" 0 %0000000000000000 0
+/-libs/ch/022 22 "" 0 %0000000000000000 0
+/-libs/ch/023 23 "" 0 %0000000000000000 0
+/-libs/ch/024 24 "" 0 %0000000000000000 0
+/-libs/ch/025 25 "" 0 %0000000000000000 0
+/-libs/ch/026 26 "" 0 %0000000000000000 0
+/-libs/ch/027 27 "" 0 %0000000000000000 0
+/-libs/ch/028 28 "" 0 %0000000000000000 0
+/-libs/ch/029 29 "" 0 %0000000000000000 0
+/-libs/ch/030 30 "" 0 %0000000000000000 0
+/-libs/ch/031 31 "" 0 %0000000000000000 0
+/-libs/ch/032 32 "" 0 %0000000000000000 0
+/-libs/ch/033 33 "" 0 %0000000000000000 0
+/-libs/ch/034 34 "" 0 %0000000000000000 0
+/-libs/ch/035 35 "" 0 %0000000000000000 0
+/-libs/ch/036 36 "" 0 %0000000000000000 0
+/-libs/ch/037 37 "" 0 %0000000000000000 0
+/-libs/ch/038 38 "" 0 %0000000000000000 0
+/-libs/ch/039 39 "" 0 %0000000000000000 0
+/-libs/ch/040 40 "" 0 %0000000000000000 0
+/-libs/ch/041 41 "" 0 %0000000000000000 0
+/-libs/ch/042 42 "" 0 %0000000000000000 0
+/-libs/ch/043 43 "" 0 %0000000000000000 0
+/-libs/ch/044 44 "" 0 %0000000000000000 0
+/-libs/ch/045 45 "" 0 %0000000000000000 0
+/-libs/ch/046 46 "" 0 %0000000000000000 0
+/-libs/ch/047 47 "" 0 %0000000000000000 0
+/-libs/ch/048 48 "" 0 %0000000000000000 0
+/-libs/ch/049 49 "" 0 %0000000000000000 0
+/-libs/ch/050 50 "" 0 %0000000000000000 0
+/-libs/ch/051 51 "" 0 %0000000000000000 0
+/-libs/ch/052 52 "" 0 %0000000000000000 0
+/-libs/ch/053 53 "" 0 %0000000000000000 0
+/-libs/ch/054 54 "" 0 %0000000000000000 0
+/-libs/ch/055 55 "" 0 %0000000000000000 0
+/-libs/ch/056 56 "" 0 %0000000000000000 0
+/-libs/ch/057 57 "" 0 %0000000000000000 0
+/-libs/ch/058 58 "" 0 %0000000000000000 0
+/-libs/ch/059 59 "" 0 %0000000000000000 0
+/-libs/ch/060 60 "" 0 %0000000000000000 0
+/-libs/ch/061 61 "" 0 %0000000000000000 0
+/-libs/ch/062 62 "" 0 %0000000000000000 0
+/-libs/ch/063 63 "" 0 %0000000000000000 0
+/-libs/ch/064 64 "" 0 %0000000000000000 0
+/-libs/ch/065 65 "" 0 %0000000000000000 0
+/-libs/ch/066 66 "" 0 %0000000000000000 0
+/-libs/ch/067 67 "" 0 %0000000000000000 0
+/-libs/ch/068 68 "" 0 %0000000000000000 0
+/-libs/ch/069 69 "" 0 %0000000000000000 0
+/-libs/ch/070 70 "" 0 %0000000000000000 0
+/-libs/ch/071 71 "" 0 %0000000000000000 0
+/-libs/ch/072 72 "" 0 %0000000000000000 0
+/-libs/ch/073 73 "" 0 %0000000000000000 0
+/-libs/ch/074 74 "" 0 %0000000000000000 0
+/-libs/ch/075 75 "" 0 %0000000000000000 0
+/-libs/ch/076 76 "" 0 %0000000000000000 0
+/-libs/ch/077 77 "" 0 %0000000000000000 0
+/-libs/ch/078 78 "" 0 %0000000000000000 0
+/-libs/ch/079 79 "" 0 %0000000000000000 0
+/-libs/ch/080 80 "" 0 %0000000000000000 0
+/-libs/ch/081 81 "" 0 %0000000000000000 0
+/-libs/ch/082 82 "" 0 %0000000000000000 0
+/-libs/ch/083 83 "" 0 %0000000000000000 0
+/-libs/ch/084 84 "" 0 %0000000000000000 0
+/-libs/ch/085 85 "" 0 %0000000000000000 0
+/-libs/ch/086 86 "" 0 %0000000000000000 0
+/-libs/ch/087 87 "" 0 %0000000000000000 0
+/-libs/ch/088 88 "" 0 %0000000000000000 0
+/-libs/ch/089 89 "" 0 %0000000000000000 0
+/-libs/ch/090 90 "" 0 %0000000000000000 0
+/-libs/ch/091 91 "" 0 %0000000000000000 0
+/-libs/ch/092 92 "" 0 %0000000000000000 0
+/-libs/ch/093 93 "" 0 %0000000000000000 0
+/-libs/ch/094 94 "" 0 %0000000000000000 0
+/-libs/ch/095 95 "" 0 %0000000000000000 0
+/-libs/ch/096 96 "" 0 %0000000000000000 0
+/-libs/ch/097 97 "" 0 %0000000000000000 0
+/-libs/ch/098 98 "" 0 %0000000000000000 0
+/-libs/ch/099 99 "" 0 %0000000000000000 0
+/-libs/ch/100 100 "" 0 %0000000000000000 0
+/-libs/fx/001 1 "" 1 %0000000000000000 0
+/-libs/fx/002 2 "" 1 %0000000000000000 0
+/-libs/fx/003 3 "" 1 %0000000000000000 0
+/-libs/fx/004 4 "" 1 %0000000000000000 0
+/-libs/fx/005 5 "" 1 %0000000000000000 0
+/-libs/fx/006 6 "" 1 %0000000000000000 0
+/-libs/fx/007 7 "" 1 %0000000000000000 0
+/-libs/fx/008 8 "" 1 %0000000000000000 0
+/-libs/fx/009 9 "" 1 %0000000000000000 0
+/-libs/fx/010 10 "" 1 %0000000000000000 0
+/-libs/fx/011 11 "" 1 %0000000000000000 0
+/-libs/fx/012 12 "" 1 %0000000000000000 0
+/-libs/fx/013 13 "" 1 %0000000000000000 0
+/-libs/fx/014 14 "" 1 %0000000000000000 0
+/-libs/fx/015 15 "" 1 %0000000000000000 0
+/-libs/fx/016 16 "" 1 %0000000000000000 0
+/-libs/fx/017 17 "" 1 %0000000000000000 0
+/-libs/fx/018 18 "" 1 %0000000000000000 0
+/-libs/fx/019 19 "" 1 %0000000000000000 0
+/-libs/fx/020 20 "" 1 %0000000000000000 0
+/-libs/fx/021 21 "" 1 %0000000000000000 0
+/-libs/fx/022 22 "" 1 %0000000000000000 0
+/-libs/fx/023 23 "" 1 %0000000000000000 0
+/-libs/fx/024 24 "" 1 %0000000000000000 0
+/-libs/fx/025 25 "" 1 %0000000000000000 0
+/-libs/fx/026 26 "" 1 %0000000000000000 0
+/-libs/fx/027 27 "" 1 %0000000000000000 0
+/-libs/fx/028 28 "" 1 %0000000000000000 0
+/-libs/fx/029 29 "" 1 %0000000000000000 0
+/-libs/fx/030 30 "" 1 %0000000000000000 0
+/-libs/fx/031 31 "" 1 %0000000000000000 0
+/-libs/fx/032 32 "" 1 %0000000000000000 0
+/-libs/fx/033 33 "" 1 %0000000000000000 0
+/-libs/fx/034 34 "" 1 %0000000000000000 0
+/-libs/fx/035 35 "" 1 %0000000000000000 0
+/-libs/fx/036 36 "" 1 %0000000000000000 0
+/-libs/fx/037 37 "" 1 %0000000000000000 0
+/-libs/fx/038 38 "" 1 %0000000000000000 0
+/-libs/fx/039 39 "" 1 %0000000000000000 0
+/-libs/fx/040 40 "" 1 %0000000000000000 0
+/-libs/fx/041 41 "" 1 %0000000000000000 0
+/-libs/fx/042 42 "" 1 %0000000000000000 0
+/-libs/fx/043 43 "" 1 %0000000000000000 0
+/-libs/fx/044 44 "" 1 %0000000000000000 0
+/-libs/fx/045 45 "" 1 %0000000000000000 0
+/-libs/fx/046 46 "" 1 %0000000000000000 0
+/-libs/fx/047 47 "" 1 %0000000000000000 0
+/-libs/fx/048 48 "" 1 %0000000000000000 0
+/-libs/fx/049 49 "" 1 %0000000000000000 0
+/-libs/fx/050 50 "" 1 %0000000000000000 0
+/-libs/fx/051 51 "" 1 %0000000000000000 0
+/-libs/fx/052 52 "" 1 %0000000000000000 0
+/-libs/fx/053 53 "" 1 %0000000000000000 0
+/-libs/fx/054 54 "" 1 %0000000000000000 0
+/-libs/fx/055 55 "" 1 %0000000000000000 0
+/-libs/fx/056 56 "" 1 %0000000000000000 0
+/-libs/fx/057 57 "" 1 %0000000000000000 0
+/-libs/fx/058 58 "" 1 %0000000000000000 0
+/-libs/fx/059 59 "" 1 %0000000000000000 0
+/-libs/fx/060 60 "" 1 %0000000000000000 0
+/-libs/fx/061 61 "" 1 %0000000000000000 0
+/-libs/fx/062 62 "" 1 %0000000000000000 0
+/-libs/fx/063 63 "" 1 %0000000000000000 0
+/-libs/fx/064 64 "" 1 %0000000000000000 0
+/-libs/fx/065 65 "" 1 %0000000000000000 0
+/-libs/fx/066 66 "" 1 %0000000000000000 0
+/-libs/fx/067 67 "" 1 %0000000000000000 0
+/-libs/fx/068 68 "" 1 %0000000000000000 0
+/-libs/fx/069 69 "" 1 %0000000000000000 0
+/-libs/fx/070 70 "" 1 %0000000000000000 0
+/-libs/fx/071 71 "" 1 %0000000000000000 0
+/-libs/fx/072 72 "" 1 %0000000000000000 0
+/-libs/fx/073 73 "" 1 %0000000000000000 0
+/-libs/fx/074 74 "" 1 %0000000000000000 0
+/-libs/fx/075 75 "" 1 %0000000000000000 0
+/-libs/fx/076 76 "" 1 %0000000000000000 0
+/-libs/fx/077 77 "" 1 %0000000000000000 0
+/-libs/fx/078 78 "" 1 %0000000000000000 0
+/-libs/fx/079 79 "" 1 %0000000000000000 0
+/-libs/fx/080 80 "" 1 %0000000000000000 0
+/-libs/fx/081 81 "" 1 %0000000000000000 0
+/-libs/fx/082 82 "" 1 %0000000000000000 0
+/-libs/fx/083 83 "" 1 %0000000000000000 0
+/-libs/fx/084 84 "" 1 %0000000000000000 0
+/-libs/fx/085 85 "" 1 %0000000000000000 0
+/-libs/fx/086 86 "" 1 %0000000000000000 0
+/-libs/fx/087 87 "" 1 %0000000000000000 0
+/-libs/fx/088 88 "" 1 %0000000000000000 0
+/-libs/fx/089 89 "" 1 %0000000000000000 0
+/-libs/fx/090 90 "" 1 %0000000000000000 0
+/-libs/fx/091 91 "" 1 %0000000000000000 0
+/-libs/fx/092 92 "" 1 %0000000000000000 0
+/-libs/fx/093 93 "" 1 %0000000000000000 0
+/-libs/fx/094 94 "" 1 %0000000000000000 0
+/-libs/fx/095 95 "" 1 %0000000000000000 0
+/-libs/fx/096 96 "" 1 %0000000000000000 0
+/-libs/fx/097 97 "" 1 %0000000000000000 0
+/-libs/fx/098 98 "" 1 %0000000000000000 0
+/-libs/fx/099 99 "" 1 %0000000000000000 0
+/-libs/fx/100 100 "" 1 %0000000000000000 0
+/-libs/r/001 1 "" 2 %0000000000000000 0
+/-libs/r/002 2 "" 2 %0000000000000000 0
+/-libs/r/003 3 "" 2 %0000000000000000 0
+/-libs/r/004 4 "" 2 %0000000000000000 0
+/-libs/r/005 5 "" 2 %0000000000000000 0
+/-libs/r/006 6 "" 2 %0000000000000000 0
+/-libs/r/007 7 "" 2 %0000000000000000 0
+/-libs/r/008 8 "" 2 %0000000000000000 0
+/-libs/r/009 9 "" 2 %0000000000000000 0
+/-libs/r/010 10 "" 2 %0000000000000000 0
+/-libs/r/011 11 "" 2 %0000000000000000 0
+/-libs/r/012 12 "" 2 %0000000000000000 0
+/-libs/r/013 13 "" 2 %0000000000000000 0
+/-libs/r/014 14 "" 2 %0000000000000000 0
+/-libs/r/015 15 "" 2 %0000000000000000 0
+/-libs/r/016 16 "" 2 %0000000000000000 0
+/-libs/r/017 17 "" 2 %0000000000000000 0
+/-libs/r/018 18 "" 2 %0000000000000000 0
+/-libs/r/019 19 "" 2 %0000000000000000 0
+/-libs/r/020 20 "" 2 %0000000000000000 0
+/-libs/r/021 21 "" 2 %0000000000000000 0
+/-libs/r/022 22 "" 2 %0000000000000000 0
+/-libs/r/023 23 "" 2 %0000000000000000 0
+/-libs/r/024 24 "" 2 %0000000000000000 0
+/-libs/r/025 25 "" 2 %0000000000000000 0
+/-libs/r/026 26 "" 2 %0000000000000000 0
+/-libs/r/027 27 "" 2 %0000000000000000 0
+/-libs/r/028 28 "" 2 %0000000000000000 0
+/-libs/r/029 29 "" 2 %0000000000000000 0
+/-libs/r/030 30 "" 2 %0000000000000000 0
+/-libs/r/031 31 "" 2 %0000000000000000 0
+/-libs/r/032 32 "" 2 %0000000000000000 0
+/-libs/r/033 33 "" 2 %0000000000000000 0
+/-libs/r/034 34 "" 2 %0000000000000000 0
+/-libs/r/035 35 "" 2 %0000000000000000 0
+/-libs/r/036 36 "" 2 %0000000000000000 0
+/-libs/r/037 37 "" 2 %0000000000000000 0
+/-libs/r/038 38 "" 2 %0000000000000000 0
+/-libs/r/039 39 "" 2 %0000000000000000 0
+/-libs/r/040 40 "" 2 %0000000000000000 0
+/-libs/r/041 41 "" 2 %0000000000000000 0
+/-libs/r/042 42 "" 2 %0000000000000000 0
+/-libs/r/043 43 "" 2 %0000000000000000 0
+/-libs/r/044 44 "" 2 %0000000000000000 0
+/-libs/r/045 45 "" 2 %0000000000000000 0
+/-libs/r/046 46 "" 2 %0000000000000000 0
+/-libs/r/047 47 "" 2 %0000000000000000 0
+/-libs/r/048 48 "" 2 %0000000000000000 0
+/-libs/r/049 49 "" 2 %0000000000000000 0
+/-libs/r/050 50 "" 2 %0000000000000000 0
+/-libs/r/051 51 "" 2 %0000000000000000 0
+/-libs/r/052 52 "" 2 %0000000000000000 0
+/-libs/r/053 53 "" 2 %0000000000000000 0
+/-libs/r/054 54 "" 2 %0000000000000000 0
+/-libs/r/055 55 "" 2 %0000000000000000 0
+/-libs/r/056 56 "" 2 %0000000000000000 0
+/-libs/r/057 57 "" 2 %0000000000000000 0
+/-libs/r/058 58 "" 2 %0000000000000000 0
+/-libs/r/059 59 "" 2 %0000000000000000 0
+/-libs/r/060 60 "" 2 %0000000000000000 0
+/-libs/r/061 61 "" 2 %0000000000000000 0
+/-libs/r/062 62 "" 2 %0000000000000000 0
+/-libs/r/063 63 "" 2 %0000000000000000 0
+/-libs/r/064 64 "" 2 %0000000000000000 0
+/-libs/r/065 65 "" 2 %0000000000000000 0
+/-libs/r/066 66 "" 2 %0000000000000000 0
+/-libs/r/067 67 "" 2 %0000000000000000 0
+/-libs/r/068 68 "" 2 %0000000000000000 0
+/-libs/r/069 69 "" 2 %0000000000000000 0
+/-libs/r/070 70 "" 2 %0000000000000000 0
+/-libs/r/071 71 "" 2 %0000000000000000 0
+/-libs/r/072 72 "" 2 %0000000000000000 0
+/-libs/r/073 73 "" 2 %0000000000000000 0
+/-libs/r/074 74 "" 2 %0000000000000000 0
+/-libs/r/075 75 "" 2 %0000000000000000 0
+/-libs/r/076 76 "" 2 %0000000000000000 0
+/-libs/r/077 77 "" 2 %0000000000000000 0
+/-libs/r/078 78 "" 2 %0000000000000000 0
+/-libs/r/079 79 "" 2 %0000000000000000 0
+/-libs/r/080 80 "" 2 %0000000000000000 0
+/-libs/r/081 81 "" 2 %0000000000000000 0
+/-libs/r/082 82 "" 2 %0000000000000000 0
+/-libs/r/083 83 "" 2 %0000000000000000 0
+/-libs/r/084 84 "" 2 %0000000000000000 0
+/-libs/r/085 85 "" 2 %0000000000000000 0
+/-libs/r/086 86 "" 2 %0000000000000000 0
+/-libs/r/087 87 "" 2 %0000000000000000 0
+/-libs/r/088 88 "" 2 %0000000000000000 0
+/-libs/r/089 89 "" 2 %0000000000000000 0
+/-libs/r/090 90 "" 2 %0000000000000000 0
+/-libs/r/091 91 "" 2 %0000000000000000 0
+/-libs/r/092 92 "" 2 %0000000000000000 0
+/-libs/r/093 93 "" 2 %0000000000000000 0
+/-libs/r/094 94 "" 2 %0000000000000000 0
+/-libs/r/095 95 "" 2 %0000000000000000 0
+/-libs/r/096 96 "" 2 %0000000000000000 0
+/-libs/r/097 97 "" 2 %0000000000000000 0
+/-libs/r/098 98 "" 2 %0000000000000000 0
+/-libs/r/099 99 "" 2 %0000000000000000 0
+/-libs/r/100 100 "" 2 %0000000000000000 0
+/-stat Ch01 0 0 OFF 0 0 OFF OFF OFF 0 OFF OFF OFF OFF BAR BAR OFF OFF 0 0 OFF OFF 0
+/-stat/screen CHAN OFF OFF
+/-stat/screen/CHAN HOME
+/-stat/screen/METER CHANNEL
+/-stat/screen/ROUTE HOME
+/-stat/screen/SETUP GLOB
+/-stat/screen/LIB CHAN
+/-stat/screen/FX HOME
+/-stat/screen/MON MONITOR
+/-stat/screen/USB HOME
+/-stat/screen/SCENE HOME
+/-stat/screen/ASSIGN HOME
+/-stat/screen/LOCK LOCK
+/-stat/aes50 "" "" 0
+/-stat/solosw OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF OFF
+/-stat/talk OFF OFF
+/-stat/osc OFF
+/-stat/tape STOP "" "" 0 0
+/-stat/userpar/01 0
+/-stat/userpar/02 0
+/-stat/userpar/03 0
+/-stat/userpar/04 0
+/-stat/userpar/05 0
+/-stat/userpar/06 0
+/-stat/userpar/07 0
+/-stat/userpar/08 0
+/-stat/userpar/09 0
+/-stat/userpar/10 0
+/-stat/userpar/11 0
+/-stat/userpar/12 0
+/-stat/userpar/13 0
+/-stat/userpar/14 0
+/-stat/userpar/15 0
+/-stat/userpar/16 0
+/-stat/userpar/17 0
+/-stat/userpar/18 0
+/-stat/userpar/19 0
+/-stat/userpar/20 0
+/-stat/userpar/21 0
+/-stat/userpar/22 0
+/-stat/userpar/23 0
+/-stat/userpar/24 0
+/-stat/userpar/25 0
+/-stat/userpar/26 0
+/-stat/userpar/27 0
+/-stat/userpar/28 0
+/-stat/userpar/29 0
+/-stat/userpar/30 0
+/-stat/userpar/31 0
+/-stat/userpar/32 0
+/-stat/userpar/33 0
+/-stat/userpar/34 0
+/-stat/userpar/35 0
+/-stat/userpar/36 0
+/-stat/urec STOP 0 0
+/-action - "" - - - - -1 -1 -1 GO - -1 0 0 0 0 0 -1 0 0 0 0 0 0 0 0 0 0 0
+/-insert 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+/-urec 0 0 0 0 0 NONE 0 0 0 0 NONE NONE "" "" "" 0
+/-urec/session/001 ""
+/-urec/session/002 ""
+/-urec/session/003 ""
+/-urec/session/004 ""
+/-urec/session/005 ""
+/-urec/session/006 ""
+/-urec/session/007 ""
+/-urec/session/008 ""
+/-urec/session/009 ""
+/-urec/session/010 ""
+/-urec/session/011 ""
+/-urec/session/012 ""
+/-urec/session/013 ""
+/-urec/session/014 ""
+/-urec/session/015 ""
+/-urec/session/016 ""
+/-urec/session/017 ""
+/-urec/session/018 ""
+/-urec/session/019 ""
+/-urec/session/020 ""
+/-urec/session/021 ""
+/-urec/session/022 ""
+/-urec/session/023 ""
+/-urec/session/024 ""
+/-urec/session/025 ""
+/-urec/session/026 ""
+/-urec/session/027 ""
+/-urec/session/028 ""
+/-urec/session/029 ""
+/-urec/session/030 ""
+/-urec/session/031 ""
+/-urec/session/032 ""
+/-urec/session/033 ""
+/-urec/session/034 ""
+/-urec/session/035 ""
+/-urec/session/036 ""
+/-urec/session/037 ""
+/-urec/session/038 ""
+/-urec/session/039 ""
+/-urec/session/040 ""
+/-urec/session/041 ""
+/-urec/session/042 ""
+/-urec/session/043 ""
+/-urec/session/044 ""
+/-urec/session/045 ""
+/-urec/session/046 ""
+/-urec/session/047 ""
+/-urec/session/048 ""
+/-urec/session/049 ""
+/-urec/session/050 ""
+/-urec/session/051 ""
+/-urec/session/052 ""
+/-urec/session/053 ""
+/-urec/session/054 ""
+/-urec/session/055 ""
+/-urec/session/056 ""
+/-urec/session/057 ""
+/-urec/session/058 ""
+/-urec/session/059 ""
+/-urec/session/060 ""
+/-urec/session/061 ""
+/-urec/session/062 ""
+/-urec/session/063 ""
+/-urec/session/064 ""
+/-urec/session/065 ""
+/-urec/session/066 ""
+/-urec/session/067 ""
+/-urec/session/068 ""
+/-urec/session/069 ""
+/-urec/session/070 ""
+/-urec/session/071 ""
+/-urec/session/072 ""
+/-urec/session/073 ""
+/-urec/session/074 ""
+/-urec/session/075 ""
+/-urec/session/076 ""
+/-urec/session/077 ""
+/-urec/session/078 ""
+/-urec/session/079 ""
+/-urec/session/080 ""
+/-urec/session/081 ""
+/-urec/session/082 ""
+/-urec/session/083 ""
+/-urec/session/084 ""
+/-urec/session/085 ""
+/-urec/session/086 ""
+/-urec/session/087 ""
+/-urec/session/088 ""
+/-urec/session/089 ""
+/-urec/session/090 ""
+/-urec/session/091 ""
+/-urec/session/092 ""
+/-urec/session/093 ""
+/-urec/session/094 ""
+/-urec/session/095 ""
+/-urec/session/096 ""
+/-urec/session/097 ""
+/-urec/session/098 ""
+/-urec/session/099 ""
+/-urec/session/100 ""
+/-urec/marker/001 0
+/-urec/marker/002 0
+/-urec/marker/003 0
+/-urec/marker/004 0
+/-urec/marker/005 0
+/-urec/marker/006 0
+/-urec/marker/007 0
+/-urec/marker/008 0
+/-urec/marker/009 0
+/-urec/marker/010 0
+/-urec/marker/011 0
+/-urec/marker/012 0
+/-urec/marker/013 0
+/-urec/marker/014 0
+/-urec/marker/015 0
+/-urec/marker/016 0
+/-urec/marker/017 0
+/-urec/marker/018 0
+/-urec/marker/019 0
+/-urec/marker/020 0
+/-urec/marker/021 0
+/-urec/marker/022 0
+/-urec/marker/023 0
+/-urec/marker/024 0
+/-urec/marker/025 0
+/-urec/marker/026 0
+/-urec/marker/027 0
+/-urec/marker/028 0
+/-urec/marker/029 0
+/-urec/marker/030 0
+/-urec/marker/031 0
+/-urec/marker/032 0
+/-urec/marker/033 0
+/-urec/marker/034 0
+/-urec/marker/035 0
+/-urec/marker/036 0
+/-urec/marker/037 0
+/-urec/marker/038 0
+/-urec/marker/039 0
+/-urec/marker/040 0
+/-urec/marker/041 0
+/-urec/marker/042 0
+/-urec/marker/043 0
+/-urec/marker/044 0
+/-urec/marker/045 0
+/-urec/marker/046 0
+/-urec/marker/047 0
+/-urec/marker/048 0
+/-urec/marker/049 0
+/-urec/marker/050 0
+/-urec/marker/051 0
+/-urec/marker/052 0
+/-urec/marker/053 0
+/-urec/marker/054 0
+/-urec/marker/055 0
+/-urec/marker/056 0
+/-urec/marker/057 0
+/-urec/marker/058 0
+/-urec/marker/059 0
+/-urec/marker/060 0
+/-urec/marker/061 0
+/-urec/marker/062 0
+/-urec/marker/063 0
+/-urec/marker/064 0
+/-urec/marker/065 0
+/-urec/marker/066 0
+/-urec/marker/067 0
+/-urec/marker/068 0
+/-urec/marker/069 0
+/-urec/marker/070 0
+/-urec/marker/071 0
+/-urec/marker/072 0
+/-urec/marker/073 0
+/-urec/marker/074 0
+/-urec/marker/075 0
+/-urec/marker/076 0
+/-urec/marker/077 0
+/-urec/marker/078 0
+/-urec/marker/079 0
+/-urec/marker/080 0
+/-urec/marker/081 0
+/-urec/marker/082 0
+/-urec/marker/083 0
+/-urec/marker/084 0
+/-urec/marker/085 0
+/-urec/marker/086 0
+/-urec/marker/087 0
+/-urec/marker/088 0
+/-urec/marker/089 0
+/-urec/marker/090 0
+/-urec/marker/091 0
+/-urec/marker/092 0
+/-urec/marker/093 0
+/-urec/marker/094 0
+/-urec/marker/095 0
+/-urec/marker/096 0
+/-urec/marker/097 0
+/-urec/marker/098 0
+/-urec/marker/099 0
+/-urec/marker/100 0

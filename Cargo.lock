@@ -535,7 +535,10 @@ name = "x32-sim"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "serde",
+ "serde_json",
  "x32-engine",
+ "x32-hostio",
  "x32-model",
  "x32-proto",
  "x32-shm",

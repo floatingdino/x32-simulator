@@ -462,3 +462,56 @@ unsafe extern "C" fn io_proc(
     }
     0
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bridge::{bridge, BridgeConfig, BridgeState};
+
+    /// Live device check (X022): opens the device named by `X32_HOSTIO_LIVE_DEVICE` (a name,
+    /// UID or `default`) and runs the full bridge on **silence** for 1.5 s. Skipped without the
+    /// variable, so `make check-full` (`--include-ignored`) never opens a device on its own.
+    /// `X32_HOSTIO_LIVE_DEVICE="Scarlett 2i4 USB" cargo test -p x32-hostio --lib live_ -- --ignored --nocapture`
+    #[test]
+    #[ignore = "live: set X32_HOSTIO_LIVE_DEVICE=<device|default>; plays silence only"]
+    fn live_device_runs_bridge_on_silence() {
+        let Ok(dev) = std::env::var("X32_HOSTIO_LIVE_DEVICE") else {
+            eprintln!("skipped: X32_HOSTIO_LIVE_DEVICE not set");
+            return;
+        };
+        const FS: f64 = 48_000.0;
+        const BLOCK: usize = 64;
+        let (mut producer, consumer) = bridge(BridgeConfig {
+            channels: 2,
+            source_rate: FS,
+            max_block_frames: BLOCK,
+            ..BridgeConfig::default()
+        });
+        let out = HostOutput::start(
+            HostOutputConfig {
+                device: dev.clone(),
+                device_channels: vec![1, 2],
+                buffer_frames: None,
+            },
+            consumer,
+            Duration::from_secs(2),
+        )
+        .expect("device opens");
+        let info = out.device().expect("device open");
+        let silence = [0.0f32; BLOCK];
+        let start = std::time::Instant::now();
+        let mut next = start;
+        while start.elapsed() < Duration::from_millis(1500) {
+            next += Duration::from_secs_f64(BLOCK as f64 / FS);
+            if let Some(d) = next.checked_duration_since(std::time::Instant::now()) {
+                std::thread::sleep(d);
+            }
+            producer.push_with(BLOCK, crate::host_time_ns(), |_| &silence);
+        }
+        let s = out.stats().snapshot();
+        eprintln!("{dev:?} -> {:?}: {s:?}", info.name);
+        assert_eq!(s.state, BridgeState::Running, "{s:?}");
+        assert!(s.callbacks > 10);
+        drop(out);
+    }
+}

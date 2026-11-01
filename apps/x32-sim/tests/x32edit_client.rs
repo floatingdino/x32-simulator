@@ -17,8 +17,13 @@ fn x32edit_client_passes_against_x32_sim() {
         return;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // own state dir: never touch the user's real control socket / status.json
+    let state = std::env::temp_dir().join(format!("x32sim-x012-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&state);
     let mut sim = Command::new(env!("CARGO_BIN_EXE_x32-sim"))
-        .args(["--dummy-clock", "--no-rt", "--seconds", "20"])
+        .args(["--dummy-clock", "--no-rt", "--seconds", "20", "--no-hostio"])
+        .arg("--state-dir")
+        .arg(&state)
         .args([
             "--osc-port",
             "0",
@@ -60,8 +65,22 @@ fn x32edit_client_passes_against_x32_sim() {
         .args(["--host", "127.0.0.1", "--port", &port, "--seconds", "3"])
         .output()
         .expect("run x32edit_client.py");
+    // status.json (rewritten every second) reports the OSC server and X32-Edit's subscriptions
+    let status: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(state.join("status.json")).unwrap()).unwrap();
     let _ = sim.kill();
     let _ = sim.wait();
+    let _ = std::fs::remove_dir_all(&state);
+    assert_eq!(
+        status["osc"]["addr"],
+        format!("127.0.0.1:{port}"),
+        "{status}"
+    );
+    assert_eq!(status["osc"]["name"], "X32-SIM");
+    assert!(
+        status["osc"]["subscriptions"].as_u64().unwrap() >= 8,
+        "{status}"
+    );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
         out.status.success() && stdout.trim_end().ends_with("OK"),

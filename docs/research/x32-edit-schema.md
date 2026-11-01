@@ -26,9 +26,16 @@ functions in Unicorn.
   kilo notation and the `-oo` and `  0.0` special cases.
 - **Rivers.scn round-trip through the app itself:** `Cnode::processLine` parses all 2,123 body lines with 0
   rejections. Re-serialising with `Cnode::getAllParams` (the scene writer) reproduces **2,117/2,117 lines
-  byte-identically**. The 6 `/-stat/...` tail lines also parse; the scene saver appends them separately.
+  byte-identically**. The 6 `/-stat/...` tail lines also parse; the console writes them, X32-Edit does not (§4).
 - **Validator:** Rivers.scn validates **2124/2124 lines, 8,485 values, 0 errors**. All **124/124** scene node
   patterns appear in it. The FX types used are HALL, ROOM, FAC2, DES2, LEC2 and LIM.
+- **Power-on defaults (X016, §8):** X32-Edit embeds the console's init config for 8 models and loads it at
+  start-up. Replaying that load in the emulator gives `data/schema/x32-defaults.scn` (X32, 2,118 lines, written by
+  the app's own scene writer, validates) and `x32-defaults-internal.scn` (the `/-...` trees).
+- **File formats (X016, §6):** emulating X32-Edit's savers pins `.scn`, `.snp`, `.shw`, `.chn`/`.efx`/`.rou`
+  and `.bnk` byte-exactly. Samples are in `fixtures/formats/`. Scene, snippet and library files start with a
+  128-byte `#4.0# ...` header line; `.shw` starts with `#4.0#\n`; `.bnk` and FX-window `.efx` have no header.
+  `validate_scn.py --allow-short` accepts all 134 embedded `#2.0#` factory presets.
 
 ## 1. Method
 
@@ -63,6 +70,12 @@ python3 -m venv VENV && VENV/bin/pip install unicorn capstone lief
 VENV/bin/python -I tools/schema-extract/extract.py --app fixtures/extracted/X32-Edit.app \
     --scn fixtures/Rivers.scn --out data/schema/x32.json [--default-scn /tmp/default.scn]
 python3 -I tools/schema-extract/validate_scn.py fixtures/Rivers.scn [--json]
+# X016 (a few seconds each): power-on defaults, format samples, factory presets
+VENV/bin/python -I tools/schema-extract/x32defaults.py --app fixtures/extracted/X32-Edit.app \
+    --out-dir data/schema [--model N] [--models-report]
+VENV/bin/python -I tools/schema-extract/x32files.py --app fixtures/extracted/X32-Edit.app \
+    --out fixtures/formats [--dump-presets /tmp/presets]
+python3 -I tools/schema-extract/validate_scn.py --allow-short /tmp/presets/*
 ```
 
 ## 2. `x32.json` format (`"format": "x32-schema/1"`)
@@ -111,7 +124,8 @@ parameter, such as `/-stat/selidx Ch19`, is also legal. Readers must split on wh
   1. `v=|v|`; if prec ≤ 3: `v += 0.5·10^-prec`. Rounding is done by addition, and every digit after that is
      truncated.
   2. In `k` (kilo) mode with `v ≥ 1000`: `v /= 1000`, prec+1, and the decimal point is printed as `k`. So 4520 Hz
-     prints as `4k52` and 10020 as `10k02`. Because rounding happens before the division, 1139.99 prints as `1k13`.
+     prints as `4k52` and 10020 as `10k02`. Rounding is done at the original precision before the division and the extra kilo digit is then
+     truncated, so 1139.94 prints as `1k13` (true rounding would give `1k14`) while 1139.99 prints as `1k14`.
   3. `room = width - hasPoint - signShown - intDigits`. With no width (`%.1f`, `%+f`, `%k1f`) the format prints
      `prec` decimals and no padding. If room = 0 and the format has a point, a pad char replaces the point:
      `%3.1f` of 10 gives ` 10`. If room > prec, the value is left-padded by room-prec: `%4.0f` of 27 gives ` 27`,
@@ -131,11 +145,13 @@ parameter, such as `/-stat/selidx Ch19`, is also legal. Readers must split on wh
 | FX freq | `%.1kf` / `%.0kf` | 1k00, 4k47, 20k00 / 200, 2k0, 20k0 |
 
 Scene file layout (`.scn`):
-- Header line: `#4.0# "<name>" "<note>" %<9-bit safes> <flag>`, padded with trailing spaces.
+- Header line: `#4.0# "<name>" "<note>" %<9-bit safes> <hasdata>`, padded with spaces to exactly 127 characters
+  plus `\n` (128 bytes; X016, §6).
 - Then `getAllParams(root)` in tree order: `/config`, `/ch`, `/auxin`, `/fxrtn`, `/bus`, `/mtx`, `/main`, `/dca`,
   `/fx`, `/outputs`, `/headamp`. One line per node that owns parameters. `-` subtrees are skipped.
-- Then a short `/-stat/...` tail, written as single-parameter lines (selidx, chfaderbank, grpfaderbank,
-  bussendbank, eqband, userbank).
+- Console-written scenes (Rivers.scn) end with a short `/-stat/...` tail of single-parameter lines (selidx,
+  chfaderbank, grpfaderbank, bussendbank, eqband, userbank). X32-Edit 4.4.1's own scene writer does **not**
+  write it (X016, emulated): its files end after `/headamp/127`.
 - `/fx/N/par` always carries 64 values; parameters beyond the type's `npar` are written as `0`.
 
 ## 5. FX catalogue (from the binary)
@@ -152,34 +168,70 @@ example GEQ2 is 27 in slots 1-4 and 0 in slots 5-8. `fx.types[T].type_index` rec
 Long names come from `_effect_name`, for example "Stereo Combinator" and "M/S Fair Compressor". Parameter
 definitions are identical across all slots that offer a type (checked; there are no `slot_differences`).
 
-## 6. Other file formats (brief; from embedded presets and strings in X32-Edit)
+## 6. File formats written by X32-Edit (X016: emulated writers)
 
-X32-Edit's file filters: `*.scn` (plus `*.001`-`*.100` numbered scene exports), `*.chn`, `*.efx`, `*.rou`, `*.snp`,
-`*.shw`, `*.bnk`. There is **no `.tsk` filter or format** in 4.4.1. The string "Tsk" is only a C++ class name, so
-`.tsk` is probably not an X32 format; this needs confirming.
+Tool: `tools/schema-extract/x32files.py` runs X32-Edit's own savers in Unicorn and captures the bytes at
+`Cfileio::savePreset(path, buf, len, bool)` or `juce::File::replaceWithData(buf, len)`, so nothing passes through
+juce file I/O. The samples in `fixtures/formats/` are produced by it (`sample.*`); every sample validates with
+`validate_scn.py` (options below). The writers share a few mechanisms:
 
-- **Library presets** (`.chn` channel, `.efx` effect, `.rou` routing). X32-Edit embeds 134 factory presets in
-  this format. Header: `#2.0# <slot> "<name>" <type> <arg> 1`, where `<type>` 0 = channel, 1 = effect,
-  2 = routing. pmaillot's tools write `#2.1#`.
-  - Channel: `<arg>` is a 16-bit `%` scope bitmask (which sections are stored). Body lines are relative to the
-    strip, for example `/config "KICK" 1 GN` and `/eq/4 PEQ 1k60 +3.25 1.6`.
-  - Effect: `<arg>` is the FX type index. The body is relative and has no leading slash: `type PHAS`,
-    `source MIX1 MIX2`, `par ...`.
-  - Routing: `<arg>` is a `%` scope mask. The body has absolute `/config/routing/...` lines.
+- **`Cnode::getAllParams(buf, pos, strip, size)`** appends `node` and its subtree at `buf+pos` and returns the
+  new end. `strip` characters are cut from the front of every path. With `strip = len(path)+1` a node's own
+  parameters come out **one per line** as `<param> <value>` (`type HALL`, `count 0`), and children come out
+  relative (`source MIX13 MIX13`, `cue/000 ...`).
+- **The `#4.0#` header trick**: the savers write a header node's line at offset 4 with `strip = len(path)-1`
+  (only the last path character remains), then overwrite bytes 0-4 with `#4.0#`. Scene, snippet and library
+  headers are then space-padded to column 127 and byte 127 is set to `\n`. **Every such file starts with a
+  128-byte header line.**
+- File names (internal store): `~/.X32-Edit/Xshow/scene.NNN`, `snippet.NNN`, `showfile.shw`,
+  `~/.X32-Edit/Xlib/libchan.NNN`, `libfx.NNN`, `librout.NNN`. Exports are copies of these files (`copyFile`).
+  A show is saved as `<show>.shw` plus `<show>.NNN.scn` and `<show>.NNN.snp` copies (`.%03d.scn`/`.%03d.snp`).
+- There is no `.tsk` filter or format in 4.4.1 ("Tsk" is only a C++ class name).
 
-  The 2.0 presets carry **fewer fields per line** than 4.x scenes (`/dyn ... POST 0` has 13 of 15). The app's
-  parser (`updateFromStringPos`) assigns tokens to fields in order and leaves the rest unchanged. The on-console
-  library index is `/-libs/{ch,fx,r}/001..100 {pos, name, type, flags, hasdata}`.
-- **Show** (`.shw`): the show-file tree, saved as `/-show/showfile/show {name, inputs, mxsends, ... version}`,
-  `/-show/showfile/cue/000..499 {numb, name, skip, scene, bit, miditype, midichan, midipara1, midipara2}`,
-  `/-show/showfile/scene/000..099 {name, notes, safes, hasdata}` and
-  `/-show/showfile/snippet/000..099 {name, eventtyp, channels, auxbuses, maingrps, hasdata}`. It is saved together
-  with `<show>.NNN.scn` scene files and `<show>.NNN.snp` snippet files (the format strings `.%03d.scn` and
-  `.%03d.snp`). The exact `.shw` header was not found statically.
-- **Snippet** (`.snp`): a header like the scene header, then a subset of scene lines selected by `eventtyp`,
-  `channels`, `auxbuses` and `maingrps` masks. Not verified against a real file.
-- **Bank** (`.bnk`): user-assign banks (`Cuserbank`, `/config/userctrl` and `/-stat/userbank`). Format not
-  examined.
+| file | writer (emulated) | header | body |
+|---|---|---|---|
+| `.scn` scene | `SceneControl::saveScene` → `Cfileio::saveScene(n)` | 128 B: `#4.0# "<name>" "<notes>" %<9-bit safes> <hasdata>` from `/-show/showfile/scene/NNN` | `getAllParams(root, buf, 128, 0)`: all scene lines, absolute. No `/-stat` tail. |
+| `.snp` snippet | `SnippetControl::saveBit(n)` → `Cfileio::saveBit(n)` | 128 B: `#4.0# "<name>" <eventtyp> <channels> <auxbuses> <maingrps> <hasdata>` (decimal masks) from `/-show/showfile/snippet/NNN` | absolute lines selected by the masks (below); single-parameter lines are common (`/ch/01/mix/fader -10.0`) |
+| `.shw` show | `Preset::run` (show-save thread) | `#4.0#\n` (6 bytes, no padding) | relative to `/-show/showfile/`: `show <name> <inputs> ... "<version>"`, then `cue/NNN ...` for every cue with `numb != 0`, `scene/NNN ...` and `snippet/NNN ...` for every entry with `hasdata != 0` |
+| `.chn` channel preset | `copy2Buffer()` → `Preset::saveLibPreset(0, ...)` | 128 B: `#4.0# <pos> "<name>" 0 %<16-bit scope> <hasdata>` from `/-libs/ch/NNN` (`pos` = slot+1) | strip-relative: `/config "<name>" <icon> <color>` (the source field is dropped), `/delay`, `/preamp`, `/gate`.. `/mix/16`, then the absolute `/headamp/NNN` of the strip's source |
+| `.efx` effect preset | `LibraryEffects::copy2Buffer(slot)` → `saveLibPreset(1, ...)` | 128 B: `#4.0# <pos> "<name>" 1 %<flags> <hasdata>`; flags = `fxalg_sequence[slot][type]` (algorithm id) | `type <TYPE>`, `source <L> <R>`, `par <64 values>` |
+| `.rou` routing preset | `LibraryRouting::copy2Buffer()` → `saveLibPreset(2, ...)` | 128 B: `#4.0# <pos> "<name>" 2 %<flags> <hasdata>` | absolute: `/config/routing ...`, `/config/routing/{IN,AES50A,AES50B,CARD,OUT,PLAY}`, `/outputs/...` (82 lines), `/config/userrout/{in,out}` |
+| `.efx` from the FX window | `Cfxinfobox::buttonClicked` → `Cfileio::saveNode2File(file, /fx/N, 6)` | **none** | `type`, `source`, `par` lines as above |
+| `.bnk` | `ChannelMixer::buttonClicked` → `saveNode2File(file, /-guiprefs/bankN, len+1)` | **none** | `count`, `showmix`, `name`, `channels <80 ints>`: an X32-Edit channel-mixer bank layout from its own `/-guiprefs` tree, not console state |
+
+Snippet masks (from emulating `saveBit` with one filter bit at a time; the filter checkboxes are X32-Edit's
+`local/scenes/savebits`, 27 eventtyp + 32 channels + 32 auxbuses + 16 maingrps):
+
+- `eventtyp` bits: 0 preamp+delay, 1 config, 2 eq, 3 gate+dyn (+filters), 4 insert, 5 grp, 6 fader+pan, 7 mute
+  (`mix/on`), 8 sends 1-8, 9 sends 9-12, 10 sends 13-16, 11 st/mono/mlevel, 12 bus/matrix sends (`/bus/NN/mix/0x`),
+  13-16 FX 1-4 (type, source, par), 17-20 FX 5-8 (type, par), 21 `/config/solo`, 22 talkback, 23 routing blocks
+  (`/config/routing/IN/1-8`...), 24 outputs, 25 `/config/userrout/in`, 26 `/config/userrout/out`.
+- `channels` bit k = `/ch/k+1`; `auxbuses` bits 0-7 `/auxin`, 8-15 `/fxrtn`, 16-31 `/bus/01-16`; `maingrps`
+  bits 0-5 `/mtx/01-06`, 6 `/main/st`, 7 `/main/m`, 8-15 `/dca/1-8`.
+- An empty selection makes X32-Edit show "Sorry, Snippet has no data!" and write nothing.
+
+**Embedded factory presets.** X32-Edit embeds 134 library presets (`_binary_101`..: 76 channel, 54 effect,
+4 routing) in the older `#2.0#` format: header `#2.0# <pos> "<name>" <type> <flags> <hasdata>` (FX flags in
+decimal; channel/routing headers are padded like 4.x, FX headers are not). Their lines carry fewer fields
+than 4.x (`/dyn ... POST 0` has 13 of 15) and some tokens 4.4.1 never prints (`Freeze 0` for an enum,
+`11k5` for a frequency step that prints `11k4`). Checked by emulation: `processLine` assigns tokens in order,
+leaves missing fields unchanged, accepts an enum index or ON/OFF for a 2-valued enum, and quantises any number
+to the nearest step. One channel preset ("Moshay Mix Bus") has `/eq/5` and `/eq/6`: channel presets can be
+recalled onto 6-band buses.
+`x32files.py --dump-presets DIR` extracts them (not committed: Behringer content).
+
+**Validator** (`validate_scn.py`, multiple files per call): recognises scene, preset, snippet and show headers;
+preset type 0 lines are resolved relative to `/ch/01` (then `/bus/01`, then absolute), type 1 relative to
+`/fx/1/`, show lines relative to `/-show/showfile/`; `--base PREFIX` handles headerless files.
+`--allow-short` accepts short lines plus the parser-tolerated tokens above. Results: all 134 factory presets
+validate with `--allow-short` (53 also strictly); all `fixtures/formats/sample.*` validate (`.chn` needs
+`--allow-short` because of the 3-field `/config` line; `.bnk` needs `--base /-guiprefs/bank1/`, the FX-window
+`.efx` `--base /fx/2/`).
+
+**Parser rounding** (asked by X010, emulated with `processLine`): text maps to the step whose *value* is
+nearest, in the taper's own domain: fader `-10.0` → step 512 (-9.980) rather than 511 (-10.039), the
+midpoint being -10.0098; log parameters round in the log domain (geometric midpoint: eq f between steps 113
+and 114 switches at 1008.16 Hz, not at the arithmetic 1008.31). `-10` and `-10.0` give the same step.
 
 ## 7. Sources and licences
 
@@ -193,14 +245,48 @@ X32-Edit's file filters: `*.scn` (plus `*.001`-`*.100` numbered scene exports), 
   preset and show tools.
 - wing-simulator `tools/schema-extract/wingemu.py` (sibling project, same owner), forked.
 
-## 8. Gaps and open items
+## 8. Power-on defaults (X016)
 
-- Power-on defaults for non-FX parameters are not extracted. A freshly constructed tree holds step 0 everywhere,
-  and the real defaults come from an init scene. The string pool contains an older-format init text, at the
-  strings starting `/config/chlink OFF...`.
-- The header formats for `.shw`, `.snp` and `.bnk` are not confirmed. We need sample files, or emulation of
-  `Cfileio::saveNode2File` and the show saver.
-- The validator is strict: it requires a full field count. Version-2.0 presets (short lines) would need an
-  `--allow-short` mode.
+X32-Edit embeds the console's init configs (`# console init config, autogenerated file, do not modify`,
+`_binary_11`..`_binary_18`, 46 kB, about 2,340 lines each). They are written in engineering units with relative
+lines (`/ch/01`, then `config "" 1 YE 1`, `mix ON -144 ...`). The app loads `init[_Xmdl]` with
+`root->loadFromRcFile()` at start-up (`MainContentComponent` constructor) and on Setup > "Initialize ALL settings"
+while offline (`MixerSetup::comboBoxChanged`; online it asks the console instead). Tables: 0x10101CA88 (text) and
+0x10101CA48 (length). `_Xmdl` comes from the console model string in `SetupModuleTabbedComponent::processMessage`:
+
+| `_Xmdl` | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|---|
+| model | X32 | M32 | M32R | X32C | X32P | T8 | X32RACK | X32CORE |
+
+(`M32C` maps to 8, which has no init table.) `tools/schema-extract/x32defaults.py` replays the load (the same line
+splitting as `loadFromRcFile`, plus `Cfxunit::update` after each `/fx/N` line, which the app does via its notify
+chain) and writes with the app's own scene writer:
+
+- `data/schema/x32-defaults.scn`: model 0 (X32), 2,118 lines with header `#4.0# "" "" %000000000 1`; validates
+  2118/2118 lines with all 124 scene node patterns. Load this (crates/x32-model) instead of the all-step-0 tree.
+- `data/schema/x32-defaults-internal.scn`: the `-` trees a scene omits (/-prefs, /-stat, /-action, /-insert,
+  /-urec, /-libs, console /-show), 1,268 lines, validates. /-prefs also has the console's
+  `# default system preferences` file (`_binary_20`) applied. X32-Edit embeds that file but never references it.
+  It holds, for example, `style ablesque`, `bright 80`, `clockrate 48K`, `show_control CUES`.
+- 117 init lines are not in X32-Edit's tree and are ignored by the app: `/-prefs/iQ/01-16` and
+  `/-prefs/key/00-99` (console-only preferences).
+- Highlights: ch/auxin/bus/mtx/main faders `-oo` with mutes off (`mix ON`); FX returns at 0.0 dB, panned
+  -100/+100 alternately; buses named `MixBus 1`-`MixBus 12` (CY) and `Fx 1`-`Fx 4` (MG, buses 13-16); DCAs
+  `DCA 1`-`DCA 8` at 0.0 dB; `/config/osc -40.0 100.2 1k00 F1 PINK 0`; talkback A/B -12 dB, EXT;
+  solo `0.0 LRAFL`. FX: 1 VRM, 2 HALL, 3 DLY, 4 CRS (sources MIX13-16 = the Fx buses), 5-7 GEQ2, 8 GEQ.
+  `/outputs/main/01-14` take sources 4-17 and `15/16` take 1/2; headamps are `+0.0 OFF`.
+- Other models (`x32defaults.py --models-report`): M32 is identical. M32R, X32C, X32P and X32RACK differ in 6
+  lines (16 local inputs, `IN`/`CARD` routing blocks 3-4 = `A1-8 A9-16`, `/outputs/main/07,08,15,16`).
+  X32CORE differs in 14 lines (AES50 routing and its user-control layout). T8 differs in 113 lines (talk INT,
+  no bus or DCA names, DCAs at -oo, gate defaults, aux-in send taps PRE, output map).
+
+## 9. Gaps and open items
+
+- The init configs and writers are confirmed only by emulating X32-Edit. A file saved by the real console (show,
+  snippet, preset) would confirm that the console writes the same headers; Rivers.scn already shows the
+  console adds the `/-stat` tail to scenes. Human step: save one show with a cue, scene and snippet on a real X32
+  or X32-Edit, then diff it against `fixtures/formats/`.
+- How the console's own `/-prefs/key` and `iQ` defaults and the system-preferences file interact with
+  /-prefs on power-on is inferred, not observed.
 - `/-guiprefs` is X32-Edit's own preference tree, not the console's. It is kept in the schema with
   `in_scene: false`.

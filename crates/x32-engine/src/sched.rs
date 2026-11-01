@@ -21,7 +21,7 @@
 //!
 //! Load balancing (T070): a claim index maps to a node through the graph's per-level claim order.
 //! Every node run is timed (one monotonic-clock pair, no syscall) into a smoothed cost, and every
-//! [`REBALANCE_CYCLES`] cycles the driver re-sorts each level longest-first before publishing the
+//! `REBALANCE_CYCLES` (64) cycles the driver re-sorts each level longest-first before publishing the
 //! epoch (LPT list scheduling: a long node never starts last). Outputs are independent of the order
 //! ([`Engine::set_load_balancing`] turns it off).
 //!

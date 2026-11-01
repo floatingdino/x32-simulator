@@ -60,3 +60,12 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   passes it via ServiceConfig.meters; (3) X015 implements Library and /-action/goscene|gocue|gosnippet; real
   /-show/showfile cue "exists" rule; (4) usb/dirnamesK blobs are zero-filled 32-byte names (no USB model);
   (5) consider sending pushes only for values that X32-Edit displays when the meter task makes ticks busy.
+- 2026-11-01 agent-X012: merged main (X022) into task/X012. X022's apps/x32-sim/src/control.rs stays the daemon
+  control socket/status.json; the OSC-side module is now apps/x32-sim/src/osc.rs (`OscOptions`, `start`,
+  `report`). main.rs = X022's loop + OSC flags (--osc-port --osc-bind --name --ip --no-osc --scene); the OSC
+  ServerHandle lives in `Daemon` and is stopped on shutdown. status.json gains an optional `osc` block
+  (`addr`, `name`, `ip`, `xremote_clients`, `subscriptions`, `requests`; `skip_serializing_if` None, so
+  fixtures/control/status.json is unchanged and still matches). The x32edit_client integration test now uses
+  a temp --state-dir and --no-hostio (never touches the user's control socket) and checks status.json `osc`.
+  Cargo.lock taken from main (rebuilt). make check passes; clippy clean for linux-gnu/windows-msvc.
+  Follow-up for X054: the menu app may show `osc.xremote_clients` / `osc.addr` (field optional).

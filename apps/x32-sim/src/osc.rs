@@ -1,4 +1,5 @@
-//! Control plane: the parameter store, the initial scene and the OSC server (X012).
+//! OSC side of the daemon: the parameter store, the initial scene and the OSC server (X012).
+//! (The daemon's front-end control socket is [`crate::control`], X022.)
 //!
 //! The scene is applied line by line with `x32-model`'s `apply_line` until X011's scene loader
 //! lands; lines that are not `/...` (the `#4.0#` header) are skipped.
@@ -13,7 +14,7 @@ use x32_proto::{Attachment, Server, ServerConfig, ServerHandle, X32_OSC_PORT};
 
 /// OSC server options.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ControlOptions {
+pub struct OscOptions {
     /// Serve OSC at all.
     pub enabled: bool,
     /// UDP port (0: ephemeral, printed at start).
@@ -28,9 +29,9 @@ pub struct ControlOptions {
     pub scene: Option<PathBuf>,
 }
 
-impl Default for ControlOptions {
+impl Default for OscOptions {
     fn default() -> Self {
-        ControlOptions {
+        OscOptions {
             enabled: true,
             port: X32_OSC_PORT,
             bind: Ipv4Addr::UNSPECIFIED,
@@ -38,6 +39,20 @@ impl Default for ControlOptions {
             ip: None,
             scene: None,
         }
+    }
+}
+
+/// `status.json` `osc` block for a running server.
+pub fn report(h: &ServerHandle) -> crate::control::OscReport {
+    let svc = h.service();
+    let now = std::time::Instant::now();
+    crate::control::OscReport {
+        addr: h.local_addr().to_string(),
+        name: svc.name(),
+        ip: svc.identity().ip.to_string(),
+        xremote_clients: svc.xremote_clients(now),
+        subscriptions: svc.subscriptions(now),
+        requests: h.requests(),
     }
 }
 
@@ -74,7 +89,7 @@ pub fn apply_scene_file(store: &ParamStore, path: &Path) -> io::Result<SceneRepo
 
 /// Build the store, apply the scene, start the OSC server (if enabled).
 pub fn start(
-    opts: &ControlOptions,
+    opts: &OscOptions,
     log: &mut dyn FnMut(String),
 ) -> io::Result<(Arc<ParamStore>, Option<ServerHandle>)> {
     let mut store = ParamStore::new();
