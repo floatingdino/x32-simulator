@@ -1,0 +1,82 @@
+#4.0# 7 "Default IO" 2 %0000000000000000 1                                                                                     
+/config/routing REC
+/config/routing/IN AN1-8 AN9-16 AN17-24 AN25-32 AUX1-4
+/config/routing/AES50A OUT1-8 OUT9-16 OUT1-8 OUT9-16 P161-8 P169-16
+/config/routing/AES50B OUT1-8 OUT9-16 OUT1-8 OUT9-16 P161-8 P169-16
+/config/routing/CARD AN1-8 AN9-16 AN17-24 AN25-32
+/config/routing/OUT OUT1-4 OUT5-8 OUT9-12 OUT13-16
+/config/routing/PLAY CARD1-8 CARD9-16 CARD17-24 CARD25-32 AUX1-4
+/outputs/main/01 4 POST OFF
+/outputs/main/01/delay OFF   0.3
+/outputs/main/02 5 POST OFF
+/outputs/main/02/delay OFF   0.3
+/outputs/main/03 6 POST OFF
+/outputs/main/03/delay OFF   0.3
+/outputs/main/04 7 POST OFF
+/outputs/main/04/delay OFF   0.3
+/outputs/main/05 8 POST OFF
+/outputs/main/05/delay OFF   0.3
+/outputs/main/06 9 POST OFF
+/outputs/main/06/delay OFF   0.3
+/outputs/main/07 10 POST OFF
+/outputs/main/07/delay OFF   0.3
+/outputs/main/08 11 POST OFF
+/outputs/main/08/delay OFF   0.3
+/outputs/main/09 12 POST OFF
+/outputs/main/09/delay OFF   0.3
+/outputs/main/10 13 POST OFF
+/outputs/main/10/delay OFF   0.3
+/outputs/main/11 14 POST OFF
+/outputs/main/11/delay OFF   0.3
+/outputs/main/12 15 POST OFF
+/outputs/main/12/delay OFF   0.3
+/outputs/main/13 16 POST OFF
+/outputs/main/13/delay OFF   0.3
+/outputs/main/14 17 POST OFF
+/outputs/main/14/delay OFF   0.3
+/outputs/main/15 1 POST OFF
+/outputs/main/15/delay OFF   0.3
+/outputs/main/16 2 POST OFF
+/outputs/main/16/delay OFF   0.3
+/outputs/aux/01 0 POST OFF
+/outputs/aux/02 0 POST OFF
+/outputs/aux/03 0 POST OFF
+/outputs/aux/04 0 POST OFF
+/outputs/aux/05 0 POST OFF
+/outputs/aux/06 0 POST OFF
+/outputs/p16/01 26 <-EQ OFF
+/outputs/p16/01/iQ OFF none Linear 0
+/outputs/p16/02 27 <-EQ OFF
+/outputs/p16/02/iQ OFF none Linear 0
+/outputs/p16/03 28 <-EQ OFF
+/outputs/p16/03/iQ OFF none Linear 0
+/outputs/p16/04 29 <-EQ OFF
+/outputs/p16/04/iQ OFF none Linear 0
+/outputs/p16/05 30 <-EQ OFF
+/outputs/p16/05/iQ OFF none Linear 0
+/outputs/p16/06 31 <-EQ OFF
+/outputs/p16/06/iQ OFF none Linear 0
+/outputs/p16/07 32 <-EQ OFF
+/outputs/p16/07/iQ OFF none Linear 0
+/outputs/p16/08 33 <-EQ OFF
+/outputs/p16/08/iQ OFF none Linear 0
+/outputs/p16/09 34 <-EQ OFF
+/outputs/p16/09/iQ OFF none Linear 0
+/outputs/p16/10 35 <-EQ OFF
+/outputs/p16/10/iQ OFF none Linear 0
+/outputs/p16/11 36 <-EQ OFF
+/outputs/p16/11/iQ OFF none Linear 0
+/outputs/p16/12 37 <-EQ OFF
+/outputs/p16/12/iQ OFF none Linear 0
+/outputs/p16/13 38 <-EQ OFF
+/outputs/p16/13/iQ OFF none Linear 0
+/outputs/p16/14 39 <-EQ OFF
+/outputs/p16/14/iQ OFF none Linear 0
+/outputs/p16/15 40 <-EQ OFF
+/outputs/p16/15/iQ OFF none Linear 0
+/outputs/p16/16 41 <-EQ OFF
+/outputs/p16/16/iQ OFF none Linear 0
+/outputs/aes/01 1 POST OFF
+/outputs/aes/02 2 POST OFF
+/config/userrout/in 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+/config/userrout/out 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
