@@ -11,9 +11,12 @@
 //! * [`taps`]: output taps (`mainlr`, `bus/01-02`, `cr`, `card/1-32`, ...).
 //! * [`render`]: the render pipeline (input / engine / output stages) and its report.
 //! * [`wav`]: dependency-free WAV reader / writer (float, 24-bit, RF64).
+//! * [`perf`]: the X060 performance suite (worst-case scene, serial / hot / paced timing; the
+//!   `x32-perf` binary, `docs/perf.md`).
 //! * [`report_json`]: the JSON render report (`--report`).
 
 pub mod inputs;
+pub mod perf;
 pub mod render;
 pub mod rpp;
 pub mod taps;

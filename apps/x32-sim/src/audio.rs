@@ -203,7 +203,8 @@ pub fn rt_loop(
         let interval = membership.is_some()
             && wi.as_ref().is_some_and(|w| {
                 let t0 = x32_shm::clock::now_ticks();
-                w.start(t0, t0 + x32_shm::clock::ns_to_ticks(period_ns))
+                let dl = crate::workgroup::interval_deadline_ns(period_ns);
+                w.start(t0, t0 + x32_shm::clock::ns_to_ticks(dl))
             });
         router.poll();
         let n = service(&mut link, &mut console, &mut router);
