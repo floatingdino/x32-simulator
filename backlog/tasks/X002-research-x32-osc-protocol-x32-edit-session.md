@@ -23,3 +23,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 ## Log
 - 2026-11-01 coordinator: created.
 - 2026-11-01 agent-X002: started in worktree .claude/worktrees/x002 (branch task/X002).
+- 2026-11-01 agent-X002: read Maillot PDF (FW4.02 ed.) + X32.c emulator v0.88, strings of X32-Edit; wrote tools/protocol-probe/fake_x32.py (self-tested on 127.0.0.1:10033). Next: live capture.
