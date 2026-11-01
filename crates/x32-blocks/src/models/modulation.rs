@@ -43,6 +43,8 @@
 //!   laws); CRS Wave 0 = triangle, 100 = sine; FLNG uses a triangle. Phase offsets the R LFO.
 //!   Spread cross-mixes the wet sides (0 = mono wet, 100 = full stereo). LoCut / HiCut are 12 dB/oct
 //!   on the wet path, FeedLC / FeedHC 12 dB/oct in the flanger loop. Mix is a linear crossfade.
+//!   After a reset the wet fades in over [`ONSET_S`] (no step when the empty line starts to
+//!   deliver one delay after a type switch).
 //! * Feed is the loop gain (+/-90 %): positive feedback adds comb peaks at `k / d`, negative at
 //!   `(k + 1/2) / d` (tested).
 //! * PHAS: Base is the bottom of the sweep (50 Hz .. 3.2 kHz over 0..50), Depth sweeps up to 5
@@ -73,6 +75,9 @@ use core::f64::consts::FRAC_1_SQRT_2;
 pub const GLIDE_S: f64 = 0.02;
 /// Delay-time glide of the chorus / flanger base delay, seconds.
 pub const DELAY_GLIDE_S: f64 = 0.05;
+/// Wet fade-in after a reset (s): the empty delay line would otherwise start the wet signal with a
+/// step one delay after a type switch.
+pub const ONSET_S: f64 = 0.05;
 /// Envelope level (linear peak) that counts as full envelope (-6 dBFS) [I].
 pub const ENV_REF: f32 = 0.5;
 
@@ -282,6 +287,9 @@ pub struct ModDelayCore {
     hc: [Svf; 2],
     flc: [Svf; 2],
     fhc: [Svf; 2],
+    /// Wet onset ramp (0 -> 1 over [`ONSET_S`] after a reset) and its per-sample step.
+    onset: f32,
+    onset_inc: f32,
     last_delay: [f32; 2],
 }
 
@@ -308,6 +316,8 @@ impl ModDelayCore {
             hc: [Svf::default(); 2],
             flc: [Svf::default(); 2],
             fhc: [Svf::default(); 2],
+            onset: 1.0,
+            onset_inc: (1.0 / (ONSET_S * fs).max(1.0)) as f32,
             last_delay: [0.0; 2],
         };
         c.for_lags(|l| l.set_tau(GLIDE_S, fs));
@@ -392,6 +402,7 @@ impl ModDelayCore {
         }
         self.lfo.reset();
         self.for_lags(Lag::snap);
+        self.onset = 0.0;
         self.last_delay = [self.base[0].v, self.base[1].v];
     }
 
@@ -439,6 +450,10 @@ impl ModDelayCore {
                 y[k] = v;
             }
             let sp = self.spread.tick();
+            if self.onset < 1.0 {
+                self.onset = (self.onset + self.onset_inc).min(1.0);
+                y = [y[0] * self.onset, y[1] * self.onset];
+            }
             let (a, b) = (0.5 + 0.5 * sp, 0.5 - 0.5 * sp);
             let y = [a * y[0] + b * y[1], a * y[1] + b * y[0]];
             let mix = self.mix.tick();
@@ -713,7 +728,8 @@ impl Phaser {
         self.params.take_dirty();
         let p = &self.params;
         let fs = self.fs;
-        self.lfo.set_rate(p.get(phas::SPEED).clamp(0.0, 20.0) as f64, fs);
+        self.lfo
+            .set_rate(p.get(phas::SPEED).clamp(0.0, 20.0) as f64, fs);
         self.phase_off = (p.get(phas::PHASE).clamp(0.0, 360.0) / 360.0) as f64;
         self.duty = 0.5 + p.get(phas::WAVE).clamp(-50.0, 50.0) * 0.01;
         self.f_base = phaser_base_hz(p.get(phas::BASE));
