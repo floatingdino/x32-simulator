@@ -13,6 +13,24 @@ jobs:
       - name: make check (fmt, clippy, tests)
         run: make check
 
+  # X063: rustdoc warnings (broken intra-doc links, links to private items) fail CI.
+  doc:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: rustdoc -D warnings
+        run: make doc
+
+  # X063: the installer and packaging scripts parse (bash -n) and the menu app's Swift tests pass.
+  scripts-and-menu-app:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: packaging scripts parse
+        run: for f in tools/dist/*.sh driver/*.sh apps/X32SimMenu/*.sh; do bash -n "$f"; done
+      - name: menu app Swift tests
+        run: cd apps/X32SimMenu && swift test
+
   other:
     strategy:
       fail-fast: false

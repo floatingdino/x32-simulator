@@ -38,7 +38,7 @@
 //!   (PLAY, PPAUSE from STOP, FF, REW) is not emulated: the state returns to STOP.
 //!   The recorder trim `/config/tape gainL|gainR` is applied by the engine's output router on the
 //!   `/outputs/rec` ports (X065, `OutputRouter::REC_GAIN`), so the `rec` tap records it.
-//!   [L] `rtime` (remaining time) reports 10 h minus the elapsed time.
+//!   \[L\] `rtime` (remaining time) reports 10 h minus the elapsed time.
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -71,7 +71,7 @@ pub const SLOT_CONTROL: usize = 0;
 pub const SLOT_USB: usize = 1;
 /// How often the USB recorder polls the store.
 pub const USB_POLL: Duration = Duration::from_millis(50);
-/// `rtime` reported by the USB recorder: this minus the elapsed time ([L]).
+/// `rtime` reported by the USB recorder: this minus the elapsed time (\[L\]).
 pub const USB_CAPACITY_S: i32 = 36_000;
 
 // ---- commands ------------------------------------------------------------------------------------

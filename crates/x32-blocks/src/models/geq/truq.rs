@@ -8,7 +8,7 @@
 //! "minor ripples on either side" in True Curve). Rane documents the same goal for its "Perfect-Q"
 //! graphics (response matches the sliders exactly at the band centres).
 //!
-//! **Model** [H]: the sections are WING `fx_parchg_geq` TRU sections (constant Q [`Q_TRU`] = 2.069
+//! **Model** \[H]: the sections are WING `fx_parchg_geq` TRU sections (constant Q [`Q_TRU`] = 2.069
 //! after `hqpeq`'s division, [`tru_band`]). WING drives them with the closed form `g'_i = 1.67 g_i - 0.67 (g_{i-1} +
 //! g_{i+1})` ([`estimate`]), which is only approximate (several dB off for a lone +15 dB band). Here
 //! the internal gains `g'` are solved so the response at the 31 ISO centres equals the faders
@@ -104,7 +104,7 @@ fn mag_db(c: &Coeffs, phi: f64) -> f64 {
     10.0 * (num / den).log10()
 }
 
-/// Accurate magnitude (dB) of section `c` at `f` Hz (see [`mag_db`]).
+/// Accurate magnitude (dB) of section `c` at `f` Hz (see `mag_db`).
 pub fn section_db(c: &Coeffs, fs: f64, f: f64) -> f64 {
     mag_db(c, phi(fs, f))
 }

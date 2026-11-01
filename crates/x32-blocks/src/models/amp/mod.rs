@@ -22,7 +22,7 @@
 //!
 //! Both are mono-capable (`process_mono` runs one channel only), so the dual types' halves are the
 //! stereo models built over `ParamBank::half`. Allocation only in the constructors (oversampler
-//! buffers). Inferred voicings are marked [I] in the submodule docs; hardware checks are listed in
+//! buffers). Inferred voicings are marked \[I] in the submodule docs; hardware checks are listed in
 //! the X041l task Log.
 
 pub mod guitar;

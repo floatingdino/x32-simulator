@@ -11,10 +11,10 @@
 //! | [`out::TB_A`] | talkback mic (`/config/talk source` INT / EXT) | `/config/talk/A level` while `/-stat/talk/A` and `/config/talk enable` |
 //! | [`out::TB_B`] | same mic | talk B |
 //!
-//! Levels [I]: a sine of level `L` has peak `L` (0 dBFS = full scale); white and pink noise
+//! Levels \[I]: a sine of level `L` has peak `L` (0 dBFS = full scale); white and pink noise
 //! have the sine's RMS (`L / sqrt(2)`). White is uniform, pink is Paul Kellet's three-pole
 //! "economy" filter on it. The talkback compressor of the block diagram ("TALKBACK COMP") is not
-//! modelled [I].
+//! modelled \[I].
 //!
 //! Glitch-free: every gain ramps linearly across one block; frequency changes keep the sine's
 //! phase; a type or talkback-source switch crossfades old and new across one block. No

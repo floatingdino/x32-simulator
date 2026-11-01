@@ -3,7 +3,7 @@
 //! Delay.
 //!
 //! Composed from the family cores (docs/research/wing-reuse.md 5, "compose"): the X041d delay
-//! primitives (`models::delay`: crossfading integer read head [`Head`], feedback filters, smoothing),
+//! primitives (`models::delay`: crossfading integer read head `Head`, feedback filters, smoothing),
 //! the X041e chorus / flanger engine [`ModDelayCore`] and the X041b FDN [`ReverbCore`] as a small
 //! PCM-70-style chamber (8 lines, the geometry of WING `DEL/REV`, wing-blocks
 //! `models/fx_reverb/special.rs` @ 957b406, which is also the pattern of the delay-into-reverb send).
@@ -59,7 +59,7 @@
 //!   PreDelay. MODD's AMB / CLUB / HALL are presets of the same engine ([`MODD_ROOMS`]: T60 per
 //!   Decay unit, size, pre-delay, early level), so their T60s are ordered at every Decay.
 //!
-//! Inferred behaviour ([I], no hardware capture yet; verify with tools/verify-hardware, X062):
+//! Inferred behaviour (\[I], no hardware capture yet; verify with tools/verify-hardware, X062):
 //! the A/B topology and the X-Feed crossfade (0 = parallel, 100 = B hears only the delay); CR/R and
 //! FL/R in series; the balance law (as DLY's tap balance: centre = both at 0 dB); MODD's Factor
 //! applying to both sides, its chorus centre / anti-phase, the room presets and the Decay unit
@@ -88,9 +88,9 @@ use crate::models::reverb::core::{Character, CoreParams, ReverbCore};
 pub const PATTERNS: [f64; 7] = [0.25, 1.0 / 3.0, 0.375, 0.5, 2.0 / 3.0, 0.75, 1.0];
 /// MODD `Factor` (`1 1/2 2/3 3/2`).
 pub const MODD_FACTORS: [f64; 4] = [1.0, 0.5, 2.0 / 3.0, 1.5];
-/// MODD chorus centre delay (ms) [I]; the echo is read this much early to compensate.
+/// MODD chorus centre delay (ms) \[I]; the echo is read this much early to compensate.
 pub const MODD_CHORUS_MS: f32 = 5.0;
-/// MODD R LFO phase (deg) [I].
+/// MODD R LFO phase (deg) \[I].
 pub const MODD_CHORUS_PHASE: f32 = 180.0;
 /// Processing chunk (stack scratch for the B input).
 const CHUNK: usize = 64;
@@ -131,7 +131,7 @@ pub struct Room {
     pub spread: f32,
 }
 
-/// MODD `Rtype` AMB, CLUB, HALL [I].
+/// MODD `Rtype` AMB, CLUB, HALL \[I].
 pub const MODD_ROOMS: [Room; 3] = [
     Room {
         t60_per_unit: 0.08,

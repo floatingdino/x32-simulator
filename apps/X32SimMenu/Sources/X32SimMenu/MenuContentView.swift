@@ -121,7 +121,7 @@ struct MenuContentView: View {
                     .help("Show control: \(show.mode)")
             }
             HStack {
-                Button(model.isRunning ? "Open Scene (restart)…" : "Open Scene…") { model.openScene() }
+                Button(model.isRunning ? "Load Scene…" : "Open Scene…") { model.openScene() }
                 Button("Reveal") { model.revealSceneFile() }.disabled(model.sceneFile == nil)
             }
         }

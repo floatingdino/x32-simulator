@@ -20,7 +20,7 @@
 //! registry's `max_latency` is 0). The pitch shifters' wet voice is delayed by their `Delay`
 //! parameter plus the shifter window (user-visible, like a harmonizer's own delay;
 //! [`pitch::StereoPitch::wet_delay_range`]); `ROTA`'s wet signal by 1 ms plus the Doppler swing.
-//! X32 does not report FX latency (signal-flow.md 9 [I]).
+//! X32 does not report FX latency (signal-flow.md 9 \[I]).
 //!
 //! **Memory.** `PIT` / `PIT2` keep their delay lines (500 ms + shifter window, ~0.26 / 0.13 MB
 //! at 48 kHz) in an [`crate::fx::ArenaStorage`], so in an FX 1-4 slot they share the slot arena

@@ -15,7 +15,7 @@
 //!
 //! * Level independent: the control signal is a difference of two dB envelopes; a steady tone has
 //!   `d = 0` and passes at unity (times OUT GAIN).
-//! * Knob law [I]: `A = Attack / 100 * 15 dB`, `S = Sustain / 100 * 24 dB` (the WING WAVE ranges, whose
+//! * Knob law \[I]: `A = Attack / 100 * 15 dB`, `S = Sustain / 100 * 24 dB` (the WING WAVE ranges, whose
 //!   knobs are in dB; X32 shows percent).
 //! * After [`FxModel::reset`] both followers start at the first block's peak level, so a type
 //!   switch onto a running signal is not mistaken for an onset (a real onset after silence is).
@@ -50,9 +50,9 @@ pub const FLOOR_RAMP_DB: f32 = 20.0;
 pub const GAIN_SMOOTH_S: f64 = 0.0005;
 /// OUT GAIN smoothing (s).
 pub const OUT_SMOOTH_S: f64 = 0.010;
-/// Attack knob at +-100 % (dB) [I].
+/// Attack knob at +-100 % (dB) \[I].
 pub const ATTACK_DB: f32 = 15.0;
-/// Sustain knob at +-100 % (dB) [I].
+/// Sustain knob at +-100 % (dB) \[I].
 pub const SUSTAIN_DB: f32 = 24.0;
 
 #[inline]

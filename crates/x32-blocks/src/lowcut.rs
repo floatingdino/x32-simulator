@@ -7,7 +7,7 @@
 //! ([`x32_dsp::Cascade`], 20 Hz cuts stay exact). X007: X32-Edit always *draws* the 4th-order
 //! Butterworth (Q 0.5412 / 1.3066, `CeqCurve::setHpfCoeffs`) whatever the slope, a display
 //! shortcut; 24 dB/oct matches `data/reference-curves/lowcut.json` exactly at 96 kHz. 12/18 dB/oct
-//! as Butterworth of that order is [I] (natural generalisation; hardware check proposed).
+//! as Butterworth of that order is \[I] (natural generalisation; hardware check proposed).
 //!
 //! Smoothing (RT side): the cutoff follows a 20 ms one-pole in log2(Hz) and coefficients are
 //! recomputed every [`SUB_BLOCK`] samples while it glides; `hpon` cross-fades dry/filtered with a

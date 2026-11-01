@@ -15,11 +15,11 @@
 //! ```
 //!
 //! * No threshold: the reduction depends on the sibilant band's share of the total energy, so the
-//!   de-esser works the same at any level (SPL principle). [I] onset -15 dB, slope 1.5, 20 dB max.
-//! * Band centres [I] (WING DE-S2): FEM LOW 6.5 kHz / HIGH 11 kHz, MALE LOW 5 kHz / HIGH 8.5 kHz.
+//!   de-esser works the same at any level (SPL principle). \[I] onset -15 dB, slope 1.5, 20 dB max.
+//! * Band centres \[I] (WING DE-S2): FEM LOW 6.5 kHz / HIGH 11 kHz, MALE LOW 5 kHz / HIGH 8.5 kHz.
 //! * `ST`: both channels share the detector (louder channel) and the cut (stereo-linked); `LowS` /
 //!   `HighS` are unused. `MS`: mid `(L+R)/2` uses `Low`/`High`, side `(L-R)/2` uses `LowS`/`HighS`,
-//!   each with its own detector. [H] the OSC PDF calls positions 3/4 "Lo/Hi Band R"; X32-Edit's
+//!   each with its own detector. \[H] the OSC PDF calls positions 3/4 "Lo/Hi Band R"; X32-Edit's
 //!   names (`LowS`, `HighS`) and the WING DE-S2 say side.
 //! * An amount of 0 is an exact bypass of that band; all amounts 0 pass audio bit-exact.
 
@@ -32,13 +32,13 @@ use crate::fx::{FxModel, ParamBank, TypeSpec};
 
 /// Control-rate block (samples).
 pub const CTRL: usize = 8;
-/// Band centres `[FEM, MALE][LOW, HIGH]` (Hz) [I].
+/// Band centres `[FEM, MALE][LOW, HIGH]` (Hz) \[I].
 pub const FREQS: [[f64; 2]; 2] = [[6500.0, 11_000.0], [5000.0, 8500.0]];
-/// Band-to-total energy ratio (dB) at which reduction starts [I].
+/// Band-to-total energy ratio (dB) at which reduction starts \[I].
 pub const ONSET_DB: f64 = -15.0;
-/// dB of reduction per dB of ratio above the onset [I].
+/// dB of reduction per dB of ratio above the onset \[I].
 pub const SLOPE: f64 = 1.5;
-/// Maximum reduction per amount unit (50 -> 20 dB) [I].
+/// Maximum reduction per amount unit (50 -> 20 dB) \[I].
 pub const DB_PER_UNIT: f64 = 0.4;
 /// Detector mean-square time constant (s).
 pub const DET_TAU_S: f64 = 0.002;

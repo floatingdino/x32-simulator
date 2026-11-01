@@ -5,8 +5,8 @@
 #   CONFIG=debug apps/X32SimMenu/build.sh
 #
 # Set X32SIM_REPO_ROOT="" for a distributed app that must never point at the build checkout.
-# target/release/x32-sim and x32-diff are copied into Contents/Resources/bin when they exist
-# (`make build` or `cargo build --release -p x32-sim -p x32-diff`); the app falls back to
+# target/release/x32-sim, x32-render and x32-diff are copied into Contents/Resources/bin when they exist
+# (`make build` or `cargo build --release -p x32-sim -p x32-render -p x32-diff`); the app falls back to
 # <repo>/target/release (Info.plist X32SimRepoRoot), $X32SIM_BIN_DIR and $PATH.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -24,7 +24,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/bin"
 cp "$BIN/X32SimMenu" "$APP/Contents/MacOS/X32SimMenu"
 sed -e "s|@REPO_ROOT@|${X32SIM_REPO_ROOT-$ROOT}|" -e "s|@VERSION@|${VERSION:-0.1.0}|" "$HERE/Info.plist.in" \
     > "$APP/Contents/Info.plist"
-for tool in x32-sim x32-diff; do
+for tool in x32-sim x32-render x32-diff; do
     if [ -x "$ROOT/target/release/$tool" ]; then
         cp "$ROOT/target/release/$tool" "$APP/Contents/Resources/bin/$tool"
     else
@@ -32,7 +32,7 @@ for tool in x32-sim x32-diff; do
     fi
 done
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || echo "build.sh: note: ad-hoc codesign failed" >&2
-for tool in x32-sim x32-diff; do
+for tool in x32-sim x32-render x32-diff; do
     [ -x "$APP/Contents/Resources/bin/$tool" ] && "$APP/Contents/Resources/bin/$tool" --version
 done
 echo "built $APP"

@@ -2,11 +2,11 @@
 //! 8, schema `data/schema/x32.json`). Everything here is plain data on the control side.
 //!
 //! Evidence: block enums, `/ch/xx/config/source` and `/outputs/*/src|pos` value lists are from
-//! the schema (X32-Edit 4.4.1) and Maillot's protocol notes [O]. The numeric layout of the fw-4
+//! the schema (X32-Edit 4.4.1) and Maillot's protocol notes \[O]. The numeric layout of the fw-4
 //! user patch values (`/config/userrout/in` 0..168, `/config/userrout/out` 0..209) is inferred
-//! [I] from the input order of the block enums and `fixtures/Rivers.scn` (`userrout/in 81..112`
+//! \[I] from the input order of the block enums and `fixtures/Rivers.scn` (`userrout/in 81..112`
 //! = AES50-B 1-32, `userrout/out 169 170` = Out 1-2); `AUX/TB` channels 7/8 and the `AUX` input
-//! block's partial replacements (`AN1-2` etc.) are [I] too.
+//! block's partial replacements (`AN1-2` etc.) are \[I] too.
 
 use crate::topology::{
     StripRef, AUX_INS, BUSES, CHANNELS, EXT_AES50A_IN, EXT_AES50B_IN, EXT_AUX_IN, EXT_CARD_IN,
@@ -116,7 +116,7 @@ pub fn input_block(e: u8) -> [Sig; 8] {
 
 /// Channels of an output block enum value (`/config/routing/AES50A|AES50B|CARD` fields, 36
 /// values): the input blocks, then `OUT1-8, OUT9-16, P161-8, P169-16, AUX/CR` (aux out 1-6 +
-/// monitor L/R), `AUX/TB` (aux in 1-6 + talkback int/ext [I]), `UOUT1-8..UOUT41-48`,
+/// monitor L/R), `AUX/TB` (aux in 1-6 + talkback int/ext \[I]), `UOUT1-8..UOUT41-48`,
 /// `UIN1-8..UIN25-32`.
 pub fn output_block(e: u8) -> [Sig; 8] {
     match e {
@@ -148,7 +148,7 @@ pub fn local_out_block(field: usize, e: u8) -> [Sig; 4] {
 
 /// Aux inputs 1-6 for an aux block enum value (`/config/routing/IN|PLAY` field `AUX`):
 /// `AUX1-4` (index 0) = the local aux jacks; then `AN1-2, AN1-4, AN1-6, A.., B.., CARD.., UIN..`
-/// replace aux in `1..n` by that source's channels `1..n`, the rest stay local [I].
+/// replace aux in `1..n` by that source's channels `1..n`, the rest stay local \[I].
 pub fn aux_block(e: u8) -> [Sig; LOCAL_AUX_INS] {
     let local = |k: u8| Sig::Phys(Phys::AuxIn(k));
     if e == 0 || e > 15 {
@@ -166,7 +166,7 @@ pub fn aux_block(e: u8) -> [Sig; LOCAL_AUX_INS] {
     })
 }
 
-/// A `/config/userrout/in` value (0..168) [I]: `OFF, local 1-32, AES50-A 1-48, AES50-B 1-48,
+/// A `/config/userrout/in` value (0..168) \[I]: `OFF, local 1-32, AES50-A 1-48, AES50-B 1-48,
 /// card 1-32, aux in 1-6, talkback int, talkback ext`.
 pub fn user_in(v: i32) -> Sig {
     let p = match v {
@@ -181,7 +181,7 @@ pub fn user_in(v: i32) -> Sig {
     Sig::Phys(p)
 }
 
-/// A `/config/userrout/out` value (0..209) [I]: the [`user_in`] signals, then `Out 1-16,
+/// A `/config/userrout/out` value (0..209) \[I]: the [`user_in`] signals, then `Out 1-16,
 /// P16 1-16, aux out 1-6, monitor L/R` (209: unknown, silence).
 pub fn user_out(v: i32) -> Sig {
     match v {
@@ -208,7 +208,7 @@ pub enum OutSrc {
 }
 
 /// Decode `/outputs/*/src`: `OFF, Main L, Main R, M/C, MixBus 01-16, Matrix 1-6, DirectOut Ch
-/// 01-32, DirectOut Aux 1-8, DirectOut FX 1L-4R, Monitor L, Monitor R, Talkback` [O].
+/// 01-32, DirectOut Aux 1-8, DirectOut FX 1L-4R, Monitor L, Monitor R, Talkback` \[O].
 pub fn output_source(v: i32) -> OutSrc {
     const BUS: i32 = 4;
     const MTX: i32 = BUS + BUSES as i32;
@@ -261,7 +261,7 @@ pub enum StripSrc {
     Bus(u8),
 }
 
-/// Decode a strip source: `OFF, In01-32, Aux 1-6, USB L, USB R, Fx 1L..Fx 4R, Bus 01-16` [O].
+/// Decode a strip source: `OFF, In01-32, Aux 1-6, USB L, USB R, Fx 1L..Fx 4R, Bus 01-16` \[O].
 pub fn strip_source(v: i32) -> StripSrc {
     match v {
         1..=32 => StripSrc::In((v - 1) as u8),

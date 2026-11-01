@@ -56,3 +56,8 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   panel's buttons set (/-stat/tape/state assumed) is inferred, not captured live.
   Proposed follow-ups: capture X32-Edit's Recorder button traffic to confirm the /-stat/tape protocol; real
   `rtime` from free disk space; USB player (playback) emulation into aux in 7/8.
+- 2026-11-01 agent-X051: merged main again (X063 packaging): kept both sides in apps/x32-render/src/lib.rs
+  (`mod@render` link + X051 re-export docs), control.rs / main.rs (`scene-load` and `record` commands side by
+  side; `recorder: None` in X063's scene-load test Daemon); escaped the `\[L\]` markers in record.rs for
+  `make doc`; added the Recording row to docs/user/index.md. `make check`, `make doc` and `swift test` (35)
+  pass. Status stays review.

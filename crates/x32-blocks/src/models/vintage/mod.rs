@@ -22,7 +22,7 @@
 //! (AMS RMX16 Nonlin / Reverse, Lexicon 224 / 480L non-linear and reverse programs) are *linear* effects: a
 //! dense, diffused tap pattern whose gain envelope is fixed (flat-then-cut, or rising-then-cut). [`shaped`]
 //! implements that directly: every input event, at any level, produces the envelope; overlapping events
-//! superimpose. See its module docs for the mappings (all [I]: no X32 measurement yet, X062 records IRs).
+//! superimpose. See its module docs for the mappings (all \[I]: no X32 measurement yet, X062 records IRs).
 //!
 //! Memory: every buffer is allocated at construction. The large ones (FDN lines / pre-delay rings, the
 //! shaped reverbs' tap ring) live in an [`crate::fx::ArenaStorage`] so a rack slot shares one
@@ -44,7 +44,7 @@ use crate::models::reverb::core::{Character, CoreParams, ReverbCore};
 pub const SWITCH_S: f32 = 0.02;
 /// Transformer drive (`tanh(D x) / D`: unity small-signal gain, soft saturation).
 pub const XFORMER_DRIVE: f32 = 1.8;
-/// Noise floor of a `Vintage` ON `VREV` (dBFS RMS, white, at the output) [I].
+/// Noise floor of a `Vintage` ON `VREV` (dBFS RMS, white, at the output) \[I].
 pub const NOISE_DBFS: f32 = -84.0;
 
 /// Linear per-sample ramp to a target that lands exactly on it (so an "off" stage is exactly off).
