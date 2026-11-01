@@ -21,3 +21,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 
 ## Log
 - 2026-11-01 coordinator: created.
+- 2026-11-01 coordinator (from X006 docs/research/wing-reuse.md): fork wing-model queue.rs as-is and the fader law in value.rs (identical 4-segment 1024-step law); adapt store.rs.

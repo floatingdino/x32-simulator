@@ -21,3 +21,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 
 ## Log
 - 2026-11-01 coordinator: created.
+- 2026-11-01 coordinator (from X006 docs/research/wing-reuse.md): add generic Dual (two mono A/B) and M/S model wrappers (14 X32 types need them); FX 5-8 offer only insert types (verify list vs X32-Edit); tests derive slot latency from the registry max_latency, never hard-code.

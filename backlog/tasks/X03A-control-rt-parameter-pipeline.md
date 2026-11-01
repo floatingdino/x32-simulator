@@ -20,3 +20,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 
 ## Log
 - 2026-11-01 coordinator: created.
+- 2026-11-01 coordinator (from X006 docs/research/wing-reuse.md): fork wing-engine params/pipeline.rs and params/strip.rs (ModelSlot, FaderGain) rather than rewrite; set_param/telemetry restored in X021.

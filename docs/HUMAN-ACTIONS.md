@@ -5,6 +5,6 @@ Agents never run sudo. Items here unblock tasks.
 | # | Action | Unblocks | Status |
 |---|---|---|---|
 | 1 | Allow agent permissions for /Users/sam/code/x32-simulator (cargo, make, git, python3, swift, cmake, unzip, otool, strings, WebSearch/WebFetch) in `.claude/settings.local.json`, or keep auto mode on. The coordinator is not allowed to edit permission settings itself. | unattended running | open |
-| 2 | (later, X020) Quit REAPER, `driver/build.sh && sudo driver/install.sh`, then `driver/verify.sh` | X020, X024 | pending X020 |
+| 2 | Quit REAPER/audio apps, then in /Users/sam/code/x32-simulator: `driver/build.sh && sudo driver/install.sh`, then `driver/verify.sh` (terminal needs Microphone permission) and paste the result. Coexists with Wing Simulator. | X024 | open (ready now) |
 | 3 | (later, X014) Point X32-Edit at 127.0.0.1 and run the docs/milestones/v0.1.md checklist | X014 | pending |
 | 4 | (optional, needs a real X32) Export factory libraries, save an initialised scene per model, reset EQs; drop files in fixtures/console-exports/ (firmware is encrypted, see docs/research/firmware.md) | X015 defaults, fidelity | open |

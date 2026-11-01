@@ -4,7 +4,7 @@ title: Preamp/trim, polarity, low cut, channel delay
 stage: S3
 status: todo
 owner: -
-depends: [X030, X004]
+depends: [X030, X004, X007]
 branch: -
 ---
 

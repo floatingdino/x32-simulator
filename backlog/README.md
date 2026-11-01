@@ -33,3 +33,11 @@ Rules for engineering agents
 Coordinator rules: the coordinator does not edit a task file on `main` while its branch is in flight; in-flight
 state lives in backlog/COORDINATOR.md. `tools/merge-union.py` is only for additive conflicts (Cargo.toml member
 lists, `pub mod` lines, registrations); a conflict in real code goes back to the task agent to merge `main`.
+
+Additional rules (from the Wing project, X006)
+- FX families: each family adds its own `pub mod <family>;` line in crates/x32-blocks/src/models/mod.rs, one
+  registration line per model, and its own `[[bench]]` block — keeps merges additive.
+- Tests never hard-code FX slot latency; derive it from the model registry (`max_latency`).
+- No test binds the real UDP port 10023 (use port 0 / ephemeral ports) so tests don't collide with a running daemon.
+- Dev-only GPL analysis tools (e.g. Unicorn) must never ship in `make dist`. GPL sources (pmaillot X32-Behringer,
+  OpenX32) are behaviour/fact references only: never copy their code.
