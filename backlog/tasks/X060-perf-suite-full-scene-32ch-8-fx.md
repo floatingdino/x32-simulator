@@ -2,10 +2,10 @@
 id: X060
 title: Perf suite: full scene 32ch + 8 FX
 stage: S6
-status: todo
-owner: -
+status: in_progress
+owner: agent-X060
 depends: [X03C, X041]
-branch: -
+branch: task/X060
 ---
 
 ## Goal
@@ -28,3 +28,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 coordinator: real multitrack available at fixtures/2025-10-13 (GRACE:ELLY)/ (32 x 732 MB WAV 'P&W RECORDING TEMPLATE_N#01.wav', REAPER .RPP; gitignored, never commit). Use read-only via an env var path for integration/soak/render tests; skip if absent.
 - 2026-11-01 coordinator: (X041j) add [profile.dev.package.x32-dsp] opt-level=2 so oversampled FX don't run ~30x slower in debug tests; move delay.rs buffers onto ArenaStorage; user's live daemon showed 16 xruns at 8.6% load under machine load ~19 (X03C) — investigate RT thread priority/workgroup under contention.
 - 2026-11-01 coordinator (X064): run make perf on an idle machine and record numbers; consider running daemon integration tests against the release daemon.
+- 2026-11-01 agent-X060: started in worktree .claude/worktrees/x060 (branch task/X060). Plan: full-scene bench with 8 heavy FX + inserts, RT contention investigation, docs/perf.md.
