@@ -2,7 +2,7 @@
 id: X066
 title: Host output bridge stuck in Priming / underruns on the live daemon
 stage: S6
-status: review
+status: done
 owner: agent-X066
 depends: [X060]
 branch: task/X066
@@ -75,3 +75,4 @@ state/fill/drift/underruns clearly in status.json and the menu app.
   Proposed follow-ups: (1) wing-simulator wing-hostio has the identical `timebase()` overflow (read-only here: port
   the fix there); (2) drift estimate noise at 2048-frame bursts (1 h -200 ppm / dev 512 / REAPER 2048: correction
   172..238 ppm, settles > 20 ppm off at times; no underruns) - longer FLL windows when burst >= 1024.
+- 2026-11-01 coordinator: merged (make check passes). Root cause: u32 timebase overflow on Apple silicon in output.rs timebase() (also present in wing-simulator wing-hostio).
