@@ -732,12 +732,7 @@ impl FxModel for Combo {
         if let Some(rv) = &mut self.reverb {
             rv.reset();
         }
-        for s in [
-            &mut self.xfeed,
-            &mut self.ga,
-            &mut self.gb,
-            &mut self.mix,
-        ] {
+        for s in [&mut self.xfeed, &mut self.ga, &mut self.gb, &mut self.mix] {
             s.settle();
         }
     }

@@ -57,7 +57,10 @@ fn all_six_are_registered_stereo_types_of_fx1_4_without_latency() {
         let m = Registry::build_stereo(s.number, FS, BLOCK);
         assert!(!m.is_stub(), "{tok} registered");
         assert_eq!(Registry::max_latency(s.number, FS, BLOCK), 0, "{tok}");
-        assert!((1..=4).all(|k| s.allowed_in(k)) && !s.allowed_in(5), "{tok}");
+        assert!(
+            (1..=4).all(|k| s.allowed_in(k)) && !s.allowed_in(5),
+            "{tok}"
+        );
     }
 }
 
@@ -254,11 +257,19 @@ fn x_patterns_cross_the_feedback() {
     let mut st = delay_only(Kind::DelayReverb, 100.0, 6.0, 50.0, 20_000.0);
     let (l, r) = render(&mut st, &xl, &xr);
     assert_eq!(peak(&r), 0.0, "no crossing");
-    assert!((l[2 * t] - 0.5).abs() < 1e-6, "L repeats on L: {}", l[2 * t]);
+    assert!(
+        (l[2 * t] - 0.5).abs() < 1e-6,
+        "L repeats on L: {}",
+        l[2 * t]
+    );
     let mut x = delay_only(Kind::DelayReverb, 100.0, 13.0, 50.0, 20_000.0);
     let (l, r) = render(&mut x, &xl, &xr);
     assert_eq!(l[t], 1.0);
-    assert!((r[2 * t] - 0.5).abs() < 1e-6, "L echo feeds R: {}", r[2 * t]);
+    assert!(
+        (r[2 * t] - 0.5).abs() < 1e-6,
+        "L echo feeds R: {}",
+        r[2 * t]
+    );
     assert!(l[2 * t].abs() < 1e-6);
     assert!((l[3 * t] - 0.25).abs() < 1e-6, "and back to L");
 }
@@ -323,10 +334,7 @@ fn modd_echoes_land_on_time_times_factor() {
 
 #[test]
 fn modd_modulation_follows_depth_and_speed() {
-    let mut m = with(
-        Kind::ModDelay,
-        &[(modd::DEPTH, 100.0), (modd::SPEED, 2.0)],
-    );
+    let mut m = with(Kind::ModDelay, &[(modd::DEPTH, 100.0), (modd::SPEED, 2.0)]);
     assert!((m.mod_core().lfo_rate_hz() - 2.0).abs() < 1e-6);
     let base = (combo::MODD_CHORUS_MS as f64 * 1e-3 * FS) as f32;
     let (mut lo, mut hi) = (f32::MAX, f32::MIN);
@@ -338,7 +346,10 @@ fn modd_modulation_follows_depth_and_speed() {
         hi = hi.max(a);
     }
     // chorus swing +/- 50 % of the centre at depth 100
-    assert!((lo - 0.5 * base).abs() < 2.0 && (hi - 1.5 * base).abs() < 2.0, "{lo} {hi}");
+    assert!(
+        (lo - 0.5 * base).abs() < 2.0 && (hi - 1.5 * base).abs() < 2.0,
+        "{lo} {hi}"
+    );
 }
 
 // ---- chamber ------------------------------------------------------------------------------------
@@ -367,7 +378,13 @@ fn chamber_t60_tracks_decay_like_cham() {
         let mut c = Reverb::<8>::new(&cham::SPEC, FS);
         set(
             &mut c,
-            &[(1, decay.max(0.3)), (0, 0.0), (6, 10.0), (7, 20_000.0), (3, 20_000.0)],
+            &[
+                (1, decay.max(0.3)),
+                (0, 0.0),
+                (6, 10.0),
+                (7, 20_000.0),
+                (3, 20_000.0),
+            ],
         );
         let cham = mid_t60(&mut c, secs);
         for kind in [Kind::DelayReverb, Kind::ChorusReverb, Kind::FlangerReverb] {
@@ -401,8 +418,12 @@ fn chamber_size_damp_and_pre_delay() {
     let dark = t60(&l, 8000.0);
     assert!(dark < 0.6 * bright, "{dark} vs {bright}");
     // Size scales the chamber
-    let small = with(Kind::DelayReverb, &[(pos::SIZE, 2.0)]).reverb_params().scale;
-    let big = with(Kind::DelayReverb, &[(pos::SIZE, 100.0)]).reverb_params().scale;
+    let small = with(Kind::DelayReverb, &[(pos::SIZE, 2.0)])
+        .reverb_params()
+        .scale;
+    let big = with(Kind::DelayReverb, &[(pos::SIZE, 100.0)])
+        .reverb_params()
+        .scale;
     assert!((small - 0.25).abs() < 1e-6 && (big - 1.2).abs() < 1e-6);
 }
 
@@ -438,7 +459,10 @@ fn chorus_and_flanger_are_crs_and_flng_at_equivalent_settings() {
             ps.extend([(pos::BALANCE, 100.0), (pos::XFEED, 0.0)]);
         }
         let mut m = with(kind, &ps);
-        assert!((m.mod_core().lfo_rate_hz() - speed as f64).abs() < 1e-6, "{kind:?}");
+        assert!(
+            (m.mod_core().lfo_rate_hz() - speed as f64).abs() < 1e-6,
+            "{kind:?}"
+        );
         let mut s = if flanger {
             let mut f = ModDelayFx::flanger(FS);
             set(
@@ -521,7 +545,10 @@ fn balance_extremes_are_one_effect_and_the_law_is_linear() {
             assert!((dl[i] - (al[i] + 0.5 * bl[i])).abs() <= tol, "{kind:?} {i}");
             assert!((dr[i] - (ar[i] + 0.5 * br[i])).abs() <= tol, "{kind:?} {i}");
         }
-        assert!(peak(&al[ms(400.0)..]) > 1e-3 && peak(&bl[ms(400.0)..]) > 1e-3, "{kind:?}");
+        assert!(
+            peak(&al[ms(400.0)..]) > 1e-3 && peak(&bl[ms(400.0)..]) > 1e-3,
+            "{kind:?}"
+        );
     }
 }
 
@@ -573,7 +600,10 @@ fn x_feed_routes_the_delay_into_the_second_effect() {
         assert!(on_ser >= t, "{kind:?} {on_ser}");
         // linear in X-Feed: 50 % = half of each
         for i in 0..x.len() {
-            assert!((half[i] - 0.5 * (par[i] + ser[i])).abs() < 1e-5, "{kind:?} {i}");
+            assert!(
+                (half[i] - 0.5 * (par[i] + ser[i])).abs() < 1e-5,
+                "{kind:?} {i}"
+            );
         }
     }
 }
@@ -615,7 +645,11 @@ fn modd_serial_feeds_the_reverb_from_the_delay_parallel_from_the_input() {
     let (par, ser) = (out(0.0), out(1.0));
     let early = |y: &[f32]| peak(&y[..t - ms(5.0)]);
     assert!(early(&par) > 1e-3, "PAR: reverb of the input");
-    assert!(early(&ser) < 1e-6, "SER: reverb only after the echo, {}", early(&ser));
+    assert!(
+        early(&ser) < 1e-6,
+        "SER: reverb only after the echo, {}",
+        early(&ser)
+    );
     assert!(peak(&ser[t..]) > 1e-3);
 }
 
@@ -662,7 +696,9 @@ fn combos_share_the_slot_arena_and_report_memory_per_slot() {
     }
     let combo_max = combo::TOKENS
         .iter()
-        .map(|t| Registry::build_stereo(TypeSpec::by_token(t).unwrap().number, FS, BLOCK).arena_len())
+        .map(|t| {
+            Registry::build_stereo(TypeSpec::by_token(t).unwrap().number, FS, BLOCK).arena_len()
+        })
         .max()
         .unwrap();
     eprintln!(

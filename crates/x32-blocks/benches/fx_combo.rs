@@ -37,7 +37,12 @@ fn bench_combo(c: &mut Criterion) {
     }
 
     let mut d = Combo::new(Kind::DelayFlanger, FS);
-    for (p, v) in [(pos::PATTERN, 13.0), (pos::FEEDBACK, 100.0), (10, -90.0), (7, 100.0)] {
+    for (p, v) in [
+        (pos::PATTERN, 13.0),
+        (pos::FEEDBACK, 100.0),
+        (10, -90.0),
+        (7, 100.0),
+    ] {
         d.set_param(p, v);
     }
     d.commit();

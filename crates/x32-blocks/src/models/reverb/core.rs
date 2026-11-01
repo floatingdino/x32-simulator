@@ -697,7 +697,12 @@ impl<const N: usize> ReverbCore<N> {
     /// # Safety
     ///
     /// As [`ArenaStorage::attach`].
-    pub unsafe fn attach_arena_at(&mut self, arena: SlotArena, offset: usize, owner: &ArenaStorage) {
+    pub unsafe fn attach_arena_at(
+        &mut self,
+        arena: SlotArena,
+        offset: usize,
+        owner: &ArenaStorage,
+    ) {
         self.store.share_owner(owner);
         self.store.attach_at(arena, offset);
         self.reset();
