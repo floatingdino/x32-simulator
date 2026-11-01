@@ -8,6 +8,7 @@ here: never edit or commit in that repo).
 - `make check`: `cargo fmt --check`, `cargo clippy --all-targets -D warnings`, `cargo test` (fast set; keep < 5 min)
 - `make check-full`: plus `cargo test --workspace --release -- --include-ignored`; run before finishing a DSP task.
   Any test slower than ~10 s in dev must be `#[ignore = "slow: run with make check-full"]` with a sampled fast variant.
+- `make perf`: strict timing suite (`X32_PERF=1`, `perf_*` tests, exact FX CPU budgets); idle machine only.
 - `make bench`, `make fmt`, `make build`
 - Toolchain: stable (rust-toolchain.toml); `target-cpu=apple-m1` on aarch64-apple-darwin.
 - Platforms: audio path (driver, x32-hostio CoreAudio, menu app) is macOS-only; everything else must build on Linux

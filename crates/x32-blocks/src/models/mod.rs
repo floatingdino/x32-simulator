@@ -16,6 +16,7 @@ pub mod modulation; // X041e (family F5: CRS FLNG PHAS DIMC)
 pub mod pultec; // X041i (family F9: P1A P1A2 PQ5 PQ5S)
 pub mod reverb; // X041b (family F2: Lexicon-style reverbs)
 pub mod vcomp; // X041j (family F10: vintage compressors)
+pub mod vintage; // X041c (family F3: VREV VRM GATE RVRS)
 
 /// Every implemented FX type (see the module docs). One line per model.
 pub static MODELS: &[ModelEntry] = &[
@@ -45,6 +46,10 @@ pub static MODELS: &[ModelEntry] = &[
     dynfx::LIM,       // X041h
     dynfx::CMB,       // X041h
     dynfx::CMB2,      // X041h
+    vintage::VREV,    // X041c
+    vintage::VRM,     // X041c
+    vintage::GATE,    // X041c
+    vintage::RVRS,    // X041c
     modulation::CRS,  // X041e
     modulation::FLNG, // X041e
     modulation::PHAS, // X041e

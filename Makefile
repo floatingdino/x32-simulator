@@ -1,4 +1,4 @@
-.PHONY: check check-full fmt build bench app
+.PHONY: check check-full perf fmt build bench app
 
 check:
 	cargo fmt --all --check
@@ -6,10 +6,16 @@ check:
 	cargo test --workspace
 
 # Everything: fast set plus #[ignore = "slow: ..."] tests, in release. Run before finishing a DSP task.
+# Strict timing tests (`perf_*`, #[ignore = "perf: ..."]) are left to `make perf`.
 check-full:
 	cargo fmt --all --check
 	cargo clippy --workspace --all-targets -- -D warnings
-	cargo test --workspace --release -- --include-ignored
+	cargo test --workspace --release -- --include-ignored --skip perf_
+
+# Strict perf suite (X064): the release test set with X32_PERF=1 (exact FX CPU budgets and other
+# timing assertions) plus the `perf_*` tests (scheduler deadline p99). Needs an idle machine.
+perf:
+	X32_PERF=1 cargo test --workspace --release -- --include-ignored
 
 fmt:
 	cargo fmt --all
