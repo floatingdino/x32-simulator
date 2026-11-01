@@ -2,10 +2,10 @@
 id: X007
 title: Research: X32-Edit emulation harness -> exact tapers + EQ/GEQ/dyn curves
 stage: S0
-status: todo
-owner: -
+status: in_progress
+owner: agent-X007
 depends: [X006]
-branch: -
+branch: task/X007
 ---
 
 ## Goal
@@ -26,3 +26,10 @@ Coordinate with X003 (schema) output: this task supplies ground truth for tapers
 
 ## Log
 - 2026-11-01 coordinator: created from X006 recommendation.
+- 2026-11-01 agent-X007: started. Worktree .claude/worktrees/x007, branch task/X007. Merged main (X003's
+  x32emu.py/x32tree.py, exact tapers done there, so tapers are out of scope here per coordinator). Findings so far:
+  X32-Edit draws EQ curves in `CeqCurve::paint` from double biquads computed by `eqHelper(double*,int,f,g,q,int)`
+  (called by `CeqCurve::setCoeffs`, table `scftypes` maps LCut..HCut -> eqHelper 16..21, BU6..LR24 -> 0..7
+  special-cased), bilinear with K = tan(pi*f/96000): **display runs at fs = 96 kHz**, not the console rate.
+  Coefficient layout per section (5 doubles at CeqCurve+0xe8+0x28*k): b2, b0, b1, A2, A1 (den 1 - A1 z^-1 - A2 z^-2).
+  Channel low cut: `setHpfCoeffs` always draws a 4th-order Butterworth (Q 0.5412/1.3066) regardless of slope.
