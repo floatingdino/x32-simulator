@@ -33,6 +33,7 @@
 //!   changed gain linearly across the next block (no steps; `tests/recall.rs`).
 //! * Not modelled yet: `/config/mono/link` (M/C follows main LR), solo, monitor (X038).
 
+pub mod automix;
 pub mod compose;
 pub mod law;
 pub mod mute;
