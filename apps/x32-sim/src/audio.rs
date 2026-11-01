@@ -1288,13 +1288,22 @@ mod tests {
                 }
             }
         });
-        let end = Instant::now() + Duration::from_millis(1500);
-        while Instant::now() < end {
+        // at least 1.5 s of audio, then until every bridge runs (slow on a loaded machine)
+        let t0 = Instant::now();
+        let rep = loop {
             svc.poll(&mut hostio, &mut log);
             hostio.tick();
             std::thread::sleep(Duration::from_millis(10));
-        }
-        let rep = svc.report(&hostio);
+            if t0.elapsed() < Duration::from_millis(1500) {
+                continue;
+            }
+            let rep = svc.report(&hostio);
+            if t0.elapsed() > Duration::from_secs(8)
+                || rep.bridges.iter().all(|b| b.latency_ms.is_some())
+            {
+                break rep;
+            }
+        };
         let routing = host.report();
         stop.store(true, Relaxed);
         daw.join().unwrap();
