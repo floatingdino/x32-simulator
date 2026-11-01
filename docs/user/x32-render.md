@@ -3,23 +3,30 @@
 `x32-render` plays a multitrack recording through an X32 scene and writes the console's outputs as WAV files: the
 main mix, bus stems, the control-room feed, physical outputs. It runs exactly the processing of the live simulator
 (`x32-sim`): the same console construction, the same blocks, the same routing and virtual soundcheck. A render is
-bit-identical to what the daemon outputs for the same input, just without waiting for a clock (typically 20-40x
-real time on an M-series Mac).
+bit-identical to what the daemon outputs for the same input, just without waiting for a clock (about 36x real time for 32
+tracks on an M-series Mac).
 
 ```
-x32-render --rpp "Sunday.RPP" --scene Sunday.scn --out mainlr=mix.wav --out bus/01-02=drums.wav
+x32-render --rpp "P&W 2025-10-13 GRACE+ELLY.RPP" --scene rivers-reaper.scn \
+           --out mainlr=mix.wav --out bus/01-02=drums.wav --format s24
 ```
+
+A real 92-minute, 32-track session (44.1 kHz recordings, converted to 48 kHz on the fly):
 
 ```
 card  1 <- track 3 "KICK" (P&W RECORDING TEMPLATE_1#01.wav) ch1 (at 0.000 s, file from 0.000 s, 5520.000 s)
 ...
-note: 20 files (P&W RECORDING TEMPLATE_1#01.wav, ...): 44100 Hz converted to 48000 Hz (64-tap polyphase sinc)
- 100.0%    5520.0 / 5520.0 s   31.2x real time
-scene Sunday.scn: 2034 lines, 9530 values applied, 0 unknown, 0 rejected
-routing: virtual soundcheck on, /config/routing REC, 32 strips from card in (32 by virtual soundcheck)
-mainlr         peak   -6.12 dBFS  true peak   -5.98 dBTP   -18.4 LUFS  LRA   7.2 LU  -> ./mix.wav
-bus/01-02      peak  -14.40 dBFS  true peak  -14.31 dBTP   -27.0 LUFS  LRA   9.8 LU  -> ./drums.wav
-rendered 5520.0 s in 176.9 s (31.2x real time, 48000 Hz, 7 engine workers, 4 input threads)
+note: REAPER tracks mapped by their hardware outputs (hardware output n = card in n)
+note: track 6 "P&W RECORDING TEMPLATE_4#01": muted, skipped
+note: track 38 "AMB R": hardware output 33 is beyond card in 32: ignored
+note: 21 files (P&W RECORDING TEMPLATE_1#01.wav, ...): 44100 Hz converted to 48000 Hz (64-tap polyphase sinc)
+100.0%    5520.0 / 5520.0 s   36.4x real time
+scene rivers-reaper.scn: 2117 lines, 8479 values applied, 0 unknown, 0 rejected
+routing: virtual soundcheck on, /config/routing REC, 32 strips from card in (0 by virtual soundcheck)
+mainlr         peak   -0.74 dBFS  true peak   -0.73 dBTP   -23.2 LUFS  LRA  22.7 LU  -> ./mix.wav
+bus/01-02      peak  -14.34 dBFS  true peak  -14.25 dBTP   -35.0 LUFS  LRA  20.7 LU  -> ./drums.wav
+rendered 5520.0 s in 151.76 s (36.4x real time, 48000 Hz, 7 engine workers, 4 input threads)
+busy: input 80.33 s, engine 150.74 s, output 46.62 s (console built in 0.01 s)
 ```
 
 Build it with `cargo build --release -p x32-render` (binary `target/release/x32-render`).
@@ -36,7 +43,7 @@ The multitrack plays on **card in 1-32** (the X-USB card the DAW plays into in t
 
 **REAPER projects.** By default (`--rpp-map auto`) tracks are mapped by their **hardware outputs** if any track has
 one (with REAPER on the "X32 Simulator" device, hardware output *n* is card in *n*), else by **track order**: the
-*n*-th track that has media items plays on card in *n*. Track order matches the usual X32 recording template (one
+*n*-th track that has media items plays on card in *n*. Hardware outputs past card in 32 are ignored with a note. Track order matches the usual X32 recording template (one
 track per recorded card channel; folder tracks without items do not count; muted tracks keep their number and stay
 silent). Force a mapping with `--rpp-map tracks` or `--rpp-map hwout`. Every item of a track is placed on the
 timeline with its position, start offset and length (split and edited items play as edited). Not imported, because
