@@ -2,7 +2,7 @@
 id: X020
 title: HAL driver: X32 Simulator 32x32
 stage: S2
-status: review
+status: done
 owner: agent-X020
 depends: [X001]
 branch: task/X020
@@ -48,3 +48,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
     Uninstall: `sudo driver/uninstall.sh`.
   - Proposed follow-ups: none blocking. Acceptance items 'probe passes against installed driver' and
     'both devices visible' await the human install above.
+- 2026-11-01 coordinator: merged to main (make check passes). Install verification tracked as docs/HUMAN-ACTIONS.md #2; X024 must confirm the installed probe passes.
