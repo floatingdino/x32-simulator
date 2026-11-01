@@ -315,6 +315,42 @@ final class AppModel {
         }
     }
 
+    // MARK: loudness + reference (X056)
+
+    /// The daemon's loudness meter (nil while stopped or from an older daemon).
+    var loudness: LoudnessReport? { status?.loudness }
+
+    func loudnessReset() {
+        abRequest("Loudness reset", LoudnessCommand.reset)
+    }
+
+    func loudnessSource(_ tap: String) {
+        abRequest("Loudness source \(tap)", LoudnessCommand.source(tap))
+    }
+
+    /// Choose a WAV and load it as the reference track (decoded by the daemon).
+    func referenceLoad() {
+        NSApp.activate(ignoringOtherApps: true)
+        let p = NSOpenPanel()
+        p.title = "Load Reference Track (WAV)"
+        p.allowedContentTypes = ["wav", "wave", "bwf"].compactMap { UTType(filenameExtension: $0) }
+        p.allowsOtherFileTypes = true
+        guard p.runModal() == .OK, let url = p.url else { return }
+        abRequest("Loading \(url.lastPathComponent)", ReferenceCommand.load(url))
+    }
+
+    func referenceOn(_ on: Bool) {
+        abRequest("Reference \(on ? "on" : "off")", ReferenceCommand.on(on))
+    }
+
+    func referenceMatch(_ on: Bool) {
+        abRequest("Loudness match \(on ? "on" : "off")", ReferenceCommand.match(on))
+    }
+
+    func referenceUnload() {
+        abRequest("Unloading the reference", ReferenceCommand.unload)
+    }
+
     // MARK: routing
 
     /// Devices from the daemon's `devices` command while it runs, else from CoreAudio.
