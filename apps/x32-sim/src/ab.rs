@@ -444,7 +444,11 @@ impl AbCompare {
         };
         let label = |s: Side| {
             let sl = self.slots[s].as_ref().expect("checked");
-            format!("{} \"{}\"", side_name(s), sl.scene.header.name)
+            let file = sl.path.as_ref().and_then(|p| p.file_name());
+            match file {
+                Some(f) => format!("{} {}", side_name(s), f.to_string_lossy()),
+                None => format!("{} (captured)", side_name(s)),
+            }
         };
         let (ta, tb) = (
             self.slots[0].as_ref().expect("checked").text(),

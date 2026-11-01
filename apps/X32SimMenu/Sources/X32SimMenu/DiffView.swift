@@ -14,6 +14,11 @@ struct DiffView: View {
                 TextField("all (e.g. eq, dyn, sends, routing)", text: $model.diffOnly)
                     .frame(width: 260)
                 Spacer()
+                if model.ab?.ready == true {
+                    Button("Diff Live A/B") { model.abDiff() }
+                        .help("The daemon's A/B slots, including edits made since loading")
+                        .disabled(model.busy)
+                }
                 Button("Compare") { model.runDiff() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.diffA == nil || model.diffB == nil || model.busy)
