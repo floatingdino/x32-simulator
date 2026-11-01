@@ -15,7 +15,7 @@ Evidence tags used below:
 | **[M32]** | Midas M32 user manual (manualslib pp. 42-54) | FX "inspired by" lines; same engine as X32 |
 | **[W]** | Drew Brashler, "X32 Output Tap - Pre Fader & Pre Fader+M" (2017) and other dBB Audio tutorials | practitioner descriptions of tap behaviour |
 | **[X]** | strings in `fixtures/extracted/X32-Edit.app` (X32-Edit 4.4.1) | FX names/ids present in the shipping editor |
-| **[I]** | inferred from the above | must be verified on hardware or by X003's editor/emulator work; listed in section 15 |
+| **[I]** | inferred from the above | must be verified on hardware or by X003's editor/emulator work; listed in section 16 |
 
 ## 1. Engine overview
 
