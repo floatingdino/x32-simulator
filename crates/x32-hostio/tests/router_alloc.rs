@@ -64,6 +64,12 @@ fn feed_set(k: usize, consumers: &mut Vec<BridgeConsumer>) -> FeedSet {
     let feeds = (0..devices)
         .map(|d| {
             let channels = 1 + (k * 7 + d * 5) % 32;
+            if d == 0 && k > 0 {
+                // X066: one device unchanged across every reconfiguration (id 1, 2 channels):
+                // its producer moves set to set on the RT thread.
+                return Feed::inherit(1, vec![Some(Port::node(NodeId(0), 0)), None]);
+            }
+            let channels = if d == 0 { 2 } else { channels };
             let (p, mut c) = bridge(BridgeConfig {
                 channels,
                 ..BridgeConfig::default()
@@ -74,7 +80,7 @@ fn feed_set(k: usize, consumers: &mut Vec<BridgeConsumer>) -> FeedSet {
             let ports = (0..channels)
                 .map(|i| (i % 4 != 3).then(|| Port::node(NodeId(0), (i % 2) as u32)))
                 .collect();
-            Feed::new(p, ports)
+            Feed::new(p, ports).with_id(if d == 0 { 1 } else { 0 })
         })
         .collect();
     FeedSet::new(feeds)
@@ -131,6 +137,11 @@ fn hot_reconfig_is_allocation_free_on_rt_thread() {
     ctl.collect();
     assert!(ctl.is_applied(last));
     assert_eq!(rt.current().generation(), last);
+    let kept = rt.current().feeds()[0]
+        .producer()
+        .expect("inherited bridge kept");
+    assert_eq!(kept.channels(), 2);
+    assert!(kept.stats().is_active());
     assert!(blocks.load(Relaxed) > 800, "{}", blocks.load(Relaxed));
     assert!(switches.load(Relaxed) >= 100, "{}", switches.load(Relaxed));
     assert_eq!(RT_ALLOCS.load(Relaxed), 0, "allocations on the RT thread");

@@ -17,6 +17,14 @@
 //! current set until the next poll, so it never frees anything. No allocation, locks or
 //! syscalls on the RT side (tested in `tests/router_alloc.rs`).
 //!
+//! **Keeping bridges across a reconfiguration (X066).** A device whose route did not change keeps
+//! its bridge (ring, consumer, device IO) running: the new set carries an *inherited* feed
+//! ([`Feed::inherit`]) naming the bridge by its [`Feed::id`] instead of a producer. The RT side
+//! moves that producer from its current set into the new one when it adopts it ([`HostRouter::poll`]:
+//! a pointer-sized move, no allocation), and [`RouterControl::publish`] does the same from a
+//! superseded set the RT side never adopted. Only one set is ever pushed at a time, so the
+//! producer stays single-owner.
+//!
 //! [`resolve`] maps an X32 output tap lane to the engine port that carries it: card, local, aux,
 //! P16 and AES50 A/B outs come from X023's output router node; the control-room and phones
 //! outputs are the monitor node's L/R (X038: solo bus or monitor source after dim / level).
@@ -55,7 +63,10 @@ pub fn resolve(topo: &Topology, t: TapChannel) -> Option<Port> {
 
 /// One host bridge fed by the engine.
 pub struct Feed {
-    producer: BridgeProducer,
+    /// Identifies the bridge across feed sets (0 = not inheritable).
+    id: u64,
+    /// `None` until an inherited feed has taken its producer over (module docs).
+    producer: Option<BridgeProducer>,
     ports: Box<[Option<Port>]>,
     /// Per bridged channel: 1 / 2 = control-room or phones L / R (the lanes a reference track
     /// replaces, X056), 0 = any other output.
@@ -75,7 +86,8 @@ impl Feed {
         );
         let monitor = vec![0; ports.len()].into_boxed_slice();
         Self {
-            producer,
+            id: 0,
+            producer: Some(producer),
             ports: ports.into_boxed_slice(),
             monitor,
         }
@@ -84,12 +96,67 @@ impl Feed {
     /// Feed whose channels carry the tap lanes `taps`, resolved against `topo`.
     pub fn for_taps(producer: BridgeProducer, topo: &Topology, taps: &[TapChannel]) -> Self {
         let mut f = Self::new(producer, taps.iter().map(|&t| resolve(topo, t)).collect());
-        for (m, t) in f.monitor.iter_mut().zip(taps) {
-            if matches!(t.tap, Tap::ControlRoom | Tap::Phones) && (1..=2).contains(&t.lane) {
-                *m = t.lane as u8;
-            }
-        }
+        f.monitor = Self::monitor_of(taps);
         f
+    }
+
+    /// A feed that takes over the producer of the feed with this `id` in the set the RT side
+    /// feeds when it adopts this feed's set (module docs); `ports` as in [`new`](Self::new).
+    /// A producer with another channel count than `ports` is not taken over.
+    pub fn inherit(id: u64, ports: Vec<Option<Port>>) -> Self {
+        assert_ne!(id, 0, "inheritable feeds have an id");
+        Self {
+            id,
+            producer: None,
+            monitor: vec![0; ports.len()].into_boxed_slice(),
+            ports: ports.into_boxed_slice(),
+        }
+    }
+
+    /// [`inherit`](Self::inherit) with the tap lanes `taps` as in [`for_taps`](Self::for_taps).
+    pub fn inherit_for_taps(id: u64, topo: &Topology, taps: &[TapChannel]) -> Self {
+        let mut f = Self::inherit(id, taps.iter().map(|&t| resolve(topo, t)).collect());
+        f.monitor = Self::monitor_of(taps);
+        f
+    }
+
+    fn monitor_of(taps: &[TapChannel]) -> Box<[u8]> {
+        taps.iter()
+            .map(|t| {
+                if matches!(t.tap, Tap::ControlRoom | Tap::Phones) && (1..=2).contains(&t.lane) {
+                    t.lane as u8
+                } else {
+                    0
+                }
+            })
+            .collect()
+    }
+
+    /// Give the feed an id so a later set can inherit its bridge ([`Feed::inherit`]).
+    pub fn with_id(mut self, id: u64) -> Self {
+        self.id = id;
+        self
+    }
+
+    /// The bridge id (0 = not inheritable).
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// Take over the producer of the feed with the same id in `from`, if this feed has none.
+    /// Pointer moves only (RT-safe).
+    fn inherit_from(&mut self, from: &mut FeedSet) {
+        if self.producer.is_some() || self.id == 0 {
+            return;
+        }
+        if let Some(f) = from.feeds.iter_mut().find(|f| {
+            f.id == self.id
+                && f.producer
+                    .as_ref()
+                    .is_some_and(|p| p.channels() == self.ports.len())
+        }) {
+            self.producer = f.producer.take();
+        }
     }
 
     /// Per bridged channel: 1 / 2 = control-room or phones L / R, 0 = other.
@@ -97,9 +164,10 @@ impl Feed {
         &self.monitor
     }
 
-    /// The bridge producer.
-    pub fn producer(&self) -> &BridgeProducer {
-        &self.producer
+    /// The bridge producer (`None`: an inherited feed before its set was adopted, or one
+    /// whose bridge was gone).
+    pub fn producer(&self) -> Option<&BridgeProducer> {
+        self.producer.as_ref()
     }
 
     /// Engine port per bridged channel.
@@ -189,18 +257,22 @@ pub struct RouterControl {
 
 impl RouterControl {
     /// Hand `set` to the RT side (adopted at its next [`HostRouter::poll`]). A previously
-    /// published set the RT side has not adopted yet is dropped here. Frees a retired set.
-    /// Returns the generation of `set`.
+    /// published set the RT side has not adopted yet is taken back first: `set`'s inherited
+    /// feeds take over its producers, the rest is dropped here. Frees a retired set. Returns
+    /// the generation of `set`.
     pub fn publish(&mut self, mut set: FeedSet) -> u64 {
         self.collect();
+        if let Some(mut old) = Mailbox::take(&self.mb.pending) {
+            for f in set.feeds.iter_mut() {
+                f.inherit_from(&mut old);
+            }
+        }
         set.generation = self.next;
         self.next += 1;
         let p = Box::into_raw(Box::new(set));
+        // The pending slot is empty (taken above; only this side fills it).
         let old = self.mb.pending.swap(p, AcqRel);
-        if !old.is_null() {
-            // SAFETY: from Box::into_raw above (an earlier publish); the RT side never saw it.
-            drop(unsafe { Box::from_raw(old) });
-        }
+        debug_assert!(old.is_null());
         self.next - 1
     }
 
@@ -250,7 +322,11 @@ impl HostRouter {
         }
         // SAFETY: published by RouterControl::publish via Box::into_raw; the swap moved
         // ownership to us.
-        let new = unsafe { Box::from_raw(p) };
+        let mut new = unsafe { Box::from_raw(p) };
+        // Unchanged devices keep their bridge (module docs): move the producers over.
+        for f in new.feeds.iter_mut() {
+            f.inherit_from(&mut self.current);
+        }
         let gen = new.generation;
         let old = std::mem::replace(&mut self.current, new);
         // Only this thread fills `retired`, and it was empty above.
@@ -277,13 +353,15 @@ impl HostRouter {
             .filter(|(l, r)| l.len() >= frames && r.len() >= frames);
         for f in self.current.feeds.iter_mut() {
             let (ports, mon) = (&f.ports, &f.monitor);
-            f.producer
-                .push_with(frames, 0, |i| match (ports[i], mon[i], reference) {
-                    (Some(_), 1, Some((l, _))) => l,
-                    (Some(_), 2, Some((_, r))) => r,
-                    (Some(p), _, _) => port(p),
-                    (None, _, _) => silence,
-                });
+            let Some(producer) = f.producer.as_mut() else {
+                continue;
+            };
+            producer.push_with(frames, 0, |i| match (ports[i], mon[i], reference) {
+                (Some(_), 1, Some((l, _))) => l,
+                (Some(_), 2, Some((_, r))) => r,
+                (Some(p), _, _) => port(p),
+                (None, _, _) => silence,
+            });
         }
     }
 
@@ -291,8 +369,13 @@ impl HostRouter {
     /// time `now_ns` and report the burst size (see [`BridgeProducer::end_burst`]). RT-safe.
     #[inline]
     pub fn end_burst(&mut self, now_ns: u64, burst_frames: usize) {
-        for f in self.current.feeds.iter_mut() {
-            f.producer.end_burst(now_ns, burst_frames);
+        for f in self
+            .current
+            .feeds
+            .iter_mut()
+            .filter_map(|f| f.producer.as_mut())
+        {
+            f.end_burst(now_ns, burst_frames);
         }
     }
 
@@ -483,5 +566,64 @@ mod tests {
         assert_eq!(rt.current().feeds().len(), 6);
         drop(rt);
         drop(ctl);
+    }
+
+    /// X066: a reconfiguration keeps an unchanged device's bridge: the inherited feed takes the
+    /// producer over at the RT switch (and from a superseded, never adopted set), so the same
+    /// ring keeps receiving and its consumer keeps playing; the replaced device's feed is gone.
+    #[test]
+    fn inherited_feeds_keep_their_bridge() {
+        let c = console();
+        let topo = c.topology();
+        let cr: Vec<TapChannel> = parse_tap("cr").unwrap();
+        let card: Vec<TapChannel> = parse_tap("card/1-2").unwrap();
+        let (pa, mut ca) = bridge(BridgeConfig::default());
+        let (pb, _cb) = bridge(BridgeConfig::default());
+        let stats_a = pa.stats().clone();
+        ca.configure(48_000.0, 64);
+        ca.start();
+        let set = FeedSet::new(vec![
+            Feed::for_taps(pa, topo, &cr).with_id(1),
+            Feed::for_taps(pb, topo, &card).with_id(2),
+        ]);
+        let (mut ctl, mut rt) = router(set, 64);
+        let push = |rt: &mut HostRouter| {
+            rt.push_block(64, |p| c.port(p));
+            rt.end_burst(1, 64);
+        };
+        push(&mut rt);
+        let before = ca.queued();
+        assert_eq!(before, 64);
+        // Device B replaced by C; A unchanged (inherited).
+        let (pc, _cc) = bridge(BridgeConfig::default());
+        ctl.publish(FeedSet::new(vec![
+            Feed::inherit_for_taps(1, topo, &cr),
+            Feed::for_taps(pc, topo, &card).with_id(3),
+        ]));
+        assert!(rt.poll());
+        let cur = rt.current().feeds();
+        assert!(cur.iter().all(|f| f.producer().is_some()));
+        assert!(Arc::ptr_eq(cur[0].producer().unwrap().stats(), &stats_a));
+        push(&mut rt);
+        assert_eq!(ca.queued(), 128, "A keeps receiving");
+        // Two publishes before the RT side switches: the second inherits through the first.
+        ctl.publish(FeedSet::new(vec![
+            Feed::inherit_for_taps(1, topo, &cr),
+            Feed::inherit_for_taps(3, topo, &card),
+        ]));
+        ctl.publish(FeedSet::new(vec![Feed::inherit_for_taps(1, topo, &cr)]));
+        assert!(rt.poll());
+        let cur = rt.current().feeds();
+        assert_eq!(cur.len(), 1);
+        assert!(Arc::ptr_eq(cur[0].producer().unwrap().stats(), &stats_a));
+        push(&mut rt);
+        assert_eq!(ca.queued(), 192);
+        // An id nobody has: the feed stays silent (no producer), nothing breaks.
+        ctl.collect();
+        ctl.publish(FeedSet::new(vec![Feed::inherit_for_taps(9, topo, &cr)]));
+        assert!(rt.poll());
+        assert!(rt.current().feeds()[0].producer().is_none());
+        push(&mut rt);
+        assert_eq!(ca.queued(), 192);
     }
 }

@@ -153,6 +153,8 @@ struct StatusGrid: View {
                     }
                     ForEach(a.bridges) { b in
                         row(b.device, bridgeText(b))
+                            .foregroundStyle(b.error != nil || b.underruns > 0 || (b.clockSkews ?? 0) > 0
+                                ? .orange : .primary)
                     }
                 } else {
                     row("Audio", a.message.replacingOccurrences(of: "audio: ", with: ""))
@@ -168,9 +170,7 @@ struct StatusGrid: View {
     }
 
     private func bridgeText(_ b: BridgeReport) -> String {
-        if let e = b.error { return "\(b.state): \(e)" }
-        let lat = b.latencyMs.map { String(format: "latency %.1f ms", $0) } ?? "latency –"
-        return "\(b.state), \(lat)" + (b.underruns > 0 ? ", \(b.underruns) underruns" : "")
+        b.deviceText.map { "\(b.summary)\n\($0)" } ?? b.summary
     }
 
     private func row(_ k: String, _ v: String) -> some View {

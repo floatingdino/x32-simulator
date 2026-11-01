@@ -83,9 +83,53 @@ public struct BridgeReport: Codable, Equatable, Sendable, Identifiable {
     public var driftPpm: Double
     public var underruns: UInt64
     public var resyncs: UInt64
+    // X066 (absent from older daemons): raw ring content, whether the engine is delivering,
+    // device rate / IO buffer, producer burst, device callbacks, reopens, clock disagreements.
+    public var ringMs: Double?
+    public var receiving: Bool?
+    public var deviceRate: Double?
+    public var deviceBuffer: UInt32?
+    public var burstFrames: UInt32?
+    public var callbacks: UInt64?
+    public var reconnects: UInt64?
+    public var clockSkews: UInt64?
     public var error: String?
 
     public var id: String { device }
+
+    /// One line for the menu: `Running, latency 23.3 ms, fill 21.0/21.0 ms, drift -0.5 ppm`;
+    /// `Waiting for audio` (priming while the engine delivers nothing: DAW / driver IO stopped);
+    /// `Priming, fill 3.2/26.3 ms`; plus underruns and a clock warning.
+    public var summary: String {
+        if let e = error { return "\(state): \(e)" }
+        var parts: [String]
+        switch state {
+        case "Running":
+            let lat = latencyMs.map { String(format: "latency %.1f ms", $0) } ?? "latency –"
+            parts = [state, lat, String(format: "fill %.1f/%.1f ms", fillMs, targetMs),
+                     String(format: "drift %+.1f ppm", driftPpm)]
+        case "Priming" where receiving == false:
+            parts = ["Waiting for audio"]
+        case "Priming":
+            parts = [state, String(format: "fill %.1f/%.1f ms", max(fillMs, 0), targetMs)]
+        default:
+            parts = [state]
+        }
+        if underruns > 0 { parts.append("\(underruns) underrun\(underruns == 1 ? "" : "s")") }
+        if let k = clockSkews, k > 0 { parts.append("clock mismatch") }
+        return parts.joined(separator: ", ")
+    }
+
+    /// Device format, e.g. `48 kHz / 128, engine bursts 512` (nil from older daemons or while
+    /// no device is open).
+    public var deviceText: String? {
+        guard let r = deviceRate, r > 0, let b = deviceBuffer else { return nil }
+        let k = r.truncatingRemainder(dividingBy: 1000) == 0
+            ? String(format: "%.0f kHz", r / 1000) : String(format: "%.1f kHz", r / 1000)
+        var t = "\(k) / \(b)"
+        if let f = burstFrames, f > 0 { t += ", engine bursts \(f)" }
+        return t
+    }
 }
 
 /// Mirror of `control::OscReport`.

@@ -32,6 +32,9 @@ func tempDir(_ tag: String) throws -> URL {
         let b = try #require(a.bridges.first)
         #expect(b.device == "Scarlett 2i4 USB" && b.channels == [1, 2] && b.taps == ["card/31", "card/32"])
         #expect(b.latencyMs == 23.25 && b.error == nil)
+        #expect(b.receiving == true && b.ringMs == 18.5 && b.callbacks == 22_050 && b.clockSkews == 0)
+        #expect(b.summary == "Running, latency 23.2 ms, fill 21.0/21.0 ms, drift -0.5 ppm")
+        #expect(b.deviceText == "48 kHz / 128, engine bursts 512")
         let o = try #require(s.osc)
         #expect(o.addr == "0.0.0.0:10023" && o.xremoteClients == 1)
         #expect(s.editClients == 1)
@@ -65,6 +68,36 @@ func tempDir(_ tag: String) throws -> URL {
         #expect(r.ready && r.on && r.engaged && r.matched && r.fileRate == 44_100)
         #expect(r.matchDb == -5.4 && r.positionS == 63.2 && r.trimDb == 0)
         #expect(r.label == "reference-master.wav  -9.2 LUFS  match -5.4 dB")
+    }
+
+    /// X066: the menu tells "waiting for the DAW" from "filling" and flags trouble; bridge
+    /// reports from older daemons (no X066 fields, here the user's stale live snapshot) still
+    /// decode and summarise.
+    @Test func `bridge summaries`() throws {
+        let old = """
+        {"device":"default","channels":[1,2],"taps":["cr.L","cr.R"],"state":"Priming",
+         "fill_ms":-16.16,"target_ms":26.33,"latency_ms":null,"correction_ppm":-67.7,
+         "drift_ppm":-125.3,"underruns":13,"resyncs":0,"error":null}
+        """
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        var b = try d.decode(BridgeReport.self, from: Data(old.utf8))
+        #expect(b.receiving == nil && b.deviceText == nil)
+        #expect(b.summary == "Priming, fill 0.0/26.3 ms, 13 underruns")
+        b.receiving = false
+        b.underruns = 0
+        #expect(b.summary == "Waiting for audio")
+        b.receiving = true
+        b.fillMs = 12.5
+        b.clockSkews = 4
+        #expect(b.summary == "Priming, fill 12.5/26.3 ms, clock mismatch")
+        b.state = "Stopped"
+        b.error = "output device 'X' not found"
+        #expect(b.summary == "Stopped: output device 'X' not found")
+        b.deviceRate = 44_100
+        b.deviceBuffer = 1024
+        b.burstFrames = 0
+        #expect(b.deviceText == "44.1 kHz / 1024")
     }
 
     @Test func `older and minimal documents still decode`() throws {

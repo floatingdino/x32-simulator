@@ -62,6 +62,9 @@ struct Scenario {
     seconds: f64,
     /// Seconds after which steady-state statistics are collected.
     settle: f64,
+    /// Scale of the consumer's host-time stamps against the producer's (1 = same clock). X066:
+    /// the IO proc's host time was 0.1754x the producers' on Apple silicon (timebase overflow).
+    host_clock_scale: f64,
 }
 
 impl Scenario {
@@ -83,6 +86,7 @@ impl Scenario {
             late_by: 0.0,
             seconds: 600.0,
             settle: 120.0,
+            host_clock_scale: 1.0,
         }
     }
 
@@ -104,6 +108,18 @@ impl Scenario {
             late_by: 3.2e-3,
             seconds: 600.0,
             settle: 30.0,
+            host_clock_scale: 1.0,
+        }
+    }
+
+    /// X066: the user's live shape: REAPER (driver) at `driver_buf` with its jitter and late
+    /// daemon wake-ups, engine block 64, host device at `buffer` frames and `device_rate`.
+    fn user(drift_ppm: f64, device_rate: f64, buffer: usize, driver_buf: usize) -> Self {
+        Self {
+            device_rate,
+            settle: 2.0,
+            seconds: 120.0,
+            ..Self::live(drift_ppm, buffer, driver_buf)
         }
     }
 }
@@ -132,6 +148,12 @@ struct Report {
     /// Callbacks after `settle` not in the Running state.
     not_running: u64,
     latency_ms: f64,
+    /// Time (s) of the first callback in the Running state (`f64::MAX`: never).
+    first_running: f64,
+    /// State at the end of the run.
+    end_state: BridgeState,
+    /// Consumer clock inconsistencies the bridge detected.
+    clock_skews: u64,
 }
 
 fn simulate(sc: Scenario) -> Report {
@@ -205,6 +227,7 @@ fn simulate(sc: Scenario) -> Report {
     let (mut dmin, mut dmax) = (f64::MAX, f64::MIN);
     let mut converged_after = 0.0f64;
     let mut not_running = 0u64;
+    let mut first_running = f64::MAX;
     let (mut end_fill_dev, mut end_corr_dev) = (0.0f64, 0.0f64);
     let mut sink = 0.0f32;
     let t_c0 = t0 + 0.0123;
@@ -235,11 +258,14 @@ fn simulate(sc: Scenario) -> Report {
                 prod.end_burst((t * 1e9) as u64, sc.driver_buf);
             }
         }
-        let stamp = ideal + 40e-6 * (rng.next_f64() - 0.5);
+        let stamp = (ideal + 40e-6 * (rng.next_f64() - 0.5)) * sc.host_clock_scale;
         cons.render(sc.buffer, (stamp * 1e9) as u64, |_, s| sink += s[0]);
         j += 1;
         let s = stats.snapshot();
         let el = ideal - t0;
+        if s.state == BridgeState::Running && first_running == f64::MAX {
+            first_running = el;
+        }
         if s.state == BridgeState::Running
             && ((s.fill_frames - s.target_frames).abs() > 48.0
                 || (s.correction_ppm - expected).abs() > 20.0)
@@ -289,6 +315,9 @@ fn simulate(sc: Scenario) -> Report {
         end_corr_dev,
         not_running,
         latency_ms: cons.latency().as_secs_f64() * 1e3,
+        first_running,
+        end_state: s.state,
+        clock_skews: s.clock_skews,
     }
 }
 
@@ -296,7 +325,8 @@ fn print(r: &Report, label: &str) {
     eprintln!(
         "{label}: target {:.0} fr ({:.1} ms latency), max |fill-target| {:.1} fr, mean ring {:.0} \
          fr, corr mean {:.2} ppm (want {:.2}, range {:.2}..{:.2}, drift est {:.2}..{:.2}), max jump {:.3} ppm/cb, \
-         converged after {:.1} s, underruns {}, resyncs {}, overflow {}, not running {}",
+         converged after {:.1} s, underruns {}, resyncs {}, overflow {}, not running {}, \
+         running after {:.3} s, end {:?}, clock skews {}",
         r.target,
         r.latency_ms,
         r.max_fill_dev,
@@ -312,7 +342,10 @@ fn print(r: &Report, label: &str) {
         r.underruns,
         r.resyncs,
         r.overflow,
-        r.not_running
+        r.not_running,
+        r.first_running,
+        r.end_state,
+        r.clock_skews
     );
 }
 
@@ -470,4 +503,103 @@ fn live_steps_drain_without_oscillation() {
     );
     assert!(r.end_fill_dev < 48.0, "{r:?}");
     assert!(r.end_corr_dev < 20.0, "{r:?}");
+}
+
+// ---- X066: the user's live shape (REAPER at 512+ in bursts, engine block 64, host device at
+// 512/1024, 44.1k/48k) --------------------------------------------------------------------------
+
+/// Common X066 assertions: plays within 1 s of the device start and never stops again.
+fn check_user(r: &Report, label: &str) {
+    print(r, label);
+    assert!(
+        r.first_running < 1.0,
+        "{label}: running only after {:.3} s",
+        r.first_running
+    );
+    assert_eq!(r.end_state, BridgeState::Running, "{label}");
+    assert_eq!(r.underruns, 0, "{label}: underruns");
+    assert_eq!(r.resyncs, 0, "{label}: resyncs");
+    assert_eq!(r.overflow, 0, "{label}: overflow");
+    assert_eq!(r.not_running, 0, "{label}: not running");
+}
+
+/// Every combination of host device rate / buffer and driver (DAW) buffer reaches Running
+/// within 1 s and plays 2 minutes without an underrun, both drift signs.
+#[test]
+fn x066_user_shapes_reach_running_within_1s() {
+    for rate in [48_000.0, 44_100.0] {
+        for buffer in [512, 1024] {
+            for driver_buf in [512, 1024, 2048] {
+                for drift in [-22.0, 150.0] {
+                    let r = simulate(Scenario::user(drift, rate, buffer, driver_buf));
+                    let label =
+                        format!("{rate} Hz dev {buffer}, REAPER {driver_buf}, {drift:+} ppm");
+                    check_user(&r, &label);
+                    assert_eq!(r.clock_skews, 0, "{label}");
+                    assert!(
+                        r.max_fill_dev < 96.0,
+                        "{label}: fill deviation {}",
+                        r.max_fill_dev
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// X066 acceptance: 1 h at +-200 ppm with mismatched buffer sizes, the live producer pattern
+/// (jitter, late daemon wake-ups): no underrun after priming, converged on the drift.
+#[test]
+fn x066_one_hour_pm200_mismatched_buffers() {
+    for (drift, rate, buffer, driver_buf) in [
+        (200.0, 44_100.0, 1024, 512),
+        (-200.0, 48_000.0, 512, 2048),
+        (200.0, 48_000.0, 512, 1024),
+        (-200.0, 44_100.0, 512, 64),
+    ] {
+        let mut sc = Scenario::user(drift, rate, buffer, driver_buf);
+        sc.seconds = 3600.0;
+        sc.settle = 60.0;
+        let r = simulate(sc);
+        let label = format!("1 h {drift:+} ppm, {rate} Hz dev {buffer}, REAPER {driver_buf}");
+        check_user(&r, &label);
+        assert!(
+            r.max_fill_dev < 96.0,
+            "{label}: fill deviation {}",
+            r.max_fill_dev
+        );
+        assert!(
+            (r.mean_corr_ppm - r.expected_corr_ppm).abs() < 2.0,
+            "{label}: mean correction {} vs {}",
+            r.mean_corr_ppm,
+            r.expected_corr_ppm
+        );
+    }
+}
+
+/// X066 repro of the live condition: the device side's host time 0.1754x the producers' (the
+/// IO-proc timebase overflow on Apple silicon). Before X066 the fill estimate sat two bursts
+/// below the ring content and the drift loop limit-cycled at -588..+839 ppm (fill off by up to
+/// 1045 frames); now the bridge detects the skew, runs on clock-free estimates and still plays
+/// within 1 s without underruns.
+#[test]
+fn x066_skewed_host_clock_still_runs() {
+    for (rate, buffer, driver_buf) in [(48_000.0, 512, 512), (44_100.0, 1024, 512)] {
+        let mut sc = Scenario::user(-22.0, rate, buffer, driver_buf);
+        sc.host_clock_scale = 7.306_928_298 / 41.666_666_666;
+        let r = simulate(sc);
+        let label = format!("skewed clock, {rate} Hz dev {buffer}, REAPER {driver_buf}");
+        check_user(&r, &label);
+        assert!(r.clock_skews > 0, "{label}: skew not detected");
+        assert!(
+            r.max_fill_dev < 256.0,
+            "{label}: fill deviation {}",
+            r.max_fill_dev
+        );
+        assert!(
+            r.corr_max_ppm - r.expected_corr_ppm < 500.0
+                && r.expected_corr_ppm - r.corr_min_ppm < 500.0,
+            "{label}: {r:?}"
+        );
+    }
 }

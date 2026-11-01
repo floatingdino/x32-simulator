@@ -28,8 +28,21 @@
 //! After [`BridgeConsumer::start`] the stale ring content is flushed, then the consumer primes:
 //! silence until the producer has delivered a few fresh bursts and the estimate reaches the
 //! target, then it drops the excess and plays. The drift learned before is kept across
-//! restarts at the same rate. A ring that runs dry because the producer stopped (DAW stopped
-//! its IO) re-primes without counting an underrun.
+//! restarts at the same rate. A ring that runs dry re-primes; it counts as an underrun only if
+//! the producer's next burst follows within 100 ms (late or stalled), not if the producer
+//! stopped (DAW stopped its IO).
+//!
+//! # Clocks (X066)
+//!
+//! Producer stamps and callback times must be on one host clock. A consumer whose callback
+//! time disagrees with the stamps (a stamp in the consumer's future, or a fresh stamp more than
+//! a second old) is counted in [`StatsSnapshot::clock_skews`] and falls back to clock-free
+//! estimates: the raw ring count for the fill, the nominal callback period for the controller's
+//! time, the time since a fresh stamp was first seen (counted in device callbacks) for
+//! "is the producer alive". The IO proc's host time was 5.7x too small on Apple silicon until
+//! X066, which put every stamp far into the future: the fill estimate sat two bursts below the
+//! ring content (negative while priming), the drift loop ran on a wrong time base (a +-800 ppm
+//! limit cycle), and every producer stop counted as an underrun.
 //!
 //! The consumer is portable so the whole loop is testable with simulated clocks (see the tests
 //! and `tests/drift.rs`).
@@ -123,6 +136,8 @@ pub struct BridgeStats {
     target_burst: AtomicU32,
     resampler_frames: AtomicU64, // f64 bits
     output_latency: AtomicU64,   // f64 bits, seconds
+    clock_skews: AtomicU64,
+    receiving: AtomicBool,
 }
 
 /// Point-in-time copy of [`BridgeStats`].
@@ -169,6 +184,11 @@ pub struct StatsSnapshot {
     pub resampler_frames: f64,
     /// Device output latency (device latency + safety offset + one buffer), seconds.
     pub output_latency_s: f64,
+    /// Callbacks whose host time disagreed with the producer's stamps (module docs, X066).
+    pub clock_skews: u64,
+    /// Whether the producer is delivering (a fresh burst within the stale window at the last
+    /// callback). `Priming` without it = waiting for the engine / DAW, not filling.
+    pub receiving: bool,
 }
 
 impl StatsSnapshot {
@@ -220,6 +240,8 @@ impl BridgeStats {
             burst_frames: self.target_burst.load(Ordering::Relaxed),
             resampler_frames: ld(&self.resampler_frames),
             output_latency_s: ld(&self.output_latency),
+            clock_skews: self.clock_skews.load(Ordering::Relaxed),
+            receiving: self.receiving.load(Ordering::Relaxed),
         }
     }
 
@@ -315,8 +337,8 @@ impl BridgeProducer {
 const PRIME_BURSTS: u32 = 3;
 /// Producer bursts the fill estimate takes the median over.
 const STAMPS: usize = 5;
-/// A producer silent for longer than this after the ring ran dry had stopped, not stalled.
-const STALL_NS: u64 = 100_000_000;
+/// A producer silent for longer than this (s) after the ring ran dry had stopped, not stalled.
+const STALL_S: f64 = 0.1;
 
 /// Device-side handle.
 pub struct BridgeConsumer {
@@ -339,11 +361,18 @@ pub struct BridgeConsumer {
     /// The last [`STAMPS`] burst stamps `(host time ns, write index)`, newest at
     /// `stamp_pos - 1`.
     stamps: [(u64, u64); STAMPS],
+    /// Consumer time (s) each of `stamps` was first seen (the clock-free model, X066).
+    seen: [f64; STAMPS],
     n_stamps: usize,
     stamp_pos: usize,
-    /// Host time the ring ran dry while the producer had gone quiet (0 = not pending): an
-    /// underrun if the producer resumes soon after (a stall), not if it stopped.
-    dry_ns: u64,
+    /// Consumer time (s, sum of the callback periods) when the ring ran dry while the producer
+    /// had gone quiet (< 0 = not pending): an underrun if the producer resumes soon after (a
+    /// stall), not if it stopped.
+    dry_s: f64,
+    /// Consumer time (s): the sum of the callback periods.
+    clock_s: f64,
+    /// Consumer time a fresh burst stamp was last seen.
+    fresh_s: f64,
 }
 
 impl BridgeConsumer {
@@ -367,9 +396,12 @@ impl BridgeConsumer {
             last_stamp: 0,
             bursts_seen: 0,
             stamps: [(0, 0); STAMPS],
+            seen: [0.0; STAMPS],
             n_stamps: 0,
             stamp_pos: 0,
-            dry_ns: 0,
+            dry_s: -1.0,
+            clock_s: 0.0,
+            fresh_s: 0.0,
         };
         s.configure(cfg.source_rate, cfg.max_block_frames);
         s
@@ -378,6 +410,12 @@ impl BridgeConsumer {
     /// Number of channels.
     pub fn channels(&self) -> usize {
         self.cfg.channels
+    }
+
+    /// Frames queued in the ring (tests).
+    #[cfg(test)]
+    pub(crate) fn queued(&mut self) -> u64 {
+        self.ring.begin().available
     }
 
     /// Shared statistics.
@@ -458,7 +496,9 @@ impl BridgeConsumer {
         self.last_ns = 0;
         self.last_stamp = 0;
         self.n_stamps = 0;
-        self.dry_ns = 0;
+        self.dry_s = -1.0;
+        self.clock_s = 0.0;
+        self.fresh_s = 0.0;
         self.reprime();
         self.stats.active.store(true, Ordering::Release);
     }
@@ -466,6 +506,7 @@ impl BridgeConsumer {
     /// Mark the device as stopped (producers stop pushing).
     pub fn stop(&mut self) {
         self.stats.active.store(false, Ordering::Release);
+        self.stats.receiving.store(false, Ordering::Relaxed);
         self.set_state(BridgeState::Stopped);
     }
 
@@ -481,12 +522,17 @@ impl BridgeConsumer {
         let info = self.ring.begin();
         if self.flush {
             self.flush = false;
+            // The flushed data's stamp is not a fresh burst (it may be from a previous run).
+            if let Some((t, _)) = info.stamp {
+                self.last_stamp = t;
+            }
             self.ring.skip(info.available);
             self.ring.commit();
             return;
         }
-        let dt = if self.last_ns == 0 || now_ns <= self.last_ns {
-            frames as f64 / self.device_rate
+        let nominal_dt = frames as f64 / self.device_rate;
+        let measured_dt = if self.last_ns == 0 || now_ns <= self.last_ns {
+            nominal_dt
         } else {
             (now_ns - self.last_ns) as f64 * 1e-9
         };
@@ -509,27 +555,49 @@ impl BridgeConsumer {
         let phase = self.resampler.phase();
         let raw = info.available as f64 - phase;
         st(&self.stats.ring_frames, raw);
+        let stale_s = 4.0 * self.burst as f64 / fs + 0.05;
+        // Is the callback time on the producers' clock (module docs)? A stamp cannot lie in
+        // the future (beyond the IO thread's lateness), nor a fresh one be a second old.
+        let fresh = info.stamp.is_some_and(|(t, _)| t != self.last_stamp);
+        let skewed = now_ns != 0
+            && info.stamp.is_some_and(|(t, _)| {
+                let age = (now_ns as f64 - t as f64) * 1e-9;
+                age < -(0.05 + 2.0 * nominal_dt) || (fresh && age > 1.0)
+            });
+        if skewed {
+            self.stats.clock_skews.fetch_add(1, Ordering::Relaxed);
+        }
+        let dt = if skewed { nominal_dt } else { measured_dt };
+        self.clock_s += dt;
         // Producer position extrapolated from its latest burst stamp (module docs). Clamped
         // to within two bursts of the raw count so a bad stamp cannot run away.
         let mut fill = raw;
         let mut alive = false;
-        if let (Some((t, end)), true) = (info.stamp, now_ns != 0) {
-            if t != self.last_stamp {
+        if let (Some((t, end)), true) = (info.stamp, now_ns != 0 || skewed) {
+            if fresh {
                 self.last_stamp = t;
+                self.fresh_s = self.clock_s;
                 self.stamps[self.stamp_pos] = (t, end);
+                self.seen[self.stamp_pos] = self.clock_s;
                 self.stamp_pos = (self.stamp_pos + 1) % STAMPS;
                 self.n_stamps = (self.n_stamps + 1).min(STAMPS);
                 self.bursts_seen = self.bursts_seen.saturating_add(1);
-                if self.dry_ns != 0 {
-                    if t.saturating_sub(self.dry_ns) < STALL_NS {
+                if self.dry_s >= 0.0 {
+                    if self.clock_s - self.dry_s < STALL_S {
                         self.stats.underruns.fetch_add(1, Ordering::Relaxed);
                     }
-                    self.dry_ns = 0;
+                    self.dry_s = -1.0;
                 }
             }
-            let age = (now_ns as f64 - t as f64) * 1e-9;
-            // Stale: no burst for 4 burst periods and 50 ms (DAW stopped its IO).
-            alive = age < 4.0 * self.burst as f64 / fs + 0.05;
+            // Stale: no burst for 4 burst periods and 50 ms (DAW stopped its IO). Without a
+            // usable host time (skewed) the stamps are timed by when this consumer first saw
+            // them: up to one callback late, so the estimate errs low (more data kept, safe).
+            let age = if skewed {
+                self.clock_s - self.fresh_s
+            } else {
+                (now_ns as f64 - t as f64) * 1e-9
+            };
+            alive = age < stale_s;
             if alive {
                 // Median over the last few bursts: one late burst (a late daemon wake-up)
                 // does not move the estimate; DAW/daemon jitter is reduced.
@@ -541,7 +609,12 @@ impl BridgeConsumer {
                     } else {
                         self.stamps[k]
                     };
-                    *p = e as f64 + (now_ns as f64 - ts as f64) * 1e-9 * fs;
+                    let since = if skewed {
+                        self.clock_s - self.seen[k]
+                    } else {
+                        (now_ns as f64 - ts as f64) * 1e-9
+                    };
+                    *p = e as f64 + since * fs;
                 }
                 let pos = &mut pos[..n];
                 pos.sort_unstable_by(|a, b| a.total_cmp(b));
@@ -555,6 +628,7 @@ impl BridgeConsumer {
                 fill = model.clamp(raw - b, raw + b);
             }
         }
+        self.stats.receiving.store(alive, Ordering::Relaxed);
         st(&self.stats.fill_frames, fill);
 
         if self.state == BridgeState::Priming {
@@ -590,17 +664,11 @@ impl BridgeConsumer {
         let step = self.nominal_step * (1.0 + corr);
         let need = self.resampler.input_needed(frames, step) + 1;
         if need > self.ring.remaining() {
-            // Ran dry. An underrun if the producer is on time (a late burst) or resumes within
-            // STALL_NS (a stall); not if it stopped (the DAW stopped its IO).
-            let period_ns = self.burst as f64 / fs * 1e9;
-            let on_time = info
-                .stamp
-                .is_some_and(|(t, _)| (now_ns as f64 - t as f64) < 2.0 * period_ns + 2e6);
-            if on_time {
-                self.stats.underruns.fetch_add(1, Ordering::Relaxed);
-            } else {
-                self.dry_ns = now_ns.max(1);
-            }
+            // Ran dry. Judged when the producer's next burst arrives: within STALL_S it was
+            // late or stalled (an underrun), later it had stopped (the DAW stopped its IO, the
+            // session ended): not an underrun. X066: judging "on time" from the last stamp's age
+            // counted a stop as an underrun whenever the ring held less than two bursts.
+            self.dry_s = self.clock_s;
             self.reprime();
             return;
         }
@@ -783,5 +851,52 @@ mod tests {
         assert_eq!(s.underruns, 0);
         assert_eq!(s.device_rate, 44_100.0);
         assert!((s.fill_frames - s.target_frames).abs() < 64.0, "{s:?}");
+    }
+
+    /// X066: the live snapshot (Priming, fill -16 ms, an underrun per DAW stop). The device
+    /// side's host time runs at 0.1754x the producer's (the IO-proc timebase overflow); the
+    /// producer (REAPER at 512) stops. The skew is detected, the stop is not an underrun, the
+    /// fill estimate is the ring content (never negative) and the report says "not receiving";
+    /// the bridge plays again as soon as the producer resumes. Same with consistent clocks.
+    #[test]
+    fn producer_stop_with_skewed_clock() {
+        for scale in [1.0, 0.1754] {
+            let (mut p, mut c) = bridge(BridgeConfig {
+                channels: 1,
+                max_block_frames: 512,
+                ..Default::default()
+            });
+            c.configure(48_000.0, 512);
+            c.start();
+            let blk = [0.3f32; 64];
+            let mut t = 5_000_000_000u64;
+            let mut run = |p: &mut BridgeProducer, c: &mut BridgeConsumer, on: bool, secs: f64| {
+                for _ in 0..(secs * 48_000.0 / 512.0) as usize {
+                    if on {
+                        for _ in 0..8 {
+                            p.push(&[&blk], 0);
+                        }
+                        p.end_burst(t + 1_000_000, 512);
+                    }
+                    c.render(512, (t as f64 * scale) as u64, |_, _| {});
+                    t += 10_666_667;
+                }
+            };
+            run(&mut p, &mut c, true, 0.5);
+            let s = c.stats().snapshot();
+            assert_eq!(s.state, BridgeState::Running, "{scale}: {s:?}");
+            assert!(s.receiving);
+            assert_eq!(s.clock_skews > 0, scale != 1.0, "{scale}: {s:?}");
+            run(&mut p, &mut c, false, 1.0);
+            let s = c.stats().snapshot();
+            assert_eq!(s.state, BridgeState::Priming, "{scale}: {s:?}");
+            assert_eq!(s.underruns, 0, "{scale}: a stop is not an underrun: {s:?}");
+            assert!(!s.receiving, "{scale}: {s:?}");
+            assert!(s.fill_frames >= 0.0, "{scale}: {s:?}");
+            run(&mut p, &mut c, true, 0.5);
+            let s = c.stats().snapshot();
+            assert_eq!(s.state, BridgeState::Running, "{scale}: {s:?}");
+            assert_eq!(s.underruns, 0, "{scale}: {s:?}");
+        }
     }
 }
