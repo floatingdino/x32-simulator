@@ -86,7 +86,10 @@ impl Imager {
         self.shv[1].t = p.get(pos::SHV_FREQ).clamp(100.0, 1000.0).log2();
         self.shv[2].t = p.get(pos::SHV_Q).clamp(1.0, 10.0);
         if self.fresh {
-            self.g.iter_mut().chain(self.shv.iter_mut()).for_each(Lag::snap);
+            self.g
+                .iter_mut()
+                .chain(self.shv.iter_mut())
+                .for_each(Lag::snap);
             self.design();
         }
     }
@@ -98,7 +101,9 @@ impl Imager {
 
     /// Neutral and settled: bit-exact pass.
     fn identity(&self) -> bool {
-        self.g.iter().all(|l| l.settled() && l.v == 1.0) && self.shv[0].settled() && self.shv[0].v == 0.0
+        self.g.iter().all(|l| l.settled() && l.v == 1.0)
+            && self.shv[0].settled()
+            && self.shv[0].v == 0.0
     }
 
     fn run(&mut self, l: &mut [f32], r: &mut [f32]) {

@@ -16,7 +16,7 @@
 //! `1 + Spread/100` (stereo only); `Solo` removes the dry signal (added signal only).
 //!
 //! Maps [I] (WING's): BASS FREQ 1..50 -> 30..400 Hz, HI FREQ 1..50 -> 2..12 kHz (both log), MID Q
-//! 1..50 -> 0.3..8 (log). X32 defaults (`ENH` 11 / 25 / 40) give 50 Hz / Q 1.55 / 7.0 kHz.
+//! 1..50 -> 0.3..8 (log). X32 defaults (`ENH` 11 / 25 / 40) give 51 Hz / Q 1.5 / 8.3 kHz.
 //! Band gains, `Spread`, `OutGain` and `Solo` glide over [`super::GLIDE_S`]; filter changes apply
 //! at the next commit (as WING). All band gains 0 with `Solo` off fades to a bit-exact, zero-latency
 //! bypass (the output gain still applies).
@@ -27,7 +27,10 @@ use x32_dsp::gain::db_to_lin;
 use x32_dsp::oversample::Oversampler4x;
 use x32_dsp::shaper::{Adaa1, BiasedTanh};
 
-use super::{logmap, Fade, Lag, CHUNK, GLIDE_S, OS_LATENCY, OS_PRE_DELAY, Q_BW};
+use super::{
+    flush_tiny, logmap, Fade, Lag, Warm, CHUNK, GLIDE_S, OS_LATENCY, OS_PRE_DELAY, Q_BW, WARM_DRY,
+    WARM_WET,
+};
 use crate::fx::{FxModel, ParamBank, TypeSpec};
 
 /// Positions per `ENH2` half.
@@ -63,6 +66,25 @@ pub fn band_map(bassf: f32, midq: f32, hif: f32) -> (f64, f64, f64) {
     )
 }
 
+/// The band shapers with their constants: antiderivative offset `F(0)` (the ADAA state starts
+/// at 0, 0) and residual normalisation `1 / (drive f'(0))`.
+struct Shapers {
+    sat: [BiasedTanh; 3],
+    f0: [f64; 3],
+    norm: [f64; 3],
+}
+
+impl Shapers {
+    fn new() -> Self {
+        let sat = SAT_BIAS.map(BiasedTanh::new);
+        Self {
+            f0: core::array::from_fn(|k| sat[k].big_r(0.0)),
+            norm: core::array::from_fn(|k| 1.0 / (DRIVE[k] * sat[k].slope())),
+            sat,
+        }
+    }
+}
+
 struct EnhCh {
     os: Oversampler4x,
     pre: FixedDelay<4>,
@@ -91,13 +113,13 @@ impl EnhCh {
         }
     }
 
-    fn clear(&mut self) {
+    /// Clear the processing state (the dry delay keeps running through a bypass).
+    fn clear_wet(&mut self) {
         self.os.reset();
         self.pre.reset();
         self.band.iter_mut().for_each(BiquadF64::reset);
         self.hh.iter_mut().for_each(BiquadF64::reset);
         self.ad.iter_mut().for_each(Adaa1::reset);
-        self.dry.reset();
     }
 
     fn flush(&mut self) {
@@ -115,11 +137,13 @@ pub struct Enhancer {
     stereo: bool,
     fs: f64,
     ch: [EnhCh; 2],
-    sat: [BiasedTanh; 3],
+    sh: Shapers,
     out: Lag,
     dry: Lag,
     spread: Lag,
     fade: Fade,
+    warm: Warm<WARM_DRY>,
+    warm_wet: Warm<WARM_WET>,
     stale: bool,
     fresh: bool,
 }
@@ -143,11 +167,13 @@ impl Enhancer {
             stereo,
             fs,
             ch: [EnhCh::new(fs), EnhCh::new(fs)],
-            sat: SAT_BIAS.map(BiasedTanh::new),
+            sh: Shapers::new(),
             out: Lag::new(1.0),
             dry: Lag::new(1.0),
             spread: Lag::new(1.0),
             fade: Fade::new(fs),
+            warm: Warm::default(),
+            warm_wet: Warm::default(),
             stale: false,
             fresh: true,
         };
@@ -175,7 +201,11 @@ impl Enhancer {
     fn apply(&mut self) {
         self.params.take_dirty();
         let fs4 = 4.0 * self.fs;
-        let (fb, q, fh) = band_map(self.get(ctl::BASSF), self.get(ctl::MIDQ), self.get(ctl::HIF));
+        let (fb, q, fh) = band_map(
+            self.get(ctl::BASSF),
+            self.get(ctl::MIDQ),
+            self.get(ctl::HIF),
+        );
         let fh = fh.min(self.fs * 0.45);
         let band = [
             Coeffs::lowpass(fs4, fb, Q_BW),
@@ -221,7 +251,12 @@ impl Enhancer {
     }
 
     fn clear(&mut self) {
-        self.ch.iter_mut().for_each(EnhCh::clear);
+        for ch in &mut self.ch {
+            ch.clear_wet();
+            ch.dry.reset();
+        }
+        self.warm.reset();
+        self.warm_wet.reset();
     }
 
     /// Whether the processor runs (not in the settled bypass).
@@ -230,7 +265,7 @@ impl Enhancer {
     }
 
     /// Enhancement of `x` (in place) through channel `c`'s oversampled band path.
-    fn enhance(ch: &mut EnhCh, sat: &[BiasedTanh; 3], x: &mut [f32]) {
+    fn enhance(ch: &mut EnhCh, sh: &Shapers, x: &mut [f32]) {
         let EnhCh {
             os,
             pre,
@@ -240,15 +275,26 @@ impl Enhancer {
             g,
             ..
         } = ch;
+        // a band whose gain is settled at 0 only keeps its band filter current
+        let idle: [bool; 3] = core::array::from_fn(|k| g[k].v == 0.0 && g[k].t == 0.0);
+        for k in 0..3 {
+            if idle[k] {
+                ad[k].reset();
+                hh[k].reset();
+            }
+        }
         os.process(x, |hi| {
             for s in hi.iter_mut() {
                 let v = pre.tick(*s) as f64;
                 let mut e = 0.0;
                 for k in 0..3 {
                     let b = band[k].tick(v);
-                    let (st, kd) = (sat[k], DRIVE[k]);
-                    let r = ad[k].tick(kd * b, |u| st.r(u), |u| st.big_r(u));
-                    let harm = hh[k].tick(r / (kd * st.slope()));
+                    if idle[k] {
+                        continue;
+                    }
+                    let (st, f0) = (sh.sat[k], sh.f0[k]);
+                    let r = ad[k].tick(DRIVE[k] * b, |u| st.r(u), |u| st.big_r(u) - f0);
+                    let harm = hh[k].tick(r * sh.norm[k]);
                     e += g[k].tick() as f64 * (ENH_LIN[k] * b + ENH_HARM * harm);
                 }
                 *s = e as f32;
@@ -263,7 +309,16 @@ impl Enhancer {
             self.fresh = false;
         }
         if self.fade.bypassed() {
+            // dry (times the output gain); keep the dry delay line current for the next fade-in
             self.stale = true;
+            for i in 0..n {
+                self.warm.tick();
+                self.warm_wet.tick();
+                self.ch[0].dry.tick(l[i]);
+                if self.stereo {
+                    self.ch[1].dry.tick(r[i]);
+                }
+            }
             if self.out.settled() && self.out.v == 1.0 {
                 return;
             }
@@ -278,7 +333,7 @@ impl Enhancer {
             return;
         }
         if self.stale {
-            self.clear();
+            self.ch.iter_mut().for_each(EnhCh::clear_wet);
             self.stale = false;
         }
         let nch = if self.stereo { 2 } else { 1 };
@@ -288,13 +343,15 @@ impl Enhancer {
             wet[1][..n].copy_from_slice(&r[..n]);
         }
         for (c, w) in wet.iter_mut().enumerate().take(nch) {
-            Self::enhance(&mut self.ch[c], &self.sat, &mut w[..n]);
+            Self::enhance(&mut self.ch[c], &self.sh, &mut w[..n]);
+            flush_tiny(&mut w[..n]);
         }
         for i in 0..n {
             let (x0, x1) = (l[i], if nch == 2 { r[i] } else { 0.0 });
             let d0 = self.ch[0].dry.tick(x0);
-            let (mut a, mut b) = (wet[0][i], wet[1][i]);
-            let (dry, g) = (self.dry.tick(), self.out.tick());
+            let ww = self.warm_wet.tick();
+            let (mut a, mut b) = (ww * wet[0][i], ww * wet[1][i]);
+            let (dry, g) = (self.dry.tick() * self.warm.tick(), self.out.tick());
             let w = self.fade.tick();
             if nch == 2 {
                 let d1 = self.ch[1].dry.tick(x1);
@@ -380,7 +437,7 @@ mod tests {
         let (fb, q, fh) = band_map(11.0, 25.0, 40.0);
         assert!((45.0..60.0).contains(&fb), "{fb}");
         assert!((1.2..2.0).contains(&q), "{q}");
-        assert!((6000.0..8000.0).contains(&fh), "{fh}");
+        assert!((8000.0..8600.0).contains(&fh), "{fh}");
         assert_eq!(band_map(1.0, 1.0, 1.0), (30.0, 0.3, 2000.0));
     }
 

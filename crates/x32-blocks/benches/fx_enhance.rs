@@ -54,7 +54,10 @@ fn bench_enhance(c: &mut Criterion) {
     prep(&mut exc, &[]);
     run("exc_default_stereo_64", &mut exc, true);
     let mut exc = Exciter::stereo(FS);
-    prep(&mut exc, &[(0, 2000.0), (1, 80.0), (2, 80.0), (4, 100.0), (5, 100.0)]);
+    prep(
+        &mut exc,
+        &[(0, 2000.0), (1, 80.0), (2, 80.0), (4, 100.0), (5, 100.0)],
+    );
     run("exc_busy_stereo_64", &mut exc, true);
     let mut exc2 = Exciter::half(FS);
     prep(&mut exc2, &[(4, 50.0)]);

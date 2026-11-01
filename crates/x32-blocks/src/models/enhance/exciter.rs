@@ -29,7 +29,9 @@ use x32_dsp::delay::FixedDelay;
 use x32_dsp::oversample::Oversampler4x;
 use x32_dsp::shaper::{ln_cosh, Adaa1};
 
-use super::{Fade, Lag, CHUNK, GLIDE_S, OS_LATENCY, OS_PRE_DELAY, Q_BW};
+use super::{
+    flush_tiny, Fade, Lag, Warm, CHUNK, GLIDE_S, OS_LATENCY, OS_PRE_DELAY, Q_BW, WARM_DRY, WARM_WET,
+};
 use crate::fx::{FxModel, ParamBank, TypeSpec};
 
 /// Positions per type (`EXC`) / half (`EXC2`).
@@ -122,13 +124,13 @@ impl ExcCh {
         }
     }
 
-    fn clear(&mut self) {
+    /// Clear the processing state (the dry delay keeps running through a bypass).
+    fn clear_wet(&mut self) {
         self.os.reset();
         self.pre.reset();
         self.hp1.reset();
         self.hp2.reset();
         self.ad.reset();
-        self.dry.reset();
     }
 }
 
@@ -144,6 +146,8 @@ pub struct Exciter {
     mix: Lag,
     dry: Lag,
     fade: Fade,
+    warm: Warm<WARM_DRY>,
+    warm_wet: Warm<WARM_WET>,
     stale: bool,
     fresh: bool,
 }
@@ -173,6 +177,8 @@ impl Exciter {
             mix: Lag::new(0.0),
             dry: Lag::new(1.0),
             fade: Fade::new(fs),
+            warm: Warm::default(),
+            warm_wet: Warm::default(),
             stale: false,
             fresh: true,
         };
@@ -210,7 +216,12 @@ impl Exciter {
     }
 
     fn clear(&mut self) {
-        self.ch.iter_mut().for_each(ExcCh::clear);
+        for ch in &mut self.ch {
+            ch.clear_wet();
+            ch.dry.reset();
+        }
+        self.warm.reset();
+        self.warm_wet.reset();
     }
 
     /// Whether the processor runs (not in the settled bypass).
@@ -243,15 +254,24 @@ impl Exciter {
         if n > 0 {
             self.fresh = false;
         }
+        let nch = if self.stereo { 2 } else { 1 };
         if self.fade.bypassed() {
+            // bit-exact dry; keep the dry delay line current for the next fade-in
             self.stale = true;
+            for i in 0..n {
+                self.warm.tick();
+                self.warm_wet.tick();
+                self.ch[0].dry.tick(l[i]);
+                if nch == 2 {
+                    self.ch[1].dry.tick(r[i]);
+                }
+            }
             return;
         }
         if self.stale {
-            self.clear();
+            self.ch.iter_mut().for_each(ExcCh::clear_wet);
             self.stale = false;
         }
-        let nch = if self.stereo { 2 } else { 1 };
         let mut wet = [[0.0f32; CHUNK]; 2];
         wet[0][..n].copy_from_slice(l);
         if nch == 2 {
@@ -260,9 +280,13 @@ impl Exciter {
         let (sh, k, norm) = (self.shaper, self.k, self.norm);
         for (c, w) in wet.iter_mut().enumerate().take(nch) {
             Self::excite(&mut self.ch[c], sh, k, norm, &mut w[..n]);
+            flush_tiny(&mut w[..n]);
         }
         for i in 0..n {
-            let (mix, dry) = (self.mix.tick(), self.dry.tick());
+            let (mix, dry) = (
+                self.mix.tick() * self.warm_wet.tick(),
+                self.dry.tick() * self.warm.tick(),
+            );
             let w = self.fade.tick();
             let x0 = l[i];
             let y0 = dry * self.ch[0].dry.tick(x0) + mix * wet[0][i];
@@ -341,7 +365,11 @@ mod tests {
                 let u = i as f64 * 0.17;
                 let h = 1e-5;
                 let d = (s.big_f(u + h) - s.big_f(u - h)) / (2.0 * h);
-                assert!((d - s.f(u)).abs() < 1e-6, "t {t} z {z} u {u}: {d} vs {}", s.f(u));
+                assert!(
+                    (d - s.f(u)).abs() < 1e-6,
+                    "t {t} z {z} u {u}: {d} vs {}",
+                    s.f(u)
+                );
             }
         }
     }

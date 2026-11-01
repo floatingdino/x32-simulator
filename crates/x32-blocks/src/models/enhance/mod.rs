@@ -55,7 +55,7 @@ pub const GLIDE_S: f64 = 0.02;
 /// Bypass / On cross-fade time.
 pub const BYPASS_FADE_S: f64 = 0.010;
 /// Butterworth Q.
-pub(crate) const Q_BW: f64 = core::f64::consts::FRAC_1_SQRT_2;
+pub const Q_BW: f64 = core::f64::consts::FRAC_1_SQRT_2;
 
 /// Per-sample one-pole glide towards a target that lands exactly on it (exact bypass, no
 /// denormal tails).
@@ -150,12 +150,50 @@ impl Fade {
     }
 }
 
+/// Start-up ramps after a state reset (`LEN` samples, starting [`OS_LATENCY`] samples after the
+/// reset). The dry delay line starts empty, so its output would start with a step; the side-chain
+/// filters see the running signal start abruptly (a high-pass turns that into a transient). Both
+/// ramp in instead, under the rack's own fade-in after a type switch.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Warm<const LEN: u32>(u32);
+
+/// Dry-path start-up ramp length (samples).
+pub const WARM_DRY: u32 = 96;
+/// Processed-path start-up ramp length (samples).
+pub const WARM_WET: u32 = 480;
+
+impl<const LEN: u32> Warm<LEN> {
+    pub fn reset(&mut self) {
+        self.0 = 0;
+    }
+
+    #[inline(always)]
+    pub fn tick(&mut self) -> f32 {
+        let end = OS_LATENCY as u32 + LEN;
+        if self.0 >= end {
+            return 1.0;
+        }
+        self.0 += 1;
+        (self.0.saturating_sub(OS_LATENCY as u32) as f32 / LEN as f32).min(1.0)
+    }
+}
+
 /// Linear-balance law: `p` -1..1 -> (left, right) gains, unity at 0 (`1 - max(p, 0)`,
 /// `1 - max(-p, 0)`).
 #[inline]
 pub(crate) fn balance(p: f32) -> (f32, f32) {
     let p = p.clamp(-1.0, 1.0);
     (1.0 - p.max(0.0), 1.0 - (-p).max(0.0))
+}
+
+/// Zero values below 1e-25 (oversampler / filter tails that would turn subnormal downstream).
+#[inline]
+pub(crate) fn flush_tiny(x: &mut [f32]) {
+    for v in x {
+        if v.abs() < 1e-25 {
+            *v = 0.0;
+        }
+    }
 }
 
 /// Log map of `v in lo..hi` to `a..b`.
@@ -234,7 +272,7 @@ mod tests {
         }
         b.advance(64);
         assert!((a.v - b.v).abs() < 1e-5);
-        for _ in 0..100 {
+        for _ in 0..400 {
             b.advance(64);
         }
         assert_eq!(b.v, 1.0);

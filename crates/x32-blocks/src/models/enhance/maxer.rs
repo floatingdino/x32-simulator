@@ -230,7 +230,11 @@ mod tests {
     fn neutral_section_is_allpass_delaying_the_lows() {
         let c = coeffs(FS, 0.0, 0.0);
         for f in [20.0, 100.0, 1000.0, 5000.0, 15_000.0] {
-            assert!(c.magnitude_db(FS, f).abs() < 0.01, "{f}: {}", c.magnitude_db(FS, f));
+            assert!(
+                c.magnitude_db(FS, f).abs() < 0.01,
+                "{f}: {}",
+                c.magnitude_db(FS, f)
+            );
         }
         let lo = group_delay_s(&c, FS, 60.0);
         let hi = group_delay_s(&c, FS, 8000.0);
