@@ -2,10 +2,10 @@
 id: X041l
 title: FX family: Amp and tube
 stage: S4
-status: todo
-owner: -
+status: in_progress
+owner: agent-X041l
 depends: [X030, X040, X007]
-branch: -
+branch: task/X041l
 ---
 
 ## Goal
@@ -24,3 +24,7 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
 ## Log
 - 2026-11-01 coordinator: created from X004 models.md §9 decomposition.
 - 2026-11-01 coordinator (from X040, docs/research/fx-framework.md): follow the 'adding a model' checklist; pass fx::harness::check_type per type; each slot preallocates one instance per offered type — keep model memory modest, or build the per-slot pool described in the doc if your family needs large buffers (reverbs/delays/pitch).
+- 2026-11-01 agent-X041l: started in worktree .claude/worktrees/x041l (branch task/X041l). Plan: `models/amp/` (AMP fork of
+  WING RACKAMP `fx_amp.rs`, DRV new even/odd tube stage), Dual halves via `Build::Dual`, latency via `latency()`.
+  Note: schema order for AMP is PreAmp Buzz Punch Crunch Drive **Level Low High** Cabinet (models.md 8.12 lists
+  Level 8th; the schema is authoritative).
