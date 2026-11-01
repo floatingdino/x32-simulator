@@ -147,9 +147,15 @@ extra CPU; the price is ~10 ms of dry (inserts) or silence (sends) instead of a 
 switching is rare; X32 itself mutes the slot on a type change, unverified].
 
 Memory: one instance per (slot, offered type). Stubs are ~300 bytes; real models carry their worst-case buffers in
-every slot that offers them (delays/reverbs only in FX 1-4). If the total grows too large once reverbs and delays
-land, the fallback is a per-slot arena sized for the largest offered model (two arenas for the fade) handed to
-models in `reset`; proposed, not needed yet.
+every slot that offers them (delays/reverbs only in FX 1-4). **Per-slot arena (X041b, `fx/pool.rs`)**: models with
+large buffers report `FxModel::arena_len()` and keep them in an `ArenaStorage`; `FxRack::with_filter` creates one
+`SlotArena` per slot sized for the largest stereo instance and `attach_arena`s it to every stereo instance that
+asks (dual halves and `Dual` / `MidSide` parts never: they run concurrently). Sound because a slot runs one type
+at a time and swaps after a complete fade-out (one arena suffices, no second one for the fade); `ArenaStorage::claim`
+tells a model the arena changed hands, and it clears its state (the reverbs `reset`). Adopting it: `arena_len ->
+store.len()`, `attach_arena -> store.attach(a)`, `if store.claim() { reset }` then `store.slice()` in `process`.
+The six reverbs need 0.26-0.92 MB each at 48 kHz: 0.92 MB per FX 1-4 slot instead of 4.06 MB. X041d's delays
+still own their lines (follow-up: move `delay.rs`'s ring buffers into an `ArenaStorage`).
 
 ### Meters, gain reduction, RTA
 
@@ -231,5 +237,5 @@ rack tests.
   and compare the pair's latency with a dual type (`tools/verify-hardware`, X062).
 * [L] meter word layouts per type (protocol.md 12.6); the default writes GR gains to `/meters/10` words 0/1.
 * GEQ / GEQ2 use the WING STD proportional-Q law [H]; X041a owns verifying it and TEQ / TEQ2.
-* Follow-ups: per-slot arena if instance memory grows (section 6); X038 (monitor) may want the FX 5-8 outputs for
+* Follow-ups: delays (and later pitch / combos) onto the per-slot arena (section 6); X038 (monitor) may want the FX 5-8 outputs for
   solo of an inserted FX (currently silent).

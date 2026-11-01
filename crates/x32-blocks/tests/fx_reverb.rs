@@ -3,7 +3,7 @@
 //! bands, Schroeder energy decay) against Decay over the range, BassMult as an LF T60 ratio, damping, exact
 //! pre-delay, LO / HI CUT -3 dB points, stereo decorrelation, echo / reflection taps at the set times,
 //! silence tails that reach exact zero without subnormals (and without a CPU spike), the Rivers.scn ROOM /
-//! HALL settings, and the per-slot shared arena in a rack.
+//! HALL settings and the user scenes' HALL / PLAT, and the per-slot shared arena in a rack.
 
 use std::time::Instant;
 
@@ -637,15 +637,12 @@ fn decaying_tail_costs_no_more_cpu_than_audio() {
     }
 }
 
-// ---- Rivers.scn ---------------------------------------------------------------------------------
+// ---- user scenes ---------------------------------------------------------------------------------
 
-/// The `/fx/N/par` values of `fixtures/Rivers.scn` for slot `n` (engineering units via the schema).
-fn rivers_params(n: usize, tok: &str) -> Vec<f32> {
-    let scn = std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../fixtures/Rivers.scn"
-    ))
-    .expect("fixtures/Rivers.scn");
+/// The `/fx/N/par` values of `fixtures/<file>` for slot `n` (engineering units via the schema).
+fn scene_params(file: &str, n: usize, tok: &str) -> Vec<f32> {
+    let path = format!("{}/../../fixtures/{file}", env!("CARGO_MANIFEST_DIR"));
+    let scn = std::fs::read_to_string(&path).expect(file);
     let head = format!("/fx/{n} ");
     let ty = scn.lines().find(|l| l.starts_with(&head)).unwrap();
     assert_eq!(ty.split_whitespace().nth(1), Some(tok));
@@ -662,10 +659,18 @@ fn rivers_params(n: usize, tok: &str) -> Vec<f32> {
 }
 
 #[test]
-fn rivers_room_and_hall_render_cleanly() {
-    for (slot, tok) in [(1, "ROOM"), (2, "HALL")] {
-        let vals = rivers_params(slot, tok);
-        eprintln!("Rivers /fx/{slot} {tok}: {vals:?}");
+fn user_scene_reverbs_render_cleanly() {
+    // Rivers.scn (ROOM, HALL) and the user's REAPER-matched scenes (HALL at Decay 5 s, PLAT)
+    for (file, slot, tok) in [
+        ("Rivers.scn", 1, "ROOM"),
+        ("Rivers.scn", 2, "HALL"),
+        ("rivers-reaper.scn", 1, "HALL"),
+        ("rivers-reaper.scn", 2, "PLAT"),
+        ("riversxsam.scn", 1, "HALL"),
+        ("riversxsam.scn", 2, "PLAT"),
+    ] {
+        let vals = scene_params(file, slot, tok);
+        eprintln!("{file} /fx/{slot} {tok}: {vals:?}");
         let mut m = make(tok);
         for (k, &v) in vals.iter().enumerate() {
             m.set_param(k as u16, v);
@@ -702,13 +707,13 @@ fn rivers_room_and_hall_render_cleanly() {
             "{tok}: step {step} vs tail peak {}",
             peak(tail)
         );
-        // and it decays with the scene's Decay (2.95 s ROOM, 2.80 s HALL): -20 dB after ~Decay/3
+        // and it decays with the scene's Decay: -20 dB after ~Decay/3
         let d = vals[1] as f64;
         let early = rms(&l[n / 2 + (0.3 * FS) as usize..n / 2 + (0.5 * FS) as usize]);
         let at = n / 2 + ((0.3 + d / 3.0) * FS) as usize;
         let late = rms(&l[at..at + (0.2 * FS) as usize]);
         let db = 20.0 * (late / early).log10();
-        eprintln!("{tok}: {db:.1} dB after Decay/3");
+        eprintln!("{file} {tok}: {db:.1} dB after Decay/3");
         assert!((-26.0..=-14.0).contains(&db), "{tok}: {db} dB");
     }
 }
