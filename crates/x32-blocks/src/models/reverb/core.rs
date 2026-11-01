@@ -689,6 +689,25 @@ impl<const N: usize> ReverbCore<N> {
         self.reset();
     }
 
+    /// As [`ReverbCore::attach_arena`], at `offset` in the arena and claiming it as part of
+    /// `owner` (X041g: a combination effect lays its delay lines and this core side by side; it
+    /// claims through `owner` and resets this core when the arena changed hands, see
+    /// [`ArenaStorage::share_owner`]).
+    ///
+    /// # Safety
+    ///
+    /// As [`ArenaStorage::attach`].
+    pub unsafe fn attach_arena_at(
+        &mut self,
+        arena: SlotArena,
+        offset: usize,
+        owner: &ArenaStorage,
+    ) {
+        self.store.share_owner(owner);
+        self.store.attach_at(arena, offset);
+        self.reset();
+    }
+
     /// Stage new parameters (applied with glides from the next block).
     pub fn set_params(&mut self, p: &CoreParams) {
         self.p = *p;

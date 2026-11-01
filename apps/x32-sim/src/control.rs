@@ -36,6 +36,11 @@
 //! scene-load <path.scn> -> ok <path>: N lines applied, M rejected  (X063: recall a scene file
 //!                                         into the live console, full scope like `--scene`;
 //!                                         routing refreshes at once; absolute path)
+//! loudness <op>         -> engineer loudness meter (X056, crate::loudness): status | reset |
+//!                                         source [main|mc|mon|bus N[-N+1]|mtx N[-N+1]]
+//! reference <op>        -> reference track A/B on cr / phones (X056): status | load <wav> |
+//!                                         unload | on | off | toggle | match on|off |
+//!                                         trim <dB> | restart
 //! quit                  -> ok stopping
 //! ```
 //!
@@ -129,6 +134,9 @@ pub struct DaemonStatus {
     /// A/B scene compare (X052); omitted without a console.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ab: Option<crate::ab::AbReport>,
+    /// Engineer loudness meter and reference track (X056); omitted without a meter bank.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loudness: Option<crate::loudness::LoudnessReport>,
 }
 
 /// Show state (`status.json` `show`, X054).
@@ -256,6 +264,10 @@ pub enum Command {
     Ab(crate::ab::AbCommand),
     /// Recall a `.scn` file into the live console (X063).
     SceneLoad(PathBuf),
+    /// Engineer loudness meter (X056).
+    Loudness(crate::loudness::LoudnessCommand),
+    /// Reference track A/B (X056).
+    Reference(crate::loudness::ReferenceCommand),
     Quit,
 }
 
@@ -302,6 +314,8 @@ impl Command {
                 Err(format!("scene-load needs an absolute path, not {arg:?}"))
             }
             "scene-load" => Ok(Command::SceneLoad(arg.into())),
+            "loudness" => crate::loudness::LoudnessCommand::parse(arg).map(Command::Loudness),
+            "reference" => crate::loudness::ReferenceCommand::parse(arg).map(Command::Reference),
             "quit" => no_arg(Command::Quit),
             "" => Err("empty command".into()),
             v => Err(format!("unknown command {v:?}")),
@@ -751,6 +765,41 @@ mod tests {
                     source: "live".into(),
                     unknown_lines: 0,
                 }),
+            }),
+            loudness: Some(crate::loudness::LoudnessReport {
+                source: "main".into(),
+                attached: true,
+                rate: 48_000,
+                seconds: 182.4,
+                momentary: Some(-13.12),
+                short_term: Some(-14.05),
+                integrated: Some(-14.6),
+                lra: Some(6.3),
+                momentary_max: Some(-9.87),
+                short_term_max: Some(-11.2),
+                true_peak: Some(-2.31),
+                true_peak_max: Some(-0.42),
+                plr: Some(14.18),
+                correlation: Some(0.82),
+                lapped: 0,
+                reference: crate::loudness::ReferenceReport {
+                    state: "ready".into(),
+                    path: Some("/Users/x/Music/reference-master.wav".into()),
+                    name: Some("reference-master.wav".into()),
+                    error: None,
+                    on: true,
+                    engaged: true,
+                    matched: true,
+                    trim_db: 0.0,
+                    match_db: Some(-5.4),
+                    gain_db: -5.4,
+                    integrated: Some(-9.2),
+                    lra: Some(4.1),
+                    true_peak_max: Some(0.3),
+                    seconds: 214.5,
+                    position_s: 63.2,
+                    file_rate: 44_100,
+                },
             }),
         };
         let fixture: serde_json::Value =

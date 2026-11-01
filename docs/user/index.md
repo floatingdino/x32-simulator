@@ -13,6 +13,7 @@ each part.
 | [DAW sync](daw-sync.md) | Scene / snippet / cue recall and fader moves from the REAPER timeline (MIDI, OSC markers) |
 | [x32-render](x32-render.md) | Offline bounces of mixes and stems from a multitrack, faster than real time |
 | [x32-diff](x32-diff.md) | What changed between two scenes, desk-style |
+| [Loudness and reference track](loudness.md) | LUFS / true peak / correlation meter on the mix; a reference track A/B'd on the monitor |
 
 Reference material outside this folder (in the source repository): `crates/x32-hostio/hostio.example.toml` (host
 output routing syntax; also shipped as `docs/hostio.example.toml` in the release bundle) and

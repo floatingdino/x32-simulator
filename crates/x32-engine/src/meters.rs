@@ -14,6 +14,7 @@
 //!   ParamPipeline::publish_telemetry: gate / dyn GR, GATE_STATE ─ store ─▶   x32_proto BankMeters
 //!   FX sends, FX meter words, automix ─ telemetry ─ store / fetch_max ─▶       (+ RTA analyser)
 //!   RtaPorts::capture: the RTA source's block ─▶ RtaFeed ring ─────────────────▶
+//!   LoudnessPorts::capture: the loudness tap (X056) ─▶ LoudnessFeed ring ─────▶   x32-sim loudness thread
 //! ```
 //!
 //! * **What is measured**: the absolute block peak ([`abs_max`]), folded into the cell with an
@@ -58,6 +59,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 
 use crate::graph::Port;
+use crate::loudness::{LoudnessFeed, LoudnessPorts};
 use crate::rta::{RtaFeed, RtaPorts};
 use crate::sched::Engine;
 use crate::strip::tap;
@@ -265,6 +267,7 @@ pub struct LevelBank {
     attached: AtomicBool,
     cycles: AtomicU64,
     rta: RtaFeed,
+    loudness: LoudnessFeed,
 }
 
 impl Default for LevelBank {
@@ -291,12 +294,18 @@ impl LevelBank {
             attached: AtomicBool::new(false),
             cycles: AtomicU64::new(0),
             rta: RtaFeed::default(),
+            loudness: LoudnessFeed::default(),
         }
     }
 
     /// The RTA capture ring of the console feeding this bank ([`crate::rta`]).
     pub fn rta(&self) -> &RtaFeed {
         &self.rta
+    }
+
+    /// The loudness capture ring of the console feeding this bank ([`crate::loudness`], X056).
+    pub fn loudness(&self) -> &LoudnessFeed {
+        &self.loudness
     }
 
     /// `Arc::new(LevelBank::new())`.
@@ -501,6 +510,7 @@ pub struct PortMeters {
     bank: Arc<LevelBank>,
     entries: Box<[(Port, [u32; 2])]>,
     rta: Option<RtaPorts>,
+    loudness: Option<LoudnessPorts>,
 }
 
 impl PortMeters {
@@ -520,12 +530,19 @@ impl PortMeters {
             bank,
             entries: out.into_boxed_slice(),
             rta: None,
+            loudness: None,
         }
     }
 
     /// Also capture the RTA source ([`crate::rta`]) into the bank's [`LevelBank::rta`] feed.
     pub fn with_rta(mut self, ports: RtaPorts) -> Self {
         self.rta = Some(ports);
+        self
+    }
+
+    /// Also capture the loudness tap ([`crate::loudness`], X056) into [`LevelBank::loudness`].
+    pub fn with_loudness(mut self, ports: LoudnessPorts) -> Self {
+        self.loudness = Some(ports);
         self
     }
 
@@ -609,7 +626,9 @@ impl PortMeters {
             e.push((Port::node(n, 0), fx_cell(k, fx_word::RTN_L)));
             e.push((Port::node(n, 1), fx_cell(k, fx_word::RTN_R)));
         }
-        Self::new(bank, e).with_rta(RtaPorts::for_console(t))
+        Self::new(bank, e)
+            .with_rta(RtaPorts::for_console(t))
+            .with_loudness(LoudnessPorts::for_console(t))
     }
 
     /// Ports measured per cycle.
@@ -640,6 +659,9 @@ impl PortMeters {
         }
         if let Some(r) = &self.rta {
             r.capture(&self.bank.rta, engine);
+        }
+        if let Some(l) = &self.loudness {
+            l.capture(&self.bank.loudness, engine);
         }
         self.bank.tick();
     }

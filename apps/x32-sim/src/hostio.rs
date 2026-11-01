@@ -179,6 +179,8 @@ pub struct HostIo {
     setting: HostIoSetting,
     factory: Option<DeviceFactory>,
     attached: Option<Attached>,
+    /// Reference track A/B (X056): each session's router gets a player of this deck.
+    reference: Option<Arc<x32_hostio::ReferenceDeck>>,
 }
 
 impl HostIo {
@@ -188,7 +190,14 @@ impl HostIo {
             setting,
             factory,
             attached: None,
+            reference: None,
         }
+    }
+
+    /// Play this reference deck on the cr / phones lanes of every session attached from now on
+    /// (X056).
+    pub fn set_reference(&mut self, deck: Option<Arc<x32_hostio::ReferenceDeck>>) {
+        self.reference = deck;
     }
 
     /// Current setting.
@@ -218,7 +227,10 @@ impl HostIo {
             topo: topo.clone(),
         };
         let (set, outputs, errors) = self.build(&shape);
-        let (ctl, rt) = router(set, block.max(1024));
+        let (ctl, mut rt) = router(set, block.max(1024));
+        if let Some(d) = &self.reference {
+            rt.set_reference(Some(d.player(topo, rate, block.max(1024))));
+        }
         self.attached = Some(Attached {
             shape,
             ctl,
