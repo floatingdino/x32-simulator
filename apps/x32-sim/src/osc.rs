@@ -127,11 +127,25 @@ pub fn meter_source(opts: &OscOptions, bank: &Arc<LevelBank>) -> Arc<dyn MeterSo
 /// X025), restore the saved state, open the show library under `state_dir`, start the
 /// autosaver, apply `--scene`, then start the OSC server (if enabled). Meters come from `bank` (the audio engine
 /// publishes into it) unless `opts.synthetic_meters`.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn start(
+    opts: &OscOptions,
+    state_dir: &Path,
+    store: ParamStore,
+    bank: &Arc<LevelBank>,
+    log: &mut dyn FnMut(String),
+) -> io::Result<ConsoleState> {
+    start_with(opts, state_dir, store, bank, &|_| {}, log)
+}
+
+/// [`start`], calling `on_shared` with the store as soon as it is shared (after the state
+/// restore, before `--scene` and the OSC server): the daemon starts stereo-link mirroring there.
+pub fn start_with(
     opts: &OscOptions,
     state_dir: &Path,
     mut store: ParamStore,
     bank: &Arc<LevelBank>,
+    on_shared: &dyn Fn(&Arc<ParamStore>),
     log: &mut dyn FnMut(String),
 ) -> io::Result<ConsoleState> {
     let att = opts.enabled.then(|| Attachment::attach(&mut store));
@@ -149,6 +163,7 @@ pub fn start(
         }
     }
     let store = Arc::new(store);
+    on_shared(&store);
     std::fs::create_dir_all(state_dir)?;
     let bg_log: LogFn = Arc::new(|m: &str| eprintln!("{m}"));
     let library = Arc::new(ShowLibrary::open(store.clone(), state_dir, bg_log.clone())?);
