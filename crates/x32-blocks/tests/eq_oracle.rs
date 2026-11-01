@@ -79,6 +79,8 @@ struct Case {
     mag: Vec<f64>,
     /// Highest band frequency used.
     fmax: f64,
+    /// Lowest band frequency used.
+    fmin: f64,
 }
 
 fn band_cases(fs: f64, d: Discretisation) -> Vec<Case> {
@@ -108,6 +110,7 @@ fn band_cases(fs: f64, d: Discretisation) -> Vec<Case> {
             eq,
             mag: f64s(&c["mag_db"]),
             fmax: params[0],
+            fmin: params[0],
         });
     }
     out
@@ -141,6 +144,7 @@ fn xover_cases(fs: f64, d: Discretisation) -> Vec<Case> {
             eq,
             mag: f64s(&c["mag_db"]),
             fmax: v[0] as f64,
+            fmin: v[0] as f64,
         });
     }
     out
@@ -157,6 +161,7 @@ fn combined_cases(fs: f64, d: Discretisation) -> Vec<Case> {
         };
         let mut eq = new_eq(kind, fs, d);
         let mut fmax = 0.0f64;
+        let mut fmin = f64::MAX;
         for b in c["bands"].as_array().unwrap() {
             let ty = BandType::from_key(b["type"].as_str().unwrap()).unwrap();
             let band = b["band"].as_u64().unwrap() as usize - 1;
@@ -171,6 +176,7 @@ fn combined_cases(fs: f64, d: Discretisation) -> Vec<Case> {
             set_band(&mut eq, band, ty, v);
             if eq.effective_type(band).is_some() {
                 fmax = fmax.max(pr[0]);
+                fmin = fmin.min(pr[0]);
             }
         }
         eq.reset();
@@ -179,6 +185,7 @@ fn combined_cases(fs: f64, d: Discretisation) -> Vec<Case> {
             eq,
             mag: f64s(&c["mag_db"]),
             fmax,
+            fmin,
         });
     }
     out
@@ -237,20 +244,34 @@ fn oracle_96k_every_band_type_covered() {
     }
 }
 
-/// Processed (RT path) impulse response vs oracle at 96 kHz for curves `step`-sampled, band f >= 150 Hz (long
-/// enough impulse for the decay).
-fn processed_dev(step: usize) -> f64 {
+/// `20 log10 |sum h[n] e^{-j w n}|` (Horner in z^-1: one complex multiply per sample).
+fn dtft_db(h: &[f64], w: f64) -> f64 {
+    let (zr, zi) = (w.cos(), -w.sin());
+    let (mut ar, mut ai) = (0.0f64, 0.0f64);
+    for &x in h.iter().rev() {
+        let r = ar * zr - ai * zi + x;
+        ai = ar * zi + ai * zr;
+        ar = r;
+    }
+    10.0 * (ar * ar + ai * ai).log10()
+}
+
+/// Processed (RT path) impulse response vs oracle at 96 kHz for curves `step`-sampled, all bands >= 150 Hz
+/// (so 2^17 samples cover the decay).
+fn processed_dev(step: usize) -> (f64, usize) {
     let fs = 96_000.0;
     let fr = freqs();
-    let n = 1 << 16;
+    let n = 1 << 17;
     let mut worst = 0.0f64;
+    let mut count = 0;
     let mut all = band_cases(fs, Discretisation::Bilinear);
     all.extend(xover_cases(fs, Discretisation::Bilinear));
     all.extend(combined_cases(fs, Discretisation::Bilinear));
     for mut c in all.into_iter().step_by(step) {
-        if c.fmax < 150.0 {
+        if c.fmin < 150.0 {
             continue;
         }
+        count += 1;
         let mut l = vec![0.0f32; n];
         let mut r = vec![0.0f32; n];
         l[0] = 1.0;
@@ -259,31 +280,35 @@ fn processed_dev(step: usize) -> f64 {
             c.eq.process(a, Some(b));
         }
         assert_eq!(l, r, "{}: stereo-linked channels differ", c.name);
-        let h: Vec<f64> = l.iter().map(|&x| x as f64).collect();
+        // decayed tail (f32 samples below 1e-10) contributes nothing measurable
+        let end = l.iter().rposition(|x| x.abs() > 1e-10).unwrap_or(0) + 1;
+        assert!(end < n, "{}: impulse response not decayed", c.name);
+        let h: Vec<f64> = l[..end].iter().map(|&x| x as f64).collect();
         for (&f, &m) in fr.iter().zip(&c.mag) {
             if m <= -60.0 {
                 continue; // f32 output samples
             }
-            let got = x32_dsp::dtft(&h, 2.0 * core::f64::consts::PI * f / fs).db();
+            let got = dtft_db(&h, 2.0 * core::f64::consts::PI * f / fs);
             let e = (got - m).abs();
             assert!(e < ORACLE_TOL_DB, "{} @ {f}: {got} vs {m}", c.name);
             worst = worst.max(e);
         }
     }
-    worst
+    (worst, count)
 }
 
 #[test]
 fn oracle_96k_processed_sampled() {
-    let e = processed_dev(23);
-    println!("processed (sampled) max dev {e:.2e} dB");
+    let (e, n) = processed_dev(23);
+    assert!(n > 50);
+    println!("processed (sampled, {n} curves) max dev {e:.2e} dB");
 }
 
 #[test]
 #[ignore = "slow: run with make check-full"]
 fn oracle_96k_processed_all() {
-    let e = processed_dev(1);
-    println!("processed (all) max dev {e:.2e} dB");
+    let (e, n) = processed_dev(1);
+    println!("processed (all with bands >= 150 Hz: {n} curves) max dev {e:.2e} dB");
 }
 
 /// 48 kHz vs the 96 kHz oracle: returns (max excess over the slope-aware tolerance, max plain dev on flat

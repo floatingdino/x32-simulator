@@ -21,7 +21,7 @@ that left these gaps, all closed by X030 except where noted:
 |---|---|---|
 | EQ prototypes beyond RBJ: decramped PEQ near Nyquist, analog-matched HCut (X033, X031) | only bilinear RBJ (cramps above ~10 kHz at 48 kHz) | `design::peak_orfanidis`, `lowpass_matched`, `lowpass1_matched` |
 | Bessel BS12/BS24 crossover types on main/matrix EQ bands 1/6 (X033) | missing | `design::bessel` (orders 1-8; phase / -3 dB / delay normalisation; phase = Wing's BS12/BS24, tested against Wing's constants) |
-| VEQ ("vintage" peaking) (X033) | missing | **not added**: curve unknown until X007/X033 measure it. Candidates to fit: `peak_orfanidis` / `Coeffs::peak` with a gain-dependent Q (proportional-Q), or `shelf1`-style analog-matched sections. Add the fitted design in `design.rs` when measured. |
+| VEQ ("vintage" peaking) (X033) | missing | **added by X033**: `design::proto::vintage_peak` (X007 law; = RBJ peak with `Q' = Q 10^(-\|g\|/40)`), with the other X32 band prototypes (`proto::{peak, shelf, lowpass1/2, highpass1/2}`) as `design::AnalogSection`s discretised by `Discretisation::{Bilinear, Matched}` |
 | Tilt / first-order shelves (X041k SON, X041l DRV, Pultec make-up) | only RBJ 2nd-order shelves | `design::shelf1`, `design::tilt` |
 | LR band split summing flat (X041h CMB, X041k SON/ENH, X041f ROTA 800 Hz) | LR sections only, no split network / all-pass compensation | `design::LrCrossover`, `BandSplitter` (2-6 bands, LR4/LR8), `allpass_of` |
 | LFOs, waveforms, noise, random drift, S&H (X041e, X041f, X041b/c, X041g) | missing (private copies inside Wing models) | `lfo::{Lfo, wave, Rng, Drift, SampleHold}` |
@@ -132,8 +132,7 @@ silicon, `cargo bench -p x32-dsp`, 64-sample block at 48 kHz unless noted (indic
 
 ## 5. Open items / follow-ups
 
-1. **VEQ prototype**: add to `design.rs` once X007/X033 measure the X32 "vintage" bell (proportional-Q and
-   boost/cut asymmetry are the hypotheses).
+1. ~~VEQ prototype~~: done in X033 (`design::proto::vintage_peak`, `AnalogSection`, `Discretisation`).
 2. **LR2 (12 dB/oct) split** for CMB's 12 dB/oct slope: LR2 bands need the HP polarity inverted to sum flat; add
    `LrCrossover` order 2 when X041h confirms the slope semantics.
 3. `bessel` with `BesselNorm::Db3` costs ~32 us per design (Durand-Kerner + bisection): fine at control rate; if a
