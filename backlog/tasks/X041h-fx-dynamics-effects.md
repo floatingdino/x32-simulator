@@ -2,7 +2,7 @@
 id: X041h
 title: FX family: Dynamics effects
 stage: S4
-status: review
+status: done
 owner: agent-X041h
 depends: [X030, X040, X007]
 branch: task/X041h
@@ -60,3 +60,4 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
     meaning, hard knee, linked detection; /meters/10 and /14 word layouts for all six types.
   - Proposed follow-ups: per-type meter layouts once protocol.md 12.6 is resolved; vectorise the LIM interpolator (TruePeakMeter
     128 MACs/channel-sample, most of LIM's 5.8 us).
+- 2026-11-01 coordinator: merged (make check passes).

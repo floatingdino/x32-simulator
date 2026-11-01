@@ -2,7 +2,7 @@
 id: X041b
 title: FX family: Lexicon-480L-style reverb engine
 stage: S4
-status: review
+status: done
 owner: agent-X041b
 depends: [X030, X040, X007, X006]
 branch: task/X041b
@@ -60,3 +60,4 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
   later PIT / combos; (2) X062 hardware IRs to tune ER/echo levels, HF ratios, crossovers and the Size/Decay
   coupling (all [I]); (3) X041c/X041g can reuse `models::reverb::core` (V-REV rear outputs, 4-band decay and
   chorus kept from WING).
+- 2026-11-01 coordinator: merged (make check passes).

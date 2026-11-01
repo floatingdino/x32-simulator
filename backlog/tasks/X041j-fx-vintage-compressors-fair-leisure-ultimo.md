@@ -2,7 +2,7 @@
 id: X041j
 title: FX family: Vintage compressors (Fair/Leisure/Ultimo)
 stage: S4
-status: review
+status: done
 owner: agent-X041j
 depends: [X030, X040, X007, X006]
 branch: task/X041j
@@ -66,3 +66,4 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
   of /meters/10 and /14 for these types (protocol.md 12.6); (5) does X32 mute/fade on FX On toggle and does On=OFF keep latency.
   Proposed follow-ups: `[profile.dev.package.x32-dsp] opt-level = 2` (oversampler-heavy FX are ~30x slower in debug tests);
   look into the x32-sim soundcheck flake under load.
+- 2026-11-01 coordinator: merged (make check passes).

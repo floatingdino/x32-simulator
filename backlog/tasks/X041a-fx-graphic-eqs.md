@@ -2,7 +2,7 @@
 id: X041a
 title: FX family: Graphic EQs
 stage: S4
-status: review
+status: done
 owner: agent-X041a
 depends: [X030, X040, X007]
 branch: task/X041a
@@ -74,3 +74,4 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
 - Proposed follow-ups: port WING `hqpeq`'s Nyquist edge pull (`pull_edge`) if hardware shows a difference at
   16-20 kHz; an offline renderer should call `Geq::solve_blocking` after commits for deterministic TEQ renders;
   the engine deadline test may need a load guard or retry (coordinator).
+- 2026-11-01 coordinator: merged (make check passes).

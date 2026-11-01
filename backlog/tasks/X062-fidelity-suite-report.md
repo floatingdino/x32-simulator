@@ -29,3 +29,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 coordinator (from X03B): verify automix tap (PRE detect, post-fader apply), 5 ms/100 ms detector, mute-leaves-group (signal-flow.md Q7).
 - 2026-11-01 coordinator (from X038): verify PFL mono unity both sides, dimpfl, monitor source LR==LRAFL, osc/talkback add vs replace; not modelled: /config/solo/mute, masterctrl, talkback latch + comp.
 - 2026-11-01 coordinator (from X040): solo of inserted FX (FX 5-8 node outputs + monitor per-slot source) not built; verify split-stereo insert latency (+64 samples) and per-type meter words on hardware.
+- 2026-11-01 coordinator: (X041a) GEQ fixed Q 4.32 (1/3 oct), TEQ solver; (X041j) FAC/LEC/ULC curves + latency; (X041h) DES side bands, WAVD dB mapping, LIM squeeze/auto, CMB XOSpc/attack/lock/SBC; (X041b) reverb voicing via impulse responses; all FX meter layouts.
