@@ -221,10 +221,10 @@ impl DeEsser {
                 };
                 let c = if target > p.red[b] { att_c } else { rel_c };
                 p.red[b] = target + c * (p.red[b] - target);
-                if p.red[b] < 1e-4 && target == 0.0 {
+                if p.red[b] < 1e-3 && target == 0.0 {
                     p.red[b] = 0.0;
                 }
-                let sec = if p.red[b] <= 1e-4 {
+                let sec = if p.red[b] <= 0.0 {
                     IDENT
                 } else {
                     arr(peak_orfanidis(fs, f[b], CUT_Q, -p.red[b]))
@@ -381,10 +381,7 @@ impl FxModel for DeEsser {
         }
     }
     fn gain_reduction_db(&self) -> f32 {
-        self.paths
-            .iter()
-            .flat_map(|p| p.red)
-            .fold(0.0f64, f64::max) as f32
+        self.paths.iter().flat_map(|p| p.red).fold(0.0f64, f64::max) as f32
     }
     fn meter_words(&self, out: &mut [f32]) -> usize {
         let a = self.words(0);

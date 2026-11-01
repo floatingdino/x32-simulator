@@ -8,7 +8,7 @@
 //!
 //! ```text
 //! in * InGain --> look-ahead delay LA --------------------------------------------> * g --> * makeup --> out
-//!             \-> |peak| of the newest segment (sample + 3 Catmull-Rom points) -> required gain (soft knee)
+//!             \-> |peak| of a segment (2 samples + 4 BS.1770 interpolated points) -> required gain (soft knee)
 //!                 -> req ring -> running min over the A + 1 samples around the output sample
 //!                 -> A-sample moving average (the attack ramp) -> min with the running min
 //!                 -> release (one-pole up, instant down) -> g
@@ -18,10 +18,12 @@
 //!   required gains of samples `s-1 .. s+A-1`, which includes `s` itself (and the segment on each side
 //!   of it), so `|out| <= ceiling` for every sample (tested exactly, for every attack / link change
 //!   too: the running minimum is rebuilt from the required-gain history when either changes).
-//! * **Latency** is constant: `LA` = 1 ms + 2 samples (50 at 48 kHz) whatever `Attack`
+//! * **Latency** is constant: `LA` = 1 ms + [`ISP_AHEAD`] samples (64 at 48 kHz) whatever `Attack`
 //!   ([`Limiter::latency`] = [`FxModel::max_latency`]).
-//! * **Inter-sample peaks** [I]: the detector evaluates a 4-point cubic (Catmull-Rom) at 1/4, 1/2,
-//!   3/4 between samples; the acceptance test measures the output with a BS.1770 true-peak meter.
+//! * **Inter-sample peaks** [I]: the detector runs the BS.1770-4 4x polyphase interpolator
+//!   ([`TruePeakMeter`], 128 taps; its group delay is the extra look-ahead) and limits every
+//!   interpolated point, so the output's true peak stays at the ceiling (tested with the same meter;
+//!   the WING fork used a 4-point Catmull-Rom estimate, which let 3 kHz content over by ~0.8 dB).
 //! * **Knee** [I]: soft-knee width (dB) centred so the curve meets the ceiling `Knee/2` above it and
 //!   never exceeds it ([`x32_dsp::dynamics::limiter_gain`]).
 //! * **Squeeze** [I] (WING): programme-dependent release, the release rate times `1 + 9 Squeeze/100`
@@ -35,15 +37,17 @@
 //!   filled (the rack switches types onto running signals; the delay would otherwise start the wet
 //!   signal with a step).
 
-use x32_dsp::dynamics::{isp_peak, limiter_gain, MovingAverage, SlidingMax};
+use x32_dsp::dynamics::{limiter_gain, MovingAverage, SlidingMax};
+use x32_dsp::loudness::TruePeakMeter;
 
 use super::{peak, HalfWords, PeakHold};
 use crate::fx::{FxModel, ParamBank, TypeSpec};
 
 /// Longest attack (s): the look-ahead.
 pub const MAX_ATTACK_S: f64 = 0.001;
-/// Extra look-ahead for the inter-sample estimator (it needs the two newest samples).
-pub const ISP_AHEAD: usize = 2;
+/// Extra look-ahead for the inter-sample interpolator: its points sit between the samples 16 and
+/// 15 behind the newest.
+pub const ISP_AHEAD: usize = 16;
 /// Output fade-in after a reset (samples, after the look-ahead has filled).
 pub const WARMUP: usize = 256;
 /// Gain-reduction bound under which squeeze speeds up the release (linear, -3 dB).
@@ -120,6 +124,7 @@ pub struct Limiter {
     link: bool,
     // state
     x: [Ring; 2],
+    tp: [TruePeakMeter; 2],
     path: [GainPath; 2],
     warm: usize,
     gr_db: [f32; 2],
@@ -153,6 +158,7 @@ impl Limiter {
             sqz: 0.0,
             link: true,
             x: [Ring::new(la + 4, 0.0), Ring::new(la + 4, 0.0)],
+            tp: [TruePeakMeter::new(1), TruePeakMeter::new(1)],
             path: [path(), path()],
             warm: 0,
             gr_db: [0.0; 2],
@@ -268,6 +274,9 @@ impl FxModel for Limiter {
         for x in &mut self.x {
             x.fill(0.0);
         }
+        for t in &mut self.tp {
+            t.reset();
+        }
         for p in &mut self.path {
             p.req.fill(1.0);
             p.g = 1.0;
@@ -297,9 +306,11 @@ impl FxModel for Limiter {
                 in_pk[ch] = in_pk[ch].max(xs[ch].abs());
                 let ring = &mut self.x[ch];
                 ring.push(xs[ch]);
-                // segment between samples t-2 (h[1]) and t-1 (h[2])
-                let h = [ring.get(3), ring.get(2), ring.get(1), ring.get(0)];
-                let pk = isp_peak(&h).max(h[1].abs());
+                // segment between samples t-16 and t-15: both samples and the 4 interpolated points
+                let isp = self.tp[ch].push_frame(&[xs[ch] as f32]) as f64;
+                let pk = isp
+                    .max(ring.get(ISP_AHEAD).abs())
+                    .max(ring.get(ISP_AHEAD - 1).abs());
                 req[ch] = limiter_gain(pk, thr, knee);
             }
             if link {
@@ -362,7 +373,7 @@ mod tests {
     fn latency_is_constant() {
         let mut m = Limiter::new(48_000.0);
         let la = m.latency();
-        assert_eq!(la, 50);
+        assert_eq!(la, 64);
         for a in [0.05f32, 0.3, 1.0] {
             m.set_param(pos::ATTACK, a);
             m.commit();

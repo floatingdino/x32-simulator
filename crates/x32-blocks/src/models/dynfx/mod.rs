@@ -289,7 +289,10 @@ mod tests {
         let mut out = [0.0f32; METER_WORDS];
         assert_eq!(a.write(Some(&b), &mut out), METER_WORDS);
         assert_eq!(&out[..4], &[0.5, 0.25, 0.1, 0.2]);
-        assert_eq!(&out[4..], &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]);
+        assert_eq!(
+            &out[4..],
+            &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
+        );
         a.write(None, &mut out);
         assert_eq!(&out[2..4], &[0.0, 0.0]);
     }
