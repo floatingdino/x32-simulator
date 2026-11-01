@@ -5,17 +5,25 @@
 //! x32-sim [--dummy-clock] [--seconds S] [--shm NAME] [--block N] [--workers N] [--rate HZ]
 //!         [--no-rt] [--status-every S] [--hostio PATH | --no-hostio] [--state-dir DIR]
 //!         [--no-control] [--osc-port P] [--osc-bind IP] [--name NAME] [--ip IP] [--no-osc]
-//!         [--scene FILE.scn] [--synthetic-meters] [--version]
+//!         [--scene FILE.scn] [--fresh] [--synthetic-meters] [--no-virtual-soundcheck]
+//!         [--dummy-tone CH,..] [--version]
 //! x32-sim [--state-dir DIR] --ctl "<command>"     (send one control command, print the reply)
 //! ```
 //!
 //! * OSC (X012, [`osc`]): UDP `--osc-port` (default 10023; 0 = ephemeral, the port is printed)
 //!   on `--osc-bind` (default 0.0.0.0, needed for X32-Edit's broadcast discovery);
-//!   `--name`/`--ip` are what `/xinfo` reports. `--scene` applies a `.scn` to the parameter
-//!   store at start. `status.json` carries an `osc` block (port, name, clients).
-//!   Meters (X013): `/meters/N` carry the engine's levels (strip taps, I/O, GR telemetry via
-//!   `x32_engine::meters::LevelBank`); `--synthetic-meters` streams moving test values in every
-//!   meter slot instead (for checking X32-Edit's meter views).
+//!   `--name`/`--ip` are what `/xinfo` reports. `status.json` carries an `osc` block (port, name,
+//!   clients). Meters (X013): `/meters/N` carry the engine's levels (strip taps, I/O, GR telemetry
+//!   via `x32_engine::meters::LevelBank`); `--synthetic-meters` streams moving test values in
+//!   every meter slot instead (for checking X32-Edit's meter views).
+//!
+//! * Console state and show (X015, [`persist`], [`library`]): the store starts at the X32
+//!   power-on state, then `<state-dir>/state.scn` (autosaved 2 s after the last change and on
+//!   exit) is restored unless `--fresh`; `--scene FILE.scn` is recalled on top. Scenes, snippets,
+//!   cues and the channel/effect/routing libraries are served to X32-Edit (`/save /load /copy
+//!   /add /rename /delete`, `/-action/goscene|gocue|gosnippet`) and kept under
+//!   `<state-dir>/shows` and `<state-dir>/libs`; shows are saved/loaded with the control
+//!   commands `show-save`, `show-load`, `show-new`, `shows`.
 //!
 //! * default: driver mode. Attach to the HAL driver's ring (`/x32sim.audio.v1`, retrying while
 //!   the driver is absent) and process card in 1-32 -> X32 graph -> card out 1-32, clocked by
@@ -30,15 +38,26 @@
 //! (`--no-hostio` forces off). Routes can be changed while running (`reload-hostio`), without
 //! restarting the audio session.
 //!
+//! One console ([`console_host`], X025): a single parameter store (power-on state, then
+//! `--scene`) feeds the OSC server and every audio session's console; routing changes (scene
+//! loads, `/config/...` from X32-Edit) are resolved and published to the RT routers at once.
+//! Virtual soundcheck is on by default (`--no-virtual-soundcheck`, control command
+//! `soundcheck on|off`): card in *N* plays into the channel whose source was recorded on card
+//! out *N* while the scene is in `REC` mode; the scene itself is never changed.
+//!
 //! Front ends ([`control`], forked from wing-sim T064): `<state-dir>/status.json` is rewritten
 //! every second (audio load, bridges) and `<state-dir>/control.sock` takes line commands
-//! (`ping`, `status`, `devices`, `reload-hostio [path]`, `hostio-off`, `quit`). The state dir
+//! (`ping`, `status`, `devices`, `reload-hostio [path]`, `hostio-off`, `shows`, `show-save`,
+//! `show-load`, `show-new`, `strip-safes`, `quit`). The state dir
 //! defaults to `~/Library/Application Support/X32Simulator` (macOS).
 
 mod audio;
+mod console_host;
 mod control;
 mod hostio;
+mod library;
 mod osc;
+mod persist;
 mod workgroup;
 
 use std::path::{Path, PathBuf};
@@ -48,6 +67,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use audio::{AudioOptions, DriverService, DummyService};
+use console_host::ConsoleHost;
 use control::{Command, ControlServer, DaemonStatus, Request};
 use hostio::{HostIo, HostIoSetting};
 use osc::OscOptions;
@@ -59,7 +79,8 @@ fn version_line() -> String {
 const USAGE: &str = "usage: x32-sim [--dummy-clock] [--seconds S] [--shm NAME] [--block N] \
 [--workers N] [--rate HZ] [--no-rt] [--status-every S] [--hostio PATH | --no-hostio] \
 [--state-dir DIR] [--no-control] [--osc-port P] [--osc-bind IP] [--name NAME] [--ip IP] [--no-osc] \
-[--scene FILE.scn] [--synthetic-meters] [--version] | [--state-dir DIR] --ctl \"<command>\"";
+[--scene FILE.scn] [--fresh] [--synthetic-meters] [--virtual-soundcheck | --no-virtual-soundcheck] \
+[--dummy-tone CH,..] [--version] | [--state-dir DIR] --ctl \"<command>\"";
 
 #[derive(Debug, Clone, PartialEq)]
 struct Args {
@@ -73,6 +94,8 @@ struct Args {
     state_dir: PathBuf,
     control: bool,
     ctl: Option<String>,
+    /// Virtual soundcheck at start (X025, default on).
+    soundcheck: bool,
 }
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
@@ -87,6 +110,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
         state_dir: control::default_state_dir(),
         control: true,
         ctl: None,
+        soundcheck: true,
     };
     let mut it = args.into_iter();
     fn num<T: std::str::FromStr>(flag: &str, v: Option<String>) -> Result<T, String> {
@@ -116,6 +140,22 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--name" => a.osc.name = it.next().ok_or("--name needs a name")?,
             "--no-osc" => a.osc.enabled = false,
             "--scene" => a.osc.scene = Some(it.next().ok_or("--scene needs a path")?.into()),
+            "--fresh" => a.osc.fresh = true,
+            "--virtual-soundcheck" => a.soundcheck = true,
+            "--no-virtual-soundcheck" => a.soundcheck = false,
+            "--dummy-tone" => {
+                let v = it
+                    .next()
+                    .ok_or("--dummy-tone needs card inputs (1-32, comma list)")?;
+                a.audio.dummy_tone = 0;
+                for t in v.split(',') {
+                    let n: u32 = num("--dummy-tone", Some(t.trim().to_string()))?;
+                    if !(1..=32).contains(&n) {
+                        return Err("--dummy-tone channels are 1-32".into());
+                    }
+                    a.audio.dummy_tone |= 1 << (n - 1);
+                }
+            }
             "--synthetic-meters" => a.osc.synthetic_meters = true,
             "--help" | "-h" => return Err(USAGE.into()),
             x => return Err(format!("unknown argument {x}\n{USAGE}")),
@@ -162,6 +202,8 @@ struct Daemon {
     started: Instant,
     stop: Arc<AtomicBool>,
     osc: Option<x32_proto::ServerHandle>,
+    library: Option<Arc<library::ShowLibrary>>,
+    host: Option<ConsoleHost>,
 }
 
 impl Daemon {
@@ -184,6 +226,8 @@ impl Daemon {
                 Audio::Dummy(d) => d.report(&self.hostio),
             }),
             osc: self.osc.as_ref().map(osc::report),
+            virtual_soundcheck: self.host.as_ref().is_some_and(|h| h.soundcheck()),
+            routing: self.host.as_ref().map(|h| h.report()),
         }
     }
 
@@ -208,6 +252,21 @@ impl Daemon {
                 Ok(self.hostio.set(setting))
             }
             Command::HostIoOff => Ok(self.hostio.set(HostIoSetting::Off)),
+            Command::Shows
+            | Command::ShowSave(_)
+            | Command::ShowLoad(_)
+            | Command::ShowNew(_)
+            | Command::StripSafes(_) => {
+                let lib = self.library.as_ref().ok_or("no show library")?;
+                show_command(lib, cmd)
+            }
+            Command::Soundcheck(on) => {
+                let h = self.host.as_ref().ok_or("no console")?;
+                Ok(match on {
+                    Some(on) => h.set_soundcheck(*on),
+                    None => h.summary(),
+                })
+            }
             Command::Quit => {
                 self.stop.store(true, Relaxed);
                 Ok("stopping".into())
@@ -221,6 +280,43 @@ impl Daemon {
             let r = self.execute(&req.cmd, audio);
             req.respond(r);
         }
+    }
+}
+
+/// The show commands of the control socket.
+fn show_command(lib: &library::ShowLibrary, cmd: &Command) -> Result<String, String> {
+    match cmd {
+        Command::Shows => serde_json::to_string(&lib.list_shows()).map_err(|e| e.to_string()),
+        Command::ShowSave(n) => lib.save_show(n).map(|p| p.display().to_string()),
+        Command::ShowLoad(n) => lib.load_show(n).map(|r| r.to_string()),
+        Command::ShowNew(n) => lib.new_show(n).map(|_| format!("new show {n:?}")),
+        Command::StripSafes(arg) => {
+            if let Some(a) = arg {
+                let mut s = x32_model::StripSafes::default();
+                if a.trim() != "none" {
+                    for t in a.split([',', ' ']).filter(|t| !t.is_empty()) {
+                        let i: usize = t
+                            .parse()
+                            .ok()
+                            .filter(|&i| i < x32_model::show::STRIPS)
+                            .ok_or_else(|| format!("bad strip {t:?} (0-79)"))?;
+                        s.set(i, true);
+                    }
+                }
+                lib.set_strip_safes(s);
+            }
+            let s = lib.strip_safes();
+            let v: Vec<String> = (0..x32_model::show::STRIPS)
+                .filter(|&i| s.is_safe(i))
+                .filter_map(x32_model::show::strip_path)
+                .collect();
+            Ok(if v.is_empty() {
+                "none".into()
+            } else {
+                v.join(",")
+            })
+        }
+        _ => Err("not a show command".into()),
     }
 }
 
@@ -264,24 +360,33 @@ fn main() {
         });
     }
     println!("{}", version_line());
-    // the parameter store and the OSC server live for the daemon's lifetime
+    // one console state for the daemon's lifetime: OSC server + every audio session (X025);
+    // osc::start restores the saved state into it and runs the show library and autosave (X015)
+    let mut store = x32_model::power_on();
+    let prep = ConsoleHost::prepare(&mut store);
     // the engine publishes meters into this bank; the OSC server reads it
     let bank = x32_engine::meters::LevelBank::shared();
     let mut args = args;
     args.audio.meters = Some(audio::MeterBank(bank.clone()));
-    let (_store, osc_server) = match osc::start(&args.osc, &bank, &mut |m| println!("{m}")) {
+    let osc_start = osc::start(&args.osc, &args.state_dir, store, &bank, &mut |m| {
+        println!("{m}")
+    });
+    let mut console = match osc_start {
         Ok(c) => c,
         Err(e) => {
             eprintln!("x32-sim: {e}");
             std::process::exit(1);
         }
     };
+    let host = prep.start(console.store.clone(), args.soundcheck);
     let mut d = Daemon {
         hostio: HostIo::new(setting, None),
         args: args.clone(),
         started: Instant::now(),
         stop: stop.clone(),
-        osc: osc_server,
+        osc: console.server.take(),
+        library: Some(console.library.clone()),
+        host: Some(host.clone()),
     };
     log(&d.hostio.summary());
 
@@ -317,10 +422,12 @@ fn main() {
             cycles,
             stop.clone(),
             &mut d.hostio,
+            Some(host.clone()),
         ))
     } else {
-        Audio::Driver(DriverService::new(&args.audio))
+        Audio::Driver(DriverService::new(&args.audio, Some(host.clone())))
     };
+    log(&format!("routing: {}", host.summary()));
     let mut last_status = Instant::now() - Duration::from_secs(2);
     while !stop.load(Relaxed) {
         match &mut audio {
@@ -365,6 +472,8 @@ fn main() {
     if let Some(h) = d.osc.take() {
         h.stop();
     }
+    // flush the autosave last (after the OSC server stopped taking changes)
+    console.stop();
 }
 
 #[cfg(test)]
@@ -417,6 +526,21 @@ mod tests {
         assert!(p("--hostio").is_err());
         assert!(p("--hostio a --no-hostio").is_err());
         assert_eq!(p("").unwrap().state_dir, control::default_state_dir());
+        // X025
+        assert!(p("").unwrap().soundcheck, "virtual soundcheck defaults on");
+        assert!(!p("--no-virtual-soundcheck").unwrap().soundcheck);
+        assert!(
+            p("--no-virtual-soundcheck --virtual-soundcheck")
+                .unwrap()
+                .soundcheck
+        );
+        assert_eq!(p("").unwrap().audio.dummy_tone, 0b11);
+        assert_eq!(
+            p("--dummy-tone 28,1").unwrap().audio.dummy_tone,
+            1 << 27 | 1
+        );
+        assert!(p("--dummy-tone 33").is_err());
+        assert!(p("--dummy-tone x").is_err());
     }
 
     fn tmp(tag: &str) -> PathBuf {
@@ -470,6 +594,8 @@ mod tests {
             started: Instant::now(),
             stop: Arc::new(AtomicBool::new(false)),
             osc: None,
+            library: None,
+            host: None,
         };
         assert!(d
             .execute(&Command::Ping, None)

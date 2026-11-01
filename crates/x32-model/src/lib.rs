@@ -13,6 +13,9 @@
 //!   ([`SceneSafes`], [`RecallScope`]) and byte-identical re-save, `.snp` snippets, `.chn`/`.efx`/
 //!   `.rou` library presets (4.x and the `#2.0#` factory format), and the power-on state
 //!   ([`power_on`], from X016's `data/schema/x32-defaults*.scn`).
+//! - [`show`]: the console show (X015): `/-show/showfile` cue/scene/snippet entries, `.shw`
+//!   files, snippet layouts from filter masks, scene/snippet recall with safes and
+//!   [`StripSafes`], `/-libs` entries.
 //! - [`queue`]: lock-free bounded queue. Forked as-is from wing-simulator wing-model @ 957b406;
 //!   `store` and the fader law in `value` are adapted from the same commit.
 //!
@@ -24,6 +27,7 @@ pub mod preset;
 pub mod queue;
 pub mod scene;
 pub mod schema;
+pub mod show;
 pub mod store;
 pub mod value;
 
@@ -39,6 +43,7 @@ pub use scene::{
     save_snippet, Scene, SceneHeader, Snippet, SnippetHeader,
 };
 pub use schema::{Addr, FxType, NodeId, ParamId, Schema};
+pub use show::{Cue, StripSafes, CUES, LIB_SLOTS, SCENES, SNIPPETS};
 pub use store::{Change, Hook, LineError, Origin, ParamStore, RtConsumer, ORIGIN_LOCAL};
 pub use value::{
     fader_db_to_pos, fader_pos_to_db, myspf, parse_number, FieldDef, FloatDef, Kind, NumFmt,

@@ -17,6 +17,15 @@
 //! reload-hostio [path]  -> ok <routes>   (re-read the host-output TOML, or switch to <path>;
 //!                                         applied live: the audio session keeps running)
 //! hostio-off            -> ok host outputs off
+//! shows                 -> ok ["<name>", ...]   (saved shows in <state-dir>/shows, JSON)
+//! show-save <name>      -> ok <path>   (current show -> shows/<name>.shw + scenes/snippets)
+//! show-load <name|path> -> ok <report> (a saved show becomes the current show; mix unchanged)
+//! show-new [name]       -> ok ...      (empty show: no cues, scenes or snippets)
+//! strip-safes [list]    -> ok <list>   (per-strip recall safes: strip indices 0-79 as in
+//!                                       x32_model::show::STRIPS, `none` clears; no argument
+//!                                       shows the current set)
+//! soundcheck [on|off]   -> ok virtual soundcheck on, /config/routing REC, ...  (query / switch
+//!                                         virtual soundcheck, X025; the scene is not changed)
 //! quit                  -> ok stopping
 //! ```
 //!
@@ -87,6 +96,11 @@ pub struct DaemonStatus {
     /// OSC server (X012); omitted when OSC is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub osc: Option<OscReport>,
+    /// Virtual soundcheck on (X025; the same as `routing.virtual_soundcheck`).
+    pub virtual_soundcheck: bool,
+    /// Live routing (X025).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub routing: Option<crate::console_host::RoutingReport>,
 }
 
 /// OSC server state (`status.json` `osc`).
@@ -165,6 +179,15 @@ pub enum Command {
     /// Re-read the host-output TOML (`None`: the current file).
     ReloadHostIo(Option<PathBuf>),
     HostIoOff,
+    /// Saved show names.
+    Shows,
+    ShowSave(String),
+    ShowLoad(String),
+    ShowNew(String),
+    /// Set (`Some`) or show (`None`) the strip recall safes.
+    StripSafes(Option<String>),
+    /// Virtual soundcheck: `None` queries, `Some(on)` switches.
+    Soundcheck(Option<bool>),
     Quit,
 }
 
@@ -191,6 +214,18 @@ impl Command {
                 (!arg.is_empty()).then(|| PathBuf::from(arg)),
             )),
             "hostio-off" => no_arg(Command::HostIoOff),
+            "shows" => no_arg(Command::Shows),
+            "show-save" | "show-load" if arg.is_empty() => Err(format!("{verb} needs a name")),
+            "show-save" => Ok(Command::ShowSave(arg.into())),
+            "show-load" => Ok(Command::ShowLoad(arg.into())),
+            "show-new" => Ok(Command::ShowNew(arg.into())),
+            "strip-safes" => Ok(Command::StripSafes((!arg.is_empty()).then(|| arg.into()))),
+            "soundcheck" => match arg {
+                "" => Ok(Command::Soundcheck(None)),
+                "on" => Ok(Command::Soundcheck(Some(true))),
+                "off" => Ok(Command::Soundcheck(Some(false))),
+                a => Err(format!("soundcheck takes on or off, not {a:?}")),
+            },
             "quit" => no_arg(Command::Quit),
             "" => Err("empty command".into()),
             v => Err(format!("unknown command {v:?}")),
@@ -415,6 +450,30 @@ mod tests {
         );
         assert_eq!(Command::parse("hostio-off"), Ok(Command::HostIoOff));
         assert_eq!(Command::parse("quit"), Ok(Command::Quit));
+        assert_eq!(Command::parse("shows"), Ok(Command::Shows));
+        assert_eq!(
+            Command::parse("show-save My Show"),
+            Ok(Command::ShowSave("My Show".into()))
+        );
+        assert!(Command::parse("show-load").is_err());
+        assert_eq!(
+            Command::parse("show-new"),
+            Ok(Command::ShowNew(String::new()))
+        );
+        assert_eq!(
+            Command::parse("strip-safes 0,1"),
+            Ok(Command::StripSafes(Some("0,1".into())))
+        );
+        assert_eq!(Command::parse("soundcheck"), Ok(Command::Soundcheck(None)));
+        assert_eq!(
+            Command::parse("soundcheck on"),
+            Ok(Command::Soundcheck(Some(true)))
+        );
+        assert_eq!(
+            Command::parse("soundcheck off"),
+            Ok(Command::Soundcheck(Some(false)))
+        );
+        assert!(Command::parse("soundcheck maybe").is_err());
         assert!(Command::parse("ping now").is_err());
         assert!(Command::parse("hostio-off x").is_err());
         assert!(Command::parse("").is_err());
@@ -523,6 +582,15 @@ mod tests {
                 message: "audio: attached /x32sim.audio.v1 (48000 Hz)".into(),
             }),
             osc: None,
+            virtual_soundcheck: true,
+            routing: Some(crate::console_host::RoutingReport {
+                virtual_soundcheck: true,
+                switch: "REC".into(),
+                attached: true,
+                card_strips: 32,
+                soundcheck_strips: 32,
+                published: 1,
+            }),
         };
         let fixture: serde_json::Value =
             serde_json::from_str(include_str!("../../../fixtures/control/status.json")).unwrap();

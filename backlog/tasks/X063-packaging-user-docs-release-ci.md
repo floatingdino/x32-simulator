@@ -21,3 +21,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 ## Log
 - 2026-11-01 coordinator: created.
 - 2026-11-01 coordinator (from X022): rustdoc -D warnings errors in x32-engine (params telemetry, strip stereo_tap, swap Mailbox); add a doc check to CI. Keep unchanged device bridges running across hostio reload (avoid gap).
+- 2026-11-01 coordinator (from X015): console_host.rs test temp state dirs are not cleaned up; fix.
