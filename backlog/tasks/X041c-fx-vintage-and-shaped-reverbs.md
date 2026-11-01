@@ -2,7 +2,7 @@
 id: X041c
 title: FX family: Vintage and shaped reverbs
 stage: S4
-status: review
+status: done
 owner: agent-X041c
 depends: [X030, X040, X007, X006, X041b]
 branch: task/X041c
@@ -75,3 +75,4 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
   `fx_return_strips_with_a_dry_slot`): they now select a flat GEQ (bit-exact dry) first — apps/x32-sim/src/audit.rs,
   test-only. Final `cargo test --workspace --release --no-fail-fast -- --include-ignored` (load ~15): all pass
   except x32-sim `milestone_v0_2` (load flake, passes on rerun, as X041b noted); fmt + clippy clean.
+- 2026-11-01 coordinator: merged.
