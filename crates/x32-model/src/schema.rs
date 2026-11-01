@@ -305,10 +305,11 @@ impl Schema {
                 .lookup_param(&tp)
                 .unwrap_or_else(|| panic!("missing {tp}"));
             let pp = format!("/fx/{slot}/par");
-            s.fx_par_node[slot - 1] = s
-                .lookup_node(&pp)
-                .unwrap_or_else(|| panic!("missing {pp}"));
-            assert_eq!(s.node(s.fx_par_node[slot - 1]).param_count as usize, FX_PARAMS);
+            s.fx_par_node[slot - 1] = s.lookup_node(&pp).unwrap_or_else(|| panic!("missing {pp}"));
+            assert_eq!(
+                s.node(s.fx_par_node[slot - 1]).param_count as usize,
+                FX_PARAMS
+            );
         }
 
         let mut defaults = Vec::new();
@@ -317,9 +318,9 @@ impl Schema {
             starts.push(defaults.len() as u32);
             for p in t.params {
                 let d = &gen::DEFS[p.def as usize];
-                let raw = d
-                    .parse(p.default)
-                    .unwrap_or_else(|e| panic!("FX {} {} default {:?}: {e}", t.token, p.name, p.default));
+                let raw = d.parse(p.default).unwrap_or_else(|e| {
+                    panic!("FX {} {} default {:?}: {e}", t.token, p.name, p.default)
+                });
                 defaults.push(raw);
             }
         }
@@ -541,10 +542,6 @@ impl Schema {
         }
     }
 }
-
-// keep the generated-code imports used even if a kind is absent from the schema
-#[allow(dead_code)]
-fn _uses(_: FloatDef, _: NumFmt, _: Taper, _: Kind) {}
 
 #[cfg(test)]
 mod tests {

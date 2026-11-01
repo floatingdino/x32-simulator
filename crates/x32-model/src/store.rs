@@ -581,7 +581,10 @@ mod tests {
         assert_eq!(st.get_osc_float(on), 1.0);
         let name = p(&st, "/ch/03/config/name");
         assert_eq!(st.set_str(name, "A very long name", 0), Ok(true));
-        assert_eq!(st.with_str(name, |s| s.to_string()).unwrap(), "A very long ");
+        assert_eq!(
+            st.with_str(name, |s| s.to_string()).unwrap(),
+            "A very long "
+        );
         assert_eq!(st.set_osc_float(name, 0.0, 0), Err(SetError::TypeMismatch));
         let icon = p(&st, "/ch/03/config/icon");
         assert_eq!(st.get_raw(icon), 1); // clamped into 1..74
