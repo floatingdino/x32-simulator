@@ -12,10 +12,10 @@
 //! L2  bus 1-16                                                               16 x StripNode (mono)
 //! L3  main LR (stereo) | M/C (mono)                                          2 x StripNode
 //! L4  matrix 1-6 (bus, main LR, M/C taps IN/LC..POST) | FX 1-4 (source MIX1-16 / M/C)  6 + 4
-//! L5  monitor (X038): solo bus (PFL / AFL / key of every strip) or monitor source -> mono,
+//! L5  output router (X023): card out 1-32, local out 1-16, aux out 1-6, P16 1-16,
+//!     AES50-A/B 1-48, AES/EBU 1-2, USB rec 1-2                                1 node
+//!   | monitor (X038): solo bus (PFL / AFL / key of every strip) or monitor source -> mono,
 //!     dim, level, delay -> monitor L/R (control room, phones)                  1 node
-//! L6  output router (X023): card out 1-32, local out 1-16, aux out 1-6, P16 1-16,
-//!     AES50-A/B 1-48, AES/EBU 1-2, USB rec 1-2 (sources incl. monitor L/R)    1 node
 //! ```
 //!
 //! * **Sum + strip in one node.** Every mix bus, main, M/C and matrix is a single
@@ -38,6 +38,10 @@
 //!   by [`crate::routing::RoutingControl`]; until one is published they run
 //!   [`RoutingTable::passthrough`] (ch *n* <- card in *n*, card out *n* = channel *n* POST, local
 //!   out 1/2 = main L/R POST, local out 3 = M/C POST).
+//! * **Monitor** (X038) runs beside the output router (no extra level barrier). The host bridge
+//!   taps `cr` / `phones`, the meters and the RTA read its outputs directly; the output patch's
+//!   Monitor L/R sources read them one block late (monitor-feedback externals, copied after the
+//!   cycle like FX returns).
 //! * **Generator injection** (X038): the generator's oscillator / talkback A / talkback B outputs
 //!   are the last inputs of every bus, main LR, M/C (and, oscillator only, matrix) send sum
 //!   ([`Topology::bus_gen_send`], [`Topology::main_gen_send`], [`Topology::mc_gen_send`],
@@ -95,8 +99,10 @@ pub const EXT_AES50B_IN: usize = EXT_AES50A_IN + 48;
 pub const EXT_TALKBACK: usize = EXT_AES50B_IN + 48;
 /// First external: bus 1-16 POST of the previous cycle (bus as channel source).
 pub const EXT_BUS_FEEDBACK: usize = EXT_TALKBACK + 2;
+/// First external: monitor L, R of the previous cycle (output-patch source Monitor L/R, X038).
+pub const EXT_MONITOR: usize = EXT_BUS_FEEDBACK + BUSES;
 /// Number of externals.
-pub const NUM_EXTERNAL: usize = EXT_BUS_FEEDBACK + BUSES;
+pub const NUM_EXTERNAL: usize = EXT_MONITOR + 2;
 
 /// Output patch: card out 1-32 (to the DAW).
 pub const OUT_CARD: usize = 0;
@@ -530,7 +536,7 @@ pub fn build_routed(
         )?);
     }
 
-    // L5: monitor (X038).
+    // L5: monitor (X038), beside the output router.
     let mute_node = |i: usize| match crate::routing::addr::mute_strip(i) {
         StripRef::Bus(b) => buses[b as usize],
         StripRef::Main => main,
@@ -549,7 +555,7 @@ pub fn build_routed(
         MonitorNode::new(sample_rate, block),
     )?;
 
-    // L6: output router.
+    // L5: output router.
     let mut sources = Vec::new();
     let mut out_ins = Vec::new();
     let mut src = |s: Source, p: Port| {
@@ -612,7 +618,8 @@ pub fn build_routed(
         src(Source::Input(p), Port::External(p.external() as u32));
     }
     for ch in 0..2u8 {
-        src(Source::Monitor(ch), Port::node(monitor, ch as u32));
+        // one block late (see the module docs)
+        src(Source::Monitor(ch), Port::External((EXT_MONITOR + ch as usize) as u32));
     }
     let output = g.add_node(
         "out",
@@ -655,7 +662,7 @@ mod tests {
             g.num_nodes(),
             1 + 1 + INPUT_STRIPS + BUSES + 2 + FX_SLOTS + MATRICES + 1 + 1
         );
-        assert_eq!(g.num_levels(), 7);
+        assert_eq!(g.num_levels(), 6);
         // L0: input router, FX return strips (externals only), FX 5-8 (insert-only);
         // L1: ch 1-32 and aux 1-8 (fed by the router)
         assert_eq!(g.level_of(t.input_router), 0);
@@ -672,14 +679,13 @@ mod tests {
         assert_eq!(g.level_range(2).len(), BUSES);
         assert_eq!(g.level_range(3).len(), 2);
         assert_eq!(g.level_range(4).len(), MATRICES + FX_WITH_RETURNS);
-        assert_eq!(g.level_range(5).len(), 1);
-        assert_eq!(g.level_range(6).len(), 1);
+        assert_eq!(g.level_range(5).len(), 2);
         assert_eq!(g.level_of(t.monitor), 5);
         assert_eq!(g.level_of(t.main), 3);
         assert_eq!(g.level_of(t.fx[3]), 4); // reads M/C
         assert_eq!(g.level_of(t.fx[7]), 0); // insert-only: no inputs
         assert_eq!(g.level_of(t.matrices[0]), 4);
-        assert_eq!(g.level_of(t.output), 6);
+        assert_eq!(g.level_of(t.output), 5);
         // ch 1 also reads ch 2's source (stereo-link partner)
         assert_eq!(
             g.inputs_of(t.inputs[0]),
@@ -745,7 +751,10 @@ mod tests {
         );
         assert_eq!(mon[mi::AUX + 3], Port::External((EXT_AUX_IN + 7) as u32));
         let i = t.output_source(Source::Monitor(1)).unwrap();
-        assert_eq!(g.inputs_of(t.output)[i as usize], Port::node(t.monitor, 1));
+        assert_eq!(
+            g.inputs_of(t.output)[i as usize],
+            Port::External((EXT_MONITOR + 1) as u32)
+        );
 
         // helpers agree with the wiring
         let bus = g.inputs_of(t.buses[3]);
