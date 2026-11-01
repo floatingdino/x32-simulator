@@ -2,7 +2,7 @@
 id: X051
 title: Record/bounce outputs from the daemon
 stage: S5
-status: review
+status: done
 owner: agent-X051
 depends: [X03C]
 branch: task/X051
@@ -61,3 +61,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   side; `recorder: None` in X063's scene-load test Daemon); escaped the `\[L\]` markers in record.rs for
   `make doc`; added the Recording row to docs/user/index.md. `make check`, `make doc` and `swift test` (35)
   pass. Status stays review.
+- 2026-11-01 coordinator: merged (make check passes).
