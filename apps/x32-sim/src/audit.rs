@@ -1821,11 +1821,19 @@ fn groups_and_solos_on_output_strips() {
     r.i("/main/st/grp/mute", 0b1);
     // Out 6 = main L PRE+M: the +M tap follows the main's mute group (routing refresh)
     r.routed(|r| r.t("/outputs/main/06 1 PRE+M OFF"));
-    near(r.measure(4).db(out(6), a), CENTRE_DB + FADER0_DB, 0.1, "main L PRE+M");
+    near(
+        r.measure(4).db(out(6), a),
+        CENTRE_DB + FADER0_DB,
+        0.1,
+        "main L PRE+M",
+    );
     r.routed(|r| r.i("/config/mute/1", 1));
     let m = r.measure(4);
     assert!(m.db(out(1), a) < -150.0, "main LR mute group");
-    assert!(m.db(out(6), a) < -150.0, "main L PRE+M follows the mute group");
+    assert!(
+        m.db(out(6), a) < -150.0,
+        "main L PRE+M follows the mute group"
+    );
     r.routed(|r| r.i("/config/mute/1", 0));
     // solos: matrix 1 (65), main LR (71), M/C (72)
     r.i("/-stat/solosw/65", 1);
