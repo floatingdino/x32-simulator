@@ -2,7 +2,7 @@
 id: X063
 title: Packaging, user docs, release CI
 stage: S6
-status: review
+status: done
 owner: agent-X063
 depends: [X054]
 branch: task/X063
@@ -69,3 +69,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   Proposed follow-ups: keep unchanged device bridges running across hostio reload (from X022, not done here);
   Developer ID signing/notarisation if one becomes available; a CI job running `make dist` on PRs (needs cmake +
   network for libASPL).
+- 2026-11-01 coordinator: merged (make check passes). GitHub repo assumed floatingdino/x32-simulator (matches wing-simulator owner); no remote yet.
