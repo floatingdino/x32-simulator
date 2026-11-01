@@ -29,6 +29,8 @@ struct Ids {
     out_rec: [[ParamId; 2]; 2],
     talk_source: ParamId,
     mute_groups: [ParamId; 6],
+    /// `/config/mono/link` (M/C follows main LR's mute, X065).
+    mono_link: ParamId,
     dca_on: [ParamId; 8],
     /// Per mute strip: `mix/on`, `grp/dca`, `grp/mute`.
     strip_mute: [[ParamId; 3]; MUTE_STRIPS],
@@ -89,6 +91,7 @@ impl Ids {
             out_rec: std::array::from_fn(|k| fields(s, &format!("/outputs/rec/{}", n2(k)))),
             talk_source: field(s, "/config/talk", 1),
             mute_groups: fields(s, "/config/mute"),
+            mono_link: field(s, "/config/mono", 1),
             dca_on: std::array::from_fn(|k| field(s, &format!("/dca/{}", k + 1), 0)),
             strip_mute: std::array::from_fn(|i| {
                 let p = strip_path(mute_strip(i));
@@ -115,6 +118,7 @@ impl Ids {
         }
         v.extend(self.out_rec.iter().flatten());
         v.extend(self.mute_groups.iter().chain(&self.dca_on));
+        v.push(self.mono_link);
         v.extend(self.strip_mute.iter().flatten());
         v
     }
@@ -278,6 +282,7 @@ impl RoutingControl {
 fn mute_state(ids: &Ids, store: &ParamStore) -> MuteState {
     let g = |id: ParamId| store.get_raw(id);
     let mut m = MuteState::default();
+    m.mc_link = g(ids.mono_link) != 0;
     for (k, &i) in ids.mute_groups.iter().enumerate() {
         m.groups |= ((g(i) != 0) as u8) << k;
     }

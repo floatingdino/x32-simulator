@@ -52,11 +52,10 @@ fn rule(pattern: &str, field: &str) -> Option<Class> {
             _,
         ) => Link,
         ("/config/solo", "exclusive" | "followsel" | "followsolo") => Proto,
-        ("/config/solo", "masterctrl") => Gap("monitor level follows the master control [I]"),
-        ("/config/solo", "mute") => Gap("monitor mute [I]"),
-        ("/config/mono", "link") => Gap("M/C fader / mute follow main LR"),
         ("/config/talk/A" | "/config/talk/B", "latch") => NoAudio("talk button behaviour"),
-        ("/config/tape", _) => Gap("USB player / recorder gain (no USB recorder modelled)"),
+        ("/config/tape", "autoplay") => {
+            NoAudio("USB player track sequencing (no file playback; aux 7/8 USB stay live inputs)")
+        }
         (p, _) if p.starts_with("/config/userctrl") => NoAudio("surface assignable controls"),
         (p, _) if p.starts_with("/config/dp48") => NoAudio("DP48 personal mixer setup"),
         ("/outputs/p16/[01-16]/iQ", _) => NoAudio("Turbosound iQ speaker remote control"),

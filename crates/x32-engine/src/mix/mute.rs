@@ -7,10 +7,15 @@
 //! (the DCA mute switch) is OFF [O][S][I]. DCA faders scale the member's fader ([`MuteState::dca_gain`],
 //! the product of all assigned DCAs, i.e. the sum in dB) and act on `POST` only.
 //!
+//! `/config/mono/link` ("M/C depends on Main LR", X065): the M/C strip is also muted while main
+//! LR is ([`MuteState::mc_link`]); its level follows the main LR fader in the composer
+//! ([`super::MixLogic`]), like a DCA [S: forum reports; mute: I].
+//!
 //! X038 (DCA / mute groups / solo) extends this type (e.g. mute-safe, solo-in-place) rather than
 //! adding a second computation.
 
 use crate::routing::addr::MUTE_STRIPS;
+use crate::topology::MATRICES;
 
 /// Number of strips with a mute ([`crate::routing::addr::mute_index`] order: 48 input strips,
 /// 16 busses, main LR, M/C, 6 matrices).
@@ -19,6 +24,10 @@ pub const STRIPS: usize = MUTE_STRIPS;
 pub const DCAS: usize = 8;
 /// Mute groups.
 pub const MUTE_GROUPS: usize = 6;
+/// Main LR's index ([`crate::routing::addr::mute_index`] order).
+pub const MAIN: usize = STRIPS - MATRICES - 2;
+/// M/C's index.
+pub const MC: usize = MAIN + 1;
 
 /// Everything the effective mute and the DCA gain depend on (raw console state).
 #[derive(Debug, Clone, PartialEq)]
@@ -35,6 +44,8 @@ pub struct MuteState {
     pub dca_muted: u8,
     /// Linear gain of each DCA fader.
     pub dca_gain: [f32; DCAS],
+    /// `/config/mono/link` ON: M/C follows main LR's mute (and fader, in the composer).
+    pub mc_link: bool,
 }
 
 impl Default for MuteState {
@@ -46,14 +57,22 @@ impl Default for MuteState {
             groups: 0,
             dca_muted: 0,
             dca_gain: [1.0; DCAS],
+            mc_link: false,
         }
     }
 }
 
 impl MuteState {
-    /// Effective mute of strip `i`. RT-safe.
+    /// Effective mute of strip `i`: its own ([`MuteState::own_muted`]), and for M/C with
+    /// [`MuteState::mc_link`] also main LR's. RT-safe.
     #[inline]
     pub fn muted(&self, i: usize) -> bool {
+        self.own_muted(i) || (i == MC && self.mc_link && self.own_muted(MAIN))
+    }
+
+    /// Strip `i`'s own mute: `mix/on` OFF, an active mute group or a muted DCA. RT-safe.
+    #[inline]
+    pub fn own_muted(&self, i: usize) -> bool {
         !self.on[i] || self.mgrp[i] & self.groups != 0 || self.dca[i] & self.dca_muted != 0
     }
 
@@ -103,5 +122,24 @@ mod tests {
         m.dca_gain[2] = 0.25;
         assert_eq!(m.dca_gain(3), 0.125);
         assert_eq!(m.dca_gain(4), 1.0);
+    }
+
+    #[test]
+    fn mc_link_follows_main_mute() {
+        let mut m = MuteState::default();
+        m.on[MAIN] = false;
+        assert!(m.muted(MAIN) && !m.muted(MC));
+        m.mc_link = true;
+        assert!(m.muted(MC));
+        assert!(!m.own_muted(MC));
+        m.on[MAIN] = true;
+        m.mgrp[MAIN] = 1;
+        m.groups = 1;
+        assert!(m.muted(MC));
+        m.groups = 0;
+        assert!(!m.muted(MC));
+        // M/C's own mute never mutes main LR
+        m.on[MC] = false;
+        assert!(!m.muted(MAIN));
     }
 }

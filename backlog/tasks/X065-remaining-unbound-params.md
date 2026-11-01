@@ -2,10 +2,10 @@
 id: X065
 title: Bind remaining audio params (mono/link, solo masterctrl/mute, tape gains)
 stage: S3
-status: todo
-owner: -
+status: in_progress
+owner: agent-X065
 depends: [X03C]
-branch: -
+branch: task/X065
 ---
 
 ## Goal
@@ -18,3 +18,11 @@ autoplay (USB player/recorder gains). Regenerate the coverage table (X03C_WRITE_
 
 ## Log
 - 2026-11-01 coordinator: created from X03C.
+- 2026-11-01 agent-X065: started. Research: `masterctrl` = X32-Edit "Use Master Fader" (solo option labels in the
+  X32-Edit 4.4.1 binary: Exclusive (last), Solo follows Select, Select follows Solo, Channel/Mixbus/DCA Solo AFL,
+  Use DIM for PFL, Use Master Fader); X32 manual 7.10.1 "allows the Main Fader/mute button to control the solo/mon
+  output", preliminary manual: "master output level cannot be changed in this mode". `mute` = monitor mute
+  (X32-Mix monitor tab). `mono/link` = Setup/Global link prefs "M/C depends on Main LR": main LR fader acts as a
+  DCA on M/C (forum reports; mute [I]). `tape gainL/R` = USB recorder input trim L/R (manual 7.11.2), `autoplay`
+  = USB player plays the next track (7.11.1) -> no audio effect. Implemented in MuteState (mc_link), MixLogic
+  (MonoLink, main hold), MonitorLogic (MasterCtrl, Mute), OutputRouter (REC_GAIN); reference test steps added.

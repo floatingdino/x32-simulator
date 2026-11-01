@@ -96,7 +96,7 @@ fn rivers_composer_matches_reference_and_routing_mutes() {
     let lines = rivers_lines();
     set(&st, &lines.iter().map(String::as_str).collect::<Vec<_>>());
 
-    let steps: [&[&str]; 4] = [
+    let steps: [&[&str]; 7] = [
         &[],
         &[
             "/dca/1 ON",
@@ -116,6 +116,14 @@ fn rivers_composer_matches_reference_and_routing_mutes() {
             "/ch/01/mix/mono ON",
             "/bus/03/mix ON +0.0 ON -30 ON -3.0",
         ],
+        // X065: M/C depends on main LR (fader like a DCA, main mute mutes M/C)
+        &[
+            "/config/mono LCR ON",
+            "/main/m/mix ON -6.0",
+            "/main/st/mix OFF -3.0 +0",
+        ],
+        &["/main/st/mix ON -3.0 +0"],
+        &["/config/mono LCR OFF"],
     ];
     for (k, lines) in steps.iter().enumerate() {
         set(&st, lines);
@@ -132,7 +140,7 @@ fn rivers_composer_matches_reference_and_routing_mutes() {
             // one effective mute: composer == routing +M == reference
             assert_eq!(get(node, param::MUTE) == 1.0, routing_muted, "{ctx}");
             assert_eq!(routing_muted, r.muted(&pre), "{ctx}");
-            let fader = r.gain(&format!("{pre}/mix/fader")) * r.dca_gain(&pre);
+            let fader = r.fader(&pre);
             close(get(node, param::FADER), fader, &format!("{ctx} fader"));
             let mono_strip = i < INPUT_STRIPS + BUSES;
             if mono_strip {

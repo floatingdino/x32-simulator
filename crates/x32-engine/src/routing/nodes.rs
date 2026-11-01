@@ -5,7 +5,7 @@
 
 use crate::graph::{NodeIo, ProcessCtx, Processor};
 use crate::params::ParamMsg;
-use crate::topology::{EXT_AES50B_IN, EXT_LOCAL_IN};
+use crate::topology::{EXT_AES50B_IN, EXT_LOCAL_IN, OUT_REC};
 
 use super::table::{RoutingTable, ROUTED_INPUTS};
 use super::RoutingReader;
@@ -124,10 +124,18 @@ impl Processor for InputRouter {
 /// the old to the new read position across one block (no click, no pitch sweep). Parameters
 /// (block `MIX`): [`OutputRouter::DELAY_ON`] `+ k` (0/1), [`OutputRouter::DELAY_MS`] `+ k` (ms)
 /// for `/outputs/main/k+1`.
+///
+/// **USB recorder trim** (X065, `/config/tape/gainL|gainR`, -6..+24 dB: "the input trim for the
+/// currently selected channel of the stereo recorder", X32 manual 7.11.2): outputs
+/// [`OUT_REC`] L / R are also x [`OutputRouter::REC_GAIN`] `+ 0/1` (linear), ramped over one
+/// block on change.
 pub struct OutputRouter {
     reader: RoutingReader,
     last: Box<[(u16, f32)]>,
     delay: Option<Delays>,
+    /// USB recorder trim: target and last applied gain, L / R.
+    rec: [f32; 2],
+    rec_applied: [f32; 2],
 }
 
 /// Longest output delay (`/outputs/main/NN/delay/time` 0.3..500 ms).
@@ -198,6 +206,8 @@ impl OutputRouter {
             reader,
             last: vec![(super::table::NONE, 0.0); outputs].into(),
             delay: None,
+            rec: [1.0; 2],
+            rec_applied: [1.0; 2],
         }
     }
 
@@ -225,6 +235,8 @@ impl OutputRouter {
     pub const DELAY_ON: u16 = 0;
     /// Parameter (block `MIX`) of delayed output 0's delay time in ms.
     pub const DELAY_MS: u16 = 64;
+    /// Parameter (block `MIX`) of the USB recorder L trim (linear; `+ 1` = R).
+    pub const REC_GAIN: u16 = 128;
 
     /// Target delay of delayed output `k` in samples (0 = off).
     pub fn delay_samples(&self, k: usize) -> usize {
@@ -270,6 +282,21 @@ impl Processor for OutputRouter {
                 }
             }
         }
+        // USB recorder input trim (ramped)
+        let outs = io.outputs();
+        for c in 0..2 {
+            let (g0, g1) = (self.rec_applied[c], self.rec[c]);
+            self.rec_applied[c] = g1;
+            let j = OUT_REC + c;
+            if g0 == 1.0 && g1 == 1.0 || (j + 1) * n > outs.len() {
+                continue;
+            }
+            let o = &mut outs[j * n..(j + 1) * n];
+            let step = (g1 - g0) / n.max(1) as f32;
+            for (i, v) in o.iter_mut().enumerate() {
+                *v *= g0 + step * (i + 1) as f32;
+            }
+        }
         if let Some(d) = self.delay.as_mut() {
             // the first output carrying /outputs/main/k+1 runs line k, later ones copy it
             let mut first = [usize::MAX; MAX_DELAY_LINES];
@@ -303,6 +330,12 @@ impl Processor for OutputRouter {
         else {
             return;
         };
+        if (Self::REC_GAIN..Self::REC_GAIN + 2).contains(&param) {
+            if value.is_finite() {
+                self.rec[(param - Self::REC_GAIN) as usize] = value.max(0.0);
+            }
+            return;
+        }
         let Some(d) = self.delay.as_mut() else {
             return;
         };
