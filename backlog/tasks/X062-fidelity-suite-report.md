@@ -2,7 +2,7 @@
 id: X062
 title: Fidelity suite + report
 stage: S6
-status: review
+status: done
 owner: agent-X062
 depends: [X03C]
 branch: task/X062
@@ -45,3 +45,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   Tests: `make check` OK (1:44); `make check-full` OK (4:50; adds ~2 min of kit renders); `make doc` OK. Fast kit tests 6 (<6 s each in dev), fidelity_all_sampled ~3 s.
   Human actions (no console here): run the quick tier per tools/verify-hardware/README.md, then `verify.sh analyse ... --update-doc` and commit the Results block.
   Proposed follow-ups: (1) kit scenes for combination FX and PIT (needs a pitch metric) / modulation (LFO rate metric); (2) an OSC `push` subcommand to recall kit scenes without a USB stick (`/-action/goscene` or line-by-line OSC); (3) meter-word capture (`/meters/10`, `/14`) during the kit run for item 34; (4) adopt fitted values into the models once a run exists (EQ discretisation, dyn constants).
+- 2026-11-01 coordinator: merged (make check passes). 91 PASS / 0 FAIL / 179 UNVERIFIED (hardware).
