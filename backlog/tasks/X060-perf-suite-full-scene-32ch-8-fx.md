@@ -23,3 +23,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 coordinator (from X021, see docs/research/engine.md): choose worker count from measured load: 7 workers have worse paced p99 than 3-5 on light graphs.
 - 2026-11-01 coordinator (from X023, docs/research/routing.md): re-run console bench: graph now 6 levels after X023.
 - 2026-11-01 coordinator (from X03A, engine.md contract): tests/deadline.rs is load-sensitive (failed once with many agents building); make it robust or #[ignore] in make check with a sampled variant.
+- 2026-11-01 coordinator (from X035, engine.md + assembly/): full-scene (all channel/bus blocks on, FX bypassed) measured: serial 99 µs (7.4%), 5 workers paced p99 47 µs (3.6%); 7 workers worse than 5.

@@ -214,6 +214,11 @@ pub struct GraphBuilder {
 }
 
 impl GraphBuilder {
+    /// Samples per channel per cycle of the graph being built.
+    pub fn block_size(&self) -> usize {
+        self.block_size
+    }
+
     /// New builder with `num_external` external input channels.
     pub fn new(block_size: usize, sample_rate: f32, num_external: u32) -> Self {
         Self {

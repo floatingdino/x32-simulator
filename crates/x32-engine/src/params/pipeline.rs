@@ -324,6 +324,22 @@ impl ParamPipeline {
                 }
             }
             Kind::Selector { inst } => self.select(procs, inst as usize, raw),
+            Kind::Fanout {
+                first,
+                count,
+                table,
+            } => {
+                let value = self.map.values.decode(table, raw);
+                for k in first..first + count {
+                    let t = self.map.fanout[k as usize];
+                    let msg = ParamMsg::Set {
+                        block: t.block,
+                        param: t.param,
+                        value,
+                    };
+                    self.send(procs, t.node, msg);
+                }
+            }
             Kind::Send { group, part, table } => {
                 let g = group as usize;
                 match part {

@@ -80,6 +80,21 @@ pub(crate) enum Kind {
         part: SendPart,
         table: TableRef,
     },
+    /// One parameter delivered to several `(node, block, param)` targets
+    /// (`fanout[first..first + count]`, X035: link flags, see [`ParamMapBuilder::bind_fanout`]).
+    Fanout {
+        first: u32,
+        count: u32,
+        table: TableRef,
+    },
+}
+
+/// One target of a fan-out binding.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FanTarget {
+    pub node: u32,
+    pub block: u8,
+    pub param: u16,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -166,6 +181,7 @@ pub struct ParamMap {
     pub(crate) insts: Box<[ModelInst]>,
     pub(crate) fx: FxTable,
     pub(crate) groups: Box<[SendGroup]>,
+    pub(crate) fanout: Box<[FanTarget]>,
     pub(crate) values: ValueTables,
     /// x32-model id of every mirrored target (parallel to the mirror arrays).
     pub(crate) mirror_ids: Box<[ParamId]>,
@@ -203,6 +219,10 @@ impl ParamMap {
         let p = match b.kind {
             Kind::Plain { param, .. } => Some(param),
             Kind::Target { pos, .. } => Some(TARGET_BASE + pos),
+            Kind::Fanout { first, .. } => {
+                let t = self.fanout[first as usize];
+                return Some((NodeId(t.node), t.block, Some(t.param)));
+            }
             Kind::Selector { .. } | Kind::Send { .. } => None,
         };
         Some((NodeId(b.node), b.block, p))
@@ -212,7 +232,9 @@ impl ParamMap {
     pub fn plain_value(&self, id: ParamId, raw: i32) -> Option<f32> {
         let b = *self.node_map.get(id.index())?;
         match self.bindings.get(b as usize)?.kind {
-            Kind::Plain { table, .. } => Some(self.values.decode(table, raw)),
+            Kind::Plain { table, .. } | Kind::Fanout { table, .. } => {
+                Some(self.values.decode(table, raw))
+            }
             _ => None,
         }
     }
@@ -230,6 +252,7 @@ pub struct ParamMapBuilder {
     bindings: Vec<Binding>,
     insts: Vec<ModelInst>,
     groups: Vec<SendGroup>,
+    fanout: Vec<FanTarget>,
     values: ValueTablesBuilder,
     mirror_ids: Vec<ParamId>,
     bound: Vec<ParamId>,
@@ -251,6 +274,7 @@ impl ParamMapBuilder {
             bindings: Vec::new(),
             insts: Vec::new(),
             groups: Vec::new(),
+            fanout: Vec::new(),
             values: ValueTablesBuilder::new(schema),
             mirror_ids: Vec::new(),
             bound: Vec::new(),
@@ -315,6 +339,43 @@ impl ParamMapBuilder {
                 node: node.0,
                 block,
                 kind: Kind::Plain { param, table },
+            },
+        )
+    }
+
+    /// Bind parameter `path` to several targets `(node, block, param)` at once, each receiving
+    /// `conv` of its engineering value (e.g. `/config/chlink/1-2` -> ch 1 and ch 2, or
+    /// `/config/linkcfg/dyn` -> every channel). Changes reach every target in the same cycle.
+    pub fn bind_fanout(
+        &mut self,
+        path: &str,
+        targets: &[(NodeId, u8, u16)],
+        conv: Conv,
+    ) -> Result<(), BindError> {
+        let id = self.lookup(path)?;
+        let def = self.numeric_def(id)?;
+        let table = self.values.table(def, conv);
+        let first = self.fanout.len() as u32;
+        for &(node, block, param) in targets {
+            debug_assert!(param < TARGET_BASE);
+            self.max_node = self.max_node.max(node.0 as usize + 1);
+            self.fanout.push(FanTarget {
+                node: node.0,
+                block,
+                param,
+            });
+        }
+        let node = targets.first().map_or(0, |t| t.0 .0);
+        self.bind(
+            id,
+            Binding {
+                node,
+                block: targets.first().map_or(0, |t| t.1),
+                kind: Kind::Fanout {
+                    first,
+                    count: targets.len() as u32,
+                    table,
+                },
             },
         )
     }
@@ -466,6 +527,7 @@ impl ParamMapBuilder {
             insts: self.insts.into(),
             fx: FxTable::new(self.schema),
             groups: self.groups.into(),
+            fanout: self.fanout.into(),
             values: self.values.build(),
             mirror_ids: self.mirror_ids.into(),
             bound: self.bound.into(),
