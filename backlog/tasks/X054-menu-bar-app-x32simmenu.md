@@ -55,7 +55,7 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   exactly what the Swift writer produces, parsed by the new Rust test `x32_hostio::config::tests::
   parses_x32simmenu_output`.
   Also: `audio::tests::driver_rivers_soundcheck_mix_reaches_host_output` was flaky under machine load (load
-  average ~20 from parallel agents; fails ~1 in 5 on main too, bridge not Running after a fixed 1.5 s); it now
+  average ~20 from parallel agents; failed 1 in 5 runs with the xruns change reverted, so not caused by it: bridge not Running after a fixed 1.5 s); it now
   waits until every bridge runs (max 8 s).
   **Files**: apps/X32SimMenu/** (Package.swift, Info.plist.in, build.sh, smoke.sh, Sources/X32SimCore/*,
   Sources/X32SimMenu/*, Tests/X32SimCoreTests/X32SimCoreTests.swift), Makefile (`app`), apps/x32-sim/src/
