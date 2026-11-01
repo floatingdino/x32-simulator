@@ -50,7 +50,14 @@ G_LOCAL = 0x10107C0E0
 INIT_TABLE = 0x10101CA88
 INIT_SIZE_TABLE = 0x10101CA48
 N_MODELS = 8
+# `SetupModuleTabbedComponent::processMessage` sets `_Xmdl` from the console's model string (/xinfo):
+MODELS = ["X32", "M32", "M32R", "X32C", "X32P", "T8", "X32RACK", "X32CORE"]  # "M32C" -> 8: no init table
+# `_binary_20`: the console's own "# default system preferences" (/-prefs) file. X32-Edit embeds it but
+# never references it; x32defaults.py applies it to /-prefs as the console's power-on preferences.
+SYSPREFS = "_binary_20"
 
+CURPATH = 0x101067A60         # juce::String curpath (Preset::run reads it)
+JUCE_EMPTY_TEXT = 0x101062150  # juce::emptyString + 0x10: the text of an empty juce::String
 BUFSZ = 100000            # every saver uses a 100000-byte buffer (0x186a0)
 
 
@@ -180,7 +187,9 @@ class FileEmu(x32tree.Tree):
         sb = self.child(self.local, "scenes", "savebits")
         for i, k in enumerate(self.kids(sb)):
             self.set_int_raw(k, 1 if filters is None else int(filters.get(i, 0)))
-        self.set_node(self.show_item("snippet", idx), f'"{name}"')
+        # the new snippet's name is taken from X32-Edit's local name field (local/scenes +0x498)
+        np = e.u64(e.u64(self.local + 0x78) + 0x498)
+        e.call(e.sym["__ZN6Cparam9setStringEPKci"], np, e.wstr(name), len(name))
         this = e.malloc(0x1000)
         e.uc.mem_write(this + 0x4F8, struct.pack("<Q", self.pc_show))
         e.uc.mem_write(this + 0x514, struct.pack("<i", idx))
@@ -203,6 +212,8 @@ class FileEmu(x32tree.Tree):
                 self.set_node(self.show_item(kind, idx), vals)
         this = e.malloc(0x1000)
         e.uc.mem_write(this + 0x340, struct.pack("<Q", self.fio))
+        # `curpath` (a juce::String global) must point at string data; use juce::String's empty text
+        e.uc.mem_write(CURPATH, struct.pack("<Q", JUCE_EMPTY_TEXT))
         return self.capture("__ZN6Preset3runEv", this)
 
     def _savenode2file(self, node, strip):
@@ -254,21 +265,35 @@ class FileEmu(x32tree.Tree):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--app", required=True)
-    ap.add_argument("--out", required=True, help="directory for the sample files")
+    ap = argparse.ArgumentParser(description="Write emulator-produced sample files of every X32-Edit format.")
+    ap.add_argument("--app", required=True, help="X32-Edit.app (or the Mach-O inside it)")
+    ap.add_argument("--out", required=True, help="directory for the sample files (fixtures/formats)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
-    f = FileEmu(a.app)
-    rej = f.load_init(0)
-    print(f"init (model 0): {len(rej)} lines not in the X32-Edit tree")
 
     def w(name, data):
         open(os.path.join(a.out, name), "wb").write(data)
-        print(f"{name}: {len(data)} bytes, {data.count(b'\n')} lines")
+        print(f"{name}: {len(data)} bytes, {data.count(10)} lines")
 
-    w("init.scn", f.scene_file(0, '"Init" "power-on defaults" %000000000 1'))
-    print(f.snippet_filter_names())
+    f = FileEmu(a.app)
+    f.load_init(0)
+    # a few edits so the samples are not all-default
+    for line in ('/ch/01/config "Kick" 1 RD 1', '/ch/01/eq ON', '/ch/01/eq/1 LShv 80 +3.00 2.0',
+                 '/ch/02/config "Snare" 1 YE 2', '/ch/01/mix ON -10.0 ON +0 OFF   -oo'):
+        f.parse_line(line)
+    w("sample.scn", f.scene_file(0, '"Sample" "x32files.py" %000000101 1'))
+    # snippet: event types 1+2 (bits 0,1) for channels 1+2 (filters 27,28)
+    names = f.snippet_filter_names()
+    ch0 = names.index("channels")
+    w("sample.snp", f.snippet_file(1, "Ch1-2 cfg", {0: 1, 1: 1, ch0: 1, ch0 + 1: 1}))
+    w("sample.shw", f.show_file(
+        cues=[(0, '100 "Intro" 0 0 -1 0 1 0 0'), (1, '110 "Verse" 0 0 1 0 1 0 0')],
+        scenes=[(0, '"Sample" "x32files.py" %000000101 1')]))
+    w("sample.chn", f.lib_preset(0, 4, "Kick", 0))
+    w("sample.efx", f.lib_preset(1, 5, "Hall", 2))
+    w("sample.rou", f.lib_preset(2, 6, "Default IO"))
+    w("sample-fxwindow.efx", f.fxwindow_file(2))
+    w("sample.bnk", f.bank_file(1))
 
 
 if __name__ == "__main__":

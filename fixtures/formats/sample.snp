@@ -1,0 +1,7 @@
+#4.0# "Ch1-2 cfg" 3 3 0 0 1                                                                                                    
+/ch/01/preamp +0.0 OFF OFF 24  20
+/ch/01/delay OFF   0.3
+/ch/01/config "Kick" 1 RD 1
+/ch/02/preamp +0.0 OFF OFF 24  20
+/ch/02/delay OFF   0.3
+/ch/02/config "Snare" 1 YE 2
