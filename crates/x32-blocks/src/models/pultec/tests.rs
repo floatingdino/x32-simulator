@@ -74,7 +74,10 @@ fn transformer_is_unity_at_1k_and_within_1db_20_to_20k() {
         assert!(d1k.abs() < 0.01, "{u:?}: transformer at 1 kHz {d1k:.4} dB");
         for f in grid().filter(|&f| (20.0..=20_000.0).contains(&f)) {
             let d = on.core().magnitude_db(f) - off.core().magnitude_db(f);
-            assert!(d.abs() < 1.0 && d <= 0.01, "{u:?}: transformer at {f:.0} Hz {d:.3} dB");
+            assert!(
+                d.abs() < 1.0 && d <= 0.01,
+                "{u:?}: transformer at {f:.0} Hz {d:.3} dB"
+            );
         }
     }
 }
@@ -113,9 +116,17 @@ fn transformer_lf_thd_at_minus_10_dbfs() {
     for (u, xf) in [(Unit::Eq1, E1_XF), (Unit::Eq5, E5_XF)] {
         for f in [30.0, 50.0, 100.0] {
             let t = thd(&mut unit(u, &[]), f, a);
-            assert!(t > 0.001 && t < 0.01, "{u:?} {f} Hz: THD {:.3} %", t * 100.0);
+            assert!(
+                t > 0.001 && t < 0.01,
+                "{u:?} {f} Hz: THD {:.3} %",
+                t * 100.0
+            );
             let t_off = thd(&mut unit(u, &[(xf, 0.0)]), f, a);
-            assert!(t_off < 1e-4, "{u:?} {f} Hz Transf OFF: {:.4} %", t_off * 100.0);
+            assert!(
+                t_off < 1e-4,
+                "{u:?} {f} Hz Transf OFF: {:.4} %",
+                t_off * 100.0
+            );
         }
         let t1k = thd(&mut unit(u, &[]), 1000.0, a);
         assert!(t1k < 5e-4, "{u:?} 1 kHz: THD {:.4} %", t1k * 100.0);
@@ -169,7 +180,11 @@ fn ranges_match_published_hardware_at_every_step() {
         check(&format!("EQ1 high atten {f} Hz"), -a, 16.0);
     }
     for &lf in &EQ5_LO_FREQS {
-        let b = db(Unit::Eq5, &[(E5_XF, 0.0), (E5_LF, lf), (E5_LB, 10.0)], lf as f64);
+        let b = db(
+            Unit::Eq5,
+            &[(E5_XF, 0.0), (E5_LF, lf), (E5_LB, 10.0)],
+            lf as f64,
+        );
         check(&format!("EQ5 low peak {lf} Hz"), b, 10.0);
     }
     for &mf in &EQ5_MID_FREQS {
@@ -192,9 +207,16 @@ fn controls_are_monotonic() {
         let v = k as f32;
         let b = db(Unit::Eq1, &[(E1_XF, 0.0), (E1_LF, 60.0), (E1_LB, v)], 60.0);
         let a = db(Unit::Eq1, &[(E1_XF, 0.0), (E1_LF, 60.0), (E1_LA, v)], 60.0);
-        let d = db(Unit::Eq5, &[(E5_XF, 0.0), (E5_MF, 1000.0), (E5_MD, v)], 1000.0);
+        let d = db(
+            Unit::Eq5,
+            &[(E5_XF, 0.0), (E5_MF, 1000.0), (E5_MD, v)],
+            1000.0,
+        );
         if k > 0 {
-            assert!(b > prev.0 && a < prev.1 && d < prev.2, "knob {v}: {b} {a} {d}");
+            assert!(
+                b > prev.0 && a < prev.1 && d < prev.2,
+                "knob {v}: {b} {a} {d}"
+            );
         }
         prev = (b, a, d);
     }
@@ -214,7 +236,11 @@ fn simultaneous_boost_and_atten_make_the_shelf_with_dip() {
         let att = unit(Unit::Eq1, &[base[0], base[1], (E1_LA, 10.0)]);
         let h = |m: &Shell<Xtec>, f: f64| m.core().magnitude_db(f);
         // shelf boost well below the selected frequency
-        assert!(h(&both, 10.0) > 10.0, "{lf}: {:.2} dB at 10 Hz", h(&both, 10.0));
+        assert!(
+            h(&both, 10.0) > 10.0,
+            "{lf}: {:.2} dB at 10 Hz",
+            h(&both, 10.0)
+        );
         // a dip of 3.5..6 dB above it, 3..12 x above the selected frequency
         let (fmin, gmin) = grid()
             .filter(|&x| x > f && x < 20.0 * f)
@@ -234,7 +260,10 @@ fn simultaneous_boost_and_atten_make_the_shelf_with_dip() {
         let dev = grid()
             .map(|x| (h(&both, x) - (h(&boost, x) + h(&att, x))).abs())
             .fold(0.0, f64::max);
-        assert!(dev > 3.0, "{lf}: trick = sum of parts (max dev {dev:.2} dB)");
+        assert!(
+            dev > 3.0,
+            "{lf}: trick = sum of parts (max dev {dev:.2} dB)"
+        );
     }
 }
 
@@ -248,10 +277,22 @@ fn hf_width_and_loading() {
             .fold(f64::MIN, f64::max)
     };
     let sharp = peak(&[(E1_XF, 0.0), (E1_HF, 10_000.0), (E1_HB, 10.0), (E1_HW, 0.0)]);
-    let broad = peak(&[(E1_XF, 0.0), (E1_HF, 10_000.0), (E1_HB, 10.0), (E1_HW, 10.0)]);
+    let broad = peak(&[
+        (E1_XF, 0.0),
+        (E1_HF, 10_000.0),
+        (E1_HB, 10.0),
+        (E1_HW, 10.0),
+    ]);
     assert!(sharp > broad + 4.0, "sharp {sharp:.2} broad {broad:.2}");
     let w = |set: &[(u16, f32)]| grid().filter(|&f| db(Unit::Eq1, set, f) > 6.0).count();
-    assert!(w(&[(E1_XF, 0.0), (E1_HF, 10_000.0), (E1_HB, 10.0), (E1_HW, 10.0)]) > w(&[(E1_XF, 0.0), (E1_HF, 10_000.0), (E1_HB, 10.0), (E1_HW, 0.0)]));
+    assert!(
+        w(&[
+            (E1_XF, 0.0),
+            (E1_HF, 10_000.0),
+            (E1_HB, 10.0),
+            (E1_HW, 10.0)
+        ]) > w(&[(E1_XF, 0.0), (E1_HF, 10_000.0), (E1_HB, 10.0), (E1_HW, 0.0)])
+    );
 }
 
 /// Every selector's tokens are numbers (`20`, `3k`, `1k5`), so the pipeline delivers Hz; they map
@@ -263,11 +304,21 @@ fn selector_values_map_to_the_schema_lists() {
     assert_eq!(nearest(&EQ5_MID_FREQS, 1500.0), 5);
     for t in ["P1A", "PQ5"] {
         let s = TypeSpec::by_token(t).unwrap();
-        for p in s.params.iter().filter(|p| p.is_enum() && p.tokens().len() > 2) {
-            assert!(p.values(100).all(|v| v >= 20.0), "{t} {}: selectors arrive in Hz", p.name);
+        for p in s
+            .params
+            .iter()
+            .filter(|p| p.is_enum() && p.tokens().len() > 2)
+        {
+            assert!(
+                p.values(100).all(|v| v >= 20.0),
+                "{t} {}: selectors arrive in Hz",
+                p.name
+            );
         }
     }
-    let a = unit(Unit::Eq1, &[(E1_LF, 100.0), (E1_LB, 5.0)]).core().design_now();
+    let a = unit(Unit::Eq1, &[(E1_LF, 100.0), (E1_LB, 5.0)])
+        .core()
+        .design_now();
     let mut q = [UNITY; SECTIONS];
     network::design_eq1(
         &Ctx::new(FS),
@@ -284,7 +335,9 @@ fn selector_values_map_to_the_schema_lists() {
         &mut q,
     );
     assert_eq!(a, q, "P1A defaults + LoFreq 100 + LoBoost 5");
-    let b = unit(Unit::Eq5, &[(E5_LF, 700.0), (E5_MF, 2000.0), (E5_MD, 3.0)]).core().design_now();
+    let b = unit(Unit::Eq5, &[(E5_LF, 700.0), (E5_MF, 2000.0), (E5_MD, 3.0)])
+        .core()
+        .design_now();
     network::design_eq5(
         &Ctx::new(FS),
         &Eq5Knobs {

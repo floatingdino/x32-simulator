@@ -175,7 +175,6 @@ fn bilin_par(k: f32, fs4: f32, num: [f32; 3], den: [f32; 3]) -> (f32, f32, f32) 
     (f, g, q)
 }
 
-
 /// `Cbiquad::hqpeq(f, g, q)`: Orfanidis peaking EQ (prescribed Nyquist gain, G0 = 1) with WING's Q -> bandwidth
 /// map, a Q stretch above 13.9 kHz and a band-edge fold near Nyquist (wing-blocks `eq_alt/prims.rs`).
 fn hqpeq(ctx: &Ctx, f: f32, g: f32, q: f32) -> Bq {

@@ -278,8 +278,9 @@ impl Chain {
         let mut h = one;
         for sec in &self.secs {
             let c = &sec.t;
-            h = h * ((Complex::new(c[0], 0.0) + z1 * c[1] + z2 * c[2])
-                / (one + z1 * c[3] + z2 * c[4]));
+            h = h
+                * ((Complex::new(c[0], 0.0) + z1 * c[1] + z2 * c[2])
+                    / (one + z1 * c[3] + z2 * c[4]));
         }
         h
     }
@@ -601,13 +602,25 @@ impl Core for Xtec {
 /// A stereo unit of type `token` (`P1A` / `PQ5`). Allocates.
 pub fn stereo(unit: Unit, token: &str, fs: f64, max_block: usize) -> Shell<Xtec> {
     let spec = TypeSpec::by_token(token).expect("Pultec token");
-    Shell::new(ParamBank::new(spec), Xtec::new(unit, fs), true, fs, max_block)
+    Shell::new(
+        ParamBank::new(spec),
+        Xtec::new(unit, fs),
+        true,
+        fs,
+        max_block,
+    )
 }
 
 /// One half of dual type `token` (`P1A2` / `PQ5S`). Allocates.
 pub fn half(unit: Unit, token: &str, fs: f64, max_block: usize) -> Shell<Xtec> {
     let spec = TypeSpec::by_token(token).expect("Pultec token");
-    Shell::new(ParamBank::half(spec), Xtec::new(unit, fs), false, fs, max_block)
+    Shell::new(
+        ParamBank::half(spec),
+        Xtec::new(unit, fs),
+        false,
+        fs,
+        max_block,
+    )
 }
 
 /// Registry entry of `P1A` (Stereo Xtec EQ1).
