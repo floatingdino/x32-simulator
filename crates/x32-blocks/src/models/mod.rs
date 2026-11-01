@@ -21,6 +21,8 @@ pub static MODELS: &[ModelEntry] = &[
     reverb::ROOM,     // X041b
     reverb::CHAM,     // X041b
     reverb::PLAT,     // X041b
+    geq::TEQ,         // X041a
+    geq::TEQ2,        // X041a
     delay::DLY,       // X041d
     delay::THREE_TAP, // X041d
     delay::FOUR_TAP,  // X041d

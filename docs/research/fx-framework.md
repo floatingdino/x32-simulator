@@ -17,10 +17,10 @@ models.md 6-9, `data/schema/x32.json`; engine contract: engine.md "Contract for 
 | The 8-slot rack: `FxRack`, `FxSlotBlock` (FX node effect), `FxInsert` (strip insert handle) | `fx/rack.rs` |
 | Generic per-type harness + counting allocator | `fx/harness.rs` |
 | Registered models (`MODELS`), one `pub mod` per family | `models/mod.rs` |
-| Reference models GEQ (stereo) and GEQ2 (dual) | `models/geq.rs` |
+| Graphic EQ family GEQ, GEQ2, TEQ, TEQ2 (X040 reference, X041a) and the TruEQ solver thread | `models/geq/mod.rs`, `models/geq/truq.rs` |
 | Console wiring: `ConsoleBlocks` owns an `FxRack`; `build_console_fx` | `assembly/mod.rs` |
 | Tests | `tests/fx_rack.rs` (live path), `tests/fx_harness.rs`, `tests/fx_no_alloc.rs`, unit tests in each module |
-| Benches | `benches/fx_rack.rs` (framework), `benches/fx_geq.rs` (reference models) |
+| Benches | `benches/fx_rack.rs` (framework), `benches/fx_geq.rs` (graphic EQ family) |
 
 ## 2. The model contract (`FxModel`)
 
@@ -221,6 +221,9 @@ rack tests.
 | GEQ, 31 bands active, stereo | 9.2 µs (0.69 % of the period) |
 | GEQ, all flat (skip path) | 43 ns |
 | GEQ2 half, 31 bands, mono | 5.7 µs |
+| TEQ, 31 bands, stereo / TEQ2 half, mono (X041a) | 9.3 µs / 5.7 µs |
+| TEQ commit (closed form + post, control thread) | 0.7 µs |
+| TruEQ solve, solver thread: musical curve / alternating +-15 dB worst case | 22 µs / 0.95 ms |
 | rack send path (GEQ, level only) | 194 ns |
 | inline insert, stereo type on a mono strip | 240 ns |
 | dual halves on two strips (both) | 172 ns |
@@ -236,6 +239,8 @@ rack tests.
 * [I] split stereo inserts run one block late (section 6). Hardware check: insert a stereo LIM on a linked bus pair
   and compare the pair's latency with a dual type (`tools/verify-hardware`, X062).
 * [L] meter word layouts per type (protocol.md 12.6); the default writes GR gains to `/meters/10` words 0/1.
-* GEQ / GEQ2 use the WING STD proportional-Q law [H]; X041a owns verifying it and TEQ / TEQ2.
+* GEQ / GEQ2: constant-Q 1/3-octave bands (WING `hqpeq` divides the `4.32*10^(|g|/40)` argument by `10^(|g|/40)`;
+  the X040 model had passed it undivided). TEQ / TEQ2: WING TRU bells (Q 2.069) with internal gains solved off-RT
+  on a shared solver thread (`models/geq/truq.rs`). Both [H] for X32 (X041a Log: hardware items).
 * Follow-ups: delays (and later pitch / combos) onto the per-slot arena (section 6); X038 (monitor) may want the FX 5-8 outputs for
   solo of an inserted FX (currently silent).
