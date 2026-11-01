@@ -540,9 +540,19 @@ impl<const N: usize> ReverbCore<N> {
         let mut out_r = [0.0; N];
         let mut out_l2 = [0.0; N];
         let mut out_r2 = [0.0; N];
+        // rear taps (X041c): Hadamard rows 2 and 3 whitened by one sign vector, so the rear L / R taps
+        // are exactly orthogonal (WING's sign(71) / sign(89) correlate by -0.5 at N = 8) and within 0.25
+        // of the front taps at N = 8 and 16
+        let hrow = |k: usize, i: usize| {
+            if (k & i).count_ones() % 2 == 0 {
+                1.0
+            } else {
+                -1.0
+            }
+        };
         for i in 0..N {
-            out_l2[i] = sign(71, i) * norm;
-            out_r2[i] = sign(89, i) * norm;
+            out_l2[i] = sign(1, i) * hrow(2, i) * norm;
+            out_r2[i] = sign(1, i) * hrow(3, i) * norm;
             in_l[i] = sign(11, i) * norm;
             in_r[i] = sign(23, i) * norm;
             out_l[i] = sign(37, i) * norm;
@@ -1033,6 +1043,8 @@ impl<const N: usize> ReverbCore<N> {
             gm_i[i] = (self.gm[i] - gm0[i]) * inv;
         }
 
+        // no modulation and no size glide this block: the FDN reads whole samples (X041c, see below)
+        let int_reads = depth == 0.0 && depth_i == 0.0 && sc0 == sc1;
         let ms = self.fs * 0.001;
         let mut base = [0.0f32; N];
         let mut base_i = [0.0f32; N];
@@ -1132,20 +1144,29 @@ impl<const N: usize> ReverbCore<N> {
             let wn = (self.w + 1) & mask;
             depth += depth_i;
             let mut y = [0.0f32; N];
-            for i in 0..N {
-                base[i] += base_i[i];
-                // 3rd-order Lagrange through offsets m-1..m+2 (offset 0 = the frame being written: d >= 2)
-                let d = (base[i] + depth * self.lfo_s[i]).max(2.0);
-                let m = d as usize;
-                let f = d - m as f32;
-                let ym1 = fdn[(wn.wrapping_sub(m - 1) & mask) * N + i];
-                let y0 = fdn[(wn.wrapping_sub(m) & mask) * N + i];
-                let y1 = fdn[(wn.wrapping_sub(m + 1) & mask) * N + i];
-                let y2 = fdn[(wn.wrapping_sub(m + 2) & mask) * N + i];
-                let (fm1, f1, f2) = (f + 1.0, f - 1.0, f - 2.0);
-                y[i] = -ym1 * f * f1 * f2 * (1.0 / 6.0) + y0 * fm1 * f1 * f2 * 0.5
-                    - y1 * fm1 * f * f2 * 0.5
-                    + y2 * fm1 * f * f1 * (1.0 / 6.0);
+            if int_reads {
+                // static lines (X041c): integer reads are lossless (a fractional Lagrange read loses HF
+                // on every pass, which drains a frozen V-ROOM by ~0.25 dB/s)
+                for i in 0..N {
+                    let m = (base[i].round() as usize).max(2);
+                    y[i] = fdn[(wn.wrapping_sub(m) & mask) * N + i];
+                }
+            } else {
+                for i in 0..N {
+                    base[i] += base_i[i];
+                    // 3rd-order Lagrange through offsets m-1..m+2 (offset 0 = the frame being written: d >= 2)
+                    let d = (base[i] + depth * self.lfo_s[i]).max(2.0);
+                    let m = d as usize;
+                    let f = d - m as f32;
+                    let ym1 = fdn[(wn.wrapping_sub(m - 1) & mask) * N + i];
+                    let y0 = fdn[(wn.wrapping_sub(m) & mask) * N + i];
+                    let y1 = fdn[(wn.wrapping_sub(m + 1) & mask) * N + i];
+                    let y2 = fdn[(wn.wrapping_sub(m + 2) & mask) * N + i];
+                    let (fm1, f1, f2) = (f + 1.0, f - 1.0, f - 2.0);
+                    y[i] = -ym1 * f * f1 * f2 * (1.0 / 6.0) + y0 * fm1 * f1 * f2 * 0.5
+                        - y1 * fm1 * f * f2 * 0.5
+                        + y2 * fm1 * f * f1 * (1.0 / 6.0);
+                }
             }
             let aw = (self.ap_w + 1) & apm;
             self.ap_w = aw;

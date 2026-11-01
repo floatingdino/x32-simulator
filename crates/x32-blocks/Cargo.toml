@@ -53,3 +53,7 @@ harness = false
 [[bench]]
 name = "fx_dynfx"
 harness = false
+
+[[bench]]
+name = "fx_vintage"
+harness = false

@@ -12,6 +12,7 @@ pub mod dynfx; // X041h (family F8: DES DES2 WAVD LIM CMB CMB2)
 pub mod geq; // X040 reference (family F1: X041a)
 pub mod reverb; // X041b (family F2: Lexicon-style reverbs)
 pub mod vcomp; // X041j (family F10: vintage compressors)
+pub mod vintage; // X041c (family F3: VREV VRM GATE RVRS)
 
 /// Every implemented FX type (see the module docs). One line per model.
 pub static MODELS: &[ModelEntry] = &[
@@ -41,4 +42,8 @@ pub static MODELS: &[ModelEntry] = &[
     dynfx::LIM,       // X041h
     dynfx::CMB,       // X041h
     dynfx::CMB2,      // X041h
+    vintage::VREV,    // X041c
+    vintage::VRM,     // X041c
+    vintage::GATE,    // X041c
+    vintage::RVRS,    // X041c
 ];
