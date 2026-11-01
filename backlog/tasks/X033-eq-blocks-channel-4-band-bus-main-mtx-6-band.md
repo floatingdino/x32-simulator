@@ -2,7 +2,7 @@
 id: X033
 title: EQ blocks: channel 4-band, bus/main/mtx 6-band
 stage: S3
-status: review
+status: done
 owner: agent-X033
 depends: [X030, X004, X007]
 branch: task/X033
@@ -69,3 +69,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   does a 1-section crossover type (BU6/BU12/BS12) on mtx/main band 1 really mute band 2? (3) X035/X037: wrap
   `Eq` in a StripBlock adapter (EqKind per strip, Input for ch/auxin/fxrtn); (4) X016: power-on `eq/on` and
   band defaults (EqParams::defaults uses models.md 5.1 values, EQ off).
+- 2026-11-01 coordinator: merged (additive Cargo.toml union; make check passes).
