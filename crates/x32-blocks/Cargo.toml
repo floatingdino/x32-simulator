@@ -43,6 +43,10 @@ name = "fx_vcomp"
 harness = false
 
 [[bench]]
+name = "fx_reverb"
+harness = false
+
+[[bench]]
 name = "fx_delay"
 harness = false
 
