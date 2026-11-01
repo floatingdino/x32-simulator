@@ -276,3 +276,65 @@ fn rivers_lec2_on_vocal_channels_renders_plausible_gr() {
     assert!(grs[2].0 > grs[1].0 + 1.0, "PeakRed 62 > 48: {grs:?}");
     assert!(grs[1].1 > grs[0].1 + 1.0, "PeakRed 60 > 40: {grs:?}");
 }
+
+/// Every vintage-compressor line in the committed user scenes (`fixtures/*.scn`: Rivers.scn,
+/// rivers-reaper.scn, riversxsam.scn) parses into the type's positions, round-trips, and renders
+/// programme at a typical level with plausible gain reduction (finite, bounded, < 15 dB).
+#[test]
+fn fixture_scene_lines_render_plausibly() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+    let mut seen = 0;
+    for e in std::fs::read_dir(&dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().and_then(|x| x.to_str()) != Some("scn") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&p).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        for (i, l) in lines.iter().enumerate() {
+            let mut it = l.split_whitespace();
+            let (Some(addr), Some(tok)) = (it.next(), it.next()) else {
+                continue;
+            };
+            let is_fx = addr.starts_with("/fx/") && addr.matches('/').count() == 2;
+            if !is_fx || !["FAC", "FAC1M", "FAC2", "LEC", "LEC2", "ULC", "ULC2"].contains(&tok) {
+                continue;
+            }
+            let spec = TypeSpec::by_token(tok).unwrap();
+            let par = lines[i + 1..]
+                .iter()
+                .find(|x| x.starts_with(&format!("{addr}/par ")))
+                .unwrap();
+            let vals: Vec<f32> = par
+                .split_whitespace()
+                .skip(1)
+                .take(spec.len())
+                .enumerate()
+                .map(|(k, v)| match spec.params[k].tokens() {
+                    t if !t.is_empty() && v.parse::<f32>().is_err() => {
+                        t.iter().position(|x| *x == v).unwrap() as f32
+                    }
+                    _ => v.parse().unwrap(),
+                })
+                .collect();
+            let mut m = build(tok);
+            for (k, &v) in vals.iter().enumerate() {
+                m.set_param(k as u16, v);
+            }
+            m.commit();
+            for (k, &v) in vals.iter().enumerate() {
+                assert_eq!(m.param(k as u16), Some(v), "{p:?} {addr} #{k}");
+            }
+            let (a, b, _) = rivers_gr(tok, &vals, -18.0);
+            assert!(
+                a < 15.0 && b < 15.0,
+                "{p:?} {addr} {tok}: GR {a:.1} / {b:.1}"
+            );
+            seen += 1;
+        }
+    }
+    assert!(
+        seen >= 4,
+        "expected the Rivers scenes' FAC2 / LEC2 lines, saw {seen}"
+    );
+}
