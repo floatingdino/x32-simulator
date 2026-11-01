@@ -22,3 +22,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 coordinator: created.
 - 2026-11-01 coordinator (from X021, see docs/research/engine.md): daemon has no status.json/control socket yet: fork from wing apps/wing-sim.
 - 2026-11-01 coordinator (from X022): drive the daemon via control.sock (ping/status/devices/reload-hostio/hostio-off/quit), write <state-dir>/hostio.toml; status schema fixtures/control/status.json.
+- 2026-11-01 coordinator (from X012): show status.json osc.addr and osc.xremote_clients.

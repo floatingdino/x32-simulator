@@ -2,7 +2,7 @@
 id: X012
 title: OSC server UDP 10023 (get/set/node/subscriptions)
 stage: S1
-status: review
+status: done
 owner: agent-X012
 depends: [X010, X002]
 branch: task/X012
@@ -69,3 +69,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   a temp --state-dir and --no-hostio (never touches the user's control socket) and checks status.json `osc`.
   Cargo.lock taken from main (rebuilt). make check passes; clippy clean for linux-gnu/windows-msvc.
   Follow-up for X054: the menu app may show `osc.xremote_clients` / `osc.addr` (field optional).
+- 2026-11-01 coordinator: merged after main re-merge (make check passes).
