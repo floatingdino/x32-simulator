@@ -463,8 +463,8 @@ impl Ultimo {
                 }
             }
             None => {
-                for i in 0..n {
-                    self.pre[0][i] = l[i] * self.drive.tick();
+                for (p, &x) in self.pre[0][..n].iter_mut().zip(l.iter()) {
+                    *p = x * self.drive.tick();
                 }
             }
         }
@@ -696,14 +696,12 @@ mod tests {
 
     #[test]
     fn static_curves_per_ratio_incl_all() {
-        let mut slopes = Vec::new();
-        for ri in 0..4 {
+        for (ri, ratio) in RATIOS.iter().enumerate() {
             let m = model(&[(1, -33.0), (2, -21.0), (5, ri as f32)]);
             let c = m.core();
             // far above the knee: slope 1/ratio
             let s = (c.static_out_db(20.0) - c.static_out_db(10.0)) / 10.0;
-            assert!((s - 1.0 / RATIOS[ri]).abs() < 1e-3, "{ri}: {s}");
-            slopes.push(s);
+            assert!((s - 1.0 / ratio).abs() < 1e-3, "{ri}: {s}");
         }
         // ALL: rolled-over dip (output falls just above threshold), then ~20:1
         let m = model(&[(1, -33.0), (2, -21.0), (5, 4.0)]);

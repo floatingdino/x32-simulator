@@ -37,3 +37,7 @@ harness = false
 [[bench]]
 name = "fx_geq"
 harness = false
+
+[[bench]]
+name = "fx_vcomp"
+harness = false
