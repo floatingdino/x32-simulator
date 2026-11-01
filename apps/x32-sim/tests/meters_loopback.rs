@@ -171,6 +171,73 @@ fn subscribed_meters_reflect_engine_levels() {
     assert_eq!(i16::from_le_bytes([b16[4], b16[5]]), 32767);
 }
 
+/// X039: the RTA follows `/-action/setrtasrc` (what X32-Edit sends when its RTA window or the
+/// channel EQ picks a source): ch 1 pre EQ carries the 1 kHz dummy tone (0.1 peak), so
+/// `/meters/15` peaks in band 57 (1.01 kHz) at about -20 dB; `/-stat/rtasource` reads back.
+#[test]
+fn rta_follows_setrtasrc() {
+    let sim = spawn("rta", &[]);
+    let s = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let dst = ("127.0.0.1", sim.port);
+    let m = Message::new("/-action/setrtasrc", vec![Arg::Int(0)]);
+    s.send_to(&m.to_vec(), dst).unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    let got = subscribe(
+        &sim,
+        &[
+            (15, [0, 0]),
+            (12, [0, 0]),
+            (11, [0, 0]),
+            (10, [0, 0]),
+            (14, [0, 0]),
+        ],
+        Duration::from_millis(1200),
+    );
+    let b = &got
+        .iter()
+        .find(|(a, _)| a == "meters/15")
+        .expect("no meters/15 blob")
+        .1;
+    assert_eq!(b.len(), 4 + 4 * 50);
+    let db: Vec<f32> = b[4..]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| i16::from_le_bytes(*c) as f32 / 256.0)
+        .collect();
+    let (best, &v) = db
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(b.1))
+        .unwrap();
+    assert_eq!(best, 57, "{db:?}");
+    assert!((-22.0..-19.0).contains(&v), "band 57 {v} dB");
+    assert!(db[20] < -60.0 && db[95] < -60.0, "{db:?}");
+    // the other X039 banks have their X32-Edit sizes
+    assert_eq!(floats(&got, "meters/12").len(), 4);
+    assert_eq!(floats(&got, "meters/11").len(), 5);
+    assert_eq!(floats(&got, "meters/10").len(), 32);
+    assert_eq!(floats(&got, "meters/14").len(), 80);
+    // /-stat/rtasource was set by the console
+    let q = Message::new("/-stat/rtasource", vec![]);
+    s.set_read_timeout(Some(Duration::from_millis(200)))
+        .unwrap();
+    let mut val = None;
+    for _ in 0..5 {
+        s.send_to(&q.to_vec(), dst).unwrap();
+        let mut buf = [0u8; 512];
+        if let Ok((n, _)) = s.recv_from(&mut buf) {
+            if let Ok(m) = Message::decode(&buf[..n]) {
+                if m.addr == "/-stat/rtasource" {
+                    val = m.args.first().cloned();
+                    break;
+                }
+            }
+        }
+    }
+    assert_eq!(val, Some(Arg::Int(0)));
+}
+
 #[test]
 fn synthetic_meters_move() {
     let sim = spawn("synthetic", &["--synthetic-meters"]);

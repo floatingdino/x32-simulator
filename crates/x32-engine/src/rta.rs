@@ -18,8 +18,8 @@
 //!   (`RtaModule::setrtasource` 0x100383054, `ChannelEq::setrtasource` 0x1004581e8,
 //!   `Cfxgeq::setRtaSource` 0x1003a52b8; arm64 slice, static analysis only): X32-Edit computes
 //!   the value itself, stores it in `/-stat/rtasource` and sends `/-action/setrtasrc <v>`.
-//!   Sources ([`src`]): `0..72` strips in `/-stat/selidx` order, `72` the monitor bus, `74 + 2k
-//!   + side` GEQ in FX slot `k` (A/B half), `90 + k` stereo GEQ in FX slot `k`. The `/-prefs/rta`
+//!   Sources ([`src`]): `0..72` strips in `/-stat/selidx` order, `72` the monitor bus,
+//!   `74 + 2k + side` GEQ in FX slot `k` (A/B half), `90 + k` stereo GEQ in FX slot `k`. The `/-prefs/rta`
 //!   form is [`rtasource_from_prefs`] (`source` 0 = selected strip, 1 = monitor, `2..74` = strip
 //!   `source - 2`, -1 = keep). [H] for the encoding (code), [M] for what 73 and the GEQ
 //!   variants mean.
@@ -675,8 +675,8 @@ impl RtaAnalyser {
 ///
 /// * a client set of `/-action/setrtasrc v` (`v >= 0`) sets `/-stat/rtasource = v` (X32-Edit
 ///   sends this whenever its RTA window, channel EQ or GEQ page changes source);
-/// * a change of `/-prefs/rta/source`, `pos`, `options` or `/-stat/selidx` (and the first sync)
-///   recomputes `/-stat/rtasource` with [`rtasource_from_prefs`] (the console's own RTA
+/// * a change of `/-prefs/rta/source`, `pos`, `options`, `/-stat/selidx` or `/-stat/solo` (and
+///   [`RtaControl::new`]) recomputes `/-stat/rtasource` with [`rtasource_from_prefs`] (the console's own RTA
 ///   source logic, mirrored from X32-Edit);
 /// * the selection is whatever `/-stat/rtasource` holds.
 #[derive(Debug)]
@@ -726,11 +726,14 @@ impl RtaControl {
                 solo: p("/-stat/solo"),
             })
         })();
-        Self {
+        let mut c = Self {
             ids,
             last_action: ids.map(|i| int_of(store.get(i.action))),
             last_prefs: None,
-        }
+        };
+        // the console derives its RTA source from the prefs at start
+        c.sync(store);
+        c
     }
 
     /// Bring `/-stat/rtasource` up to date and return the settings. Control thread; cheap
@@ -741,14 +744,6 @@ impl RtaControl {
         };
         let get = |id| int_of(store.get(id));
         let mut stat = get(i.stat);
-        let action = get(i.action);
-        if self.last_action != Some(action) {
-            self.last_action = Some(action);
-            if action >= 0 {
-                stat = action;
-                let _ = store.set(i.stat, Value::Int(stat), ORIGIN_LOCAL);
-            }
-        }
         let solo = i.solo.map_or(0, get);
         let prefs = [
             get(i.source),
@@ -769,6 +764,15 @@ impl RtaControl {
             );
             if v != stat {
                 stat = v;
+                let _ = store.set(i.stat, Value::Int(stat), ORIGIN_LOCAL);
+            }
+        }
+        // after the prefs: a client's explicit choice in the same tick wins
+        let action = get(i.action);
+        if self.last_action != Some(action) {
+            self.last_action = Some(action);
+            if action >= 0 && action != stat {
+                stat = action;
                 let _ = store.set(i.stat, Value::Int(stat), ORIGIN_LOCAL);
             }
         }

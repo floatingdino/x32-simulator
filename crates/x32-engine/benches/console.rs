@@ -6,7 +6,10 @@
 //! * `loaded`: synthetic DSP of plausible size per strip (input strips 16 biquad stages, bus /
 //!   main / matrix strips 16, FX slots 32 per side) via `BiquadLoad`.
 //! * `meter_capture`: X013 meter publication (block peak of every metered port into the
-//!   `LevelBank`), the per-cycle cost `Console::set_meters` adds.
+//!   `LevelBank`), the per-cycle cost `Console::set_meters` adds; `meter_capture_rta` with an
+//!   RTA source latched (X039).
+//! * `x32_rta_48k`: the X039 RTA analyser (non-RT, meter thread): one 64-sample block and one
+//!   50 ms meter tick through the 100 bands.
 //!
 //! The summary prints, per worker count, hot (back to back) and paced (one cycle per period, RT
 //! policy, workers parking) cycle times as % of the 1.333 ms period.
@@ -127,8 +130,26 @@ fn bench(c: &mut Criterion) {
     // X013: meter publication per cycle (every metered port's block peak into the LevelBank)
     let mut con = console(false, 0, false);
     cycle(&mut con);
-    let pm = PortMeters::for_console(LevelBank::shared(), con.topology());
+    let bank = LevelBank::shared();
+    let pm = PortMeters::for_console(bank.clone(), con.topology());
     grp.bench_function("meter_capture", |b| b.iter(|| pm.capture(con.engine())));
+    // X039: the same with an RTA source latched (one extra block copy into the ring)
+    bank.rta().request(x32_engine::rta::RtaSel::new(70, true));
+    grp.bench_function("meter_capture_rta", |b| b.iter(|| pm.capture(con.engine())));
+    grp.finish();
+    // X039: the non-RT RTA analyser (100 bands), per 64-sample block and per 50 ms meter tick
+    let mut grp = c.benchmark_group("x32_rta_48k");
+    let mut a = x32_engine::rta::RtaAnalyser::new(48_000.0);
+    let x: Vec<f32> = (0..2400).map(|i| ((i as f32) * 0.13).sin() * 0.5).collect();
+    grp.bench_function("analyser_block_64", |b| {
+        b.iter(|| a.process(black_box(&x[..64])))
+    });
+    grp.bench_function("analyser_tick_50ms", |b| {
+        b.iter(|| {
+            a.process(black_box(&x));
+            black_box(a.frame(0.05)[57])
+        })
+    });
     grp.finish();
 }
 
