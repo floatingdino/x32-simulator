@@ -455,10 +455,7 @@ pub fn build_routed(
     for k in 0..FX_SLOTS {
         let send = k < FX_WITH_RETURNS;
         let src = send.then(|| Topology::fx_source_bus(12 + k));
-        let node = FxNode {
-            source: [src, src],
-            effect: factory.fx_block(k),
-        };
+        let node = FxNode::new([src, src], factory.fx_block(k));
         let ins: &[Port] = if send { &fx_ins } else { &[] };
         fx.push(g.add_node(format!("fx{}", k + 1), 2, ins, node)?);
     }

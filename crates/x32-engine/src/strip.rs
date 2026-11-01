@@ -149,6 +149,14 @@ pub trait StripBlock: Send {
         let _ = (block, out);
     }
 
+    /// FX models (X040/X041): write this slot's FX-specific meter words (`/meters/10`, `/14`)
+    /// and, for inserts, send / return levels ([`crate::meters::FxMeterWords`]). Called after
+    /// [`StripBlock::telemetry`] on FX nodes at every telemetry poll while metering is on (the
+    /// console measures an FX node's send and return itself). RT thread: no allocation.
+    fn fx_meters(&mut self, words: &crate::meters::FxMeterWords<'_>) {
+        let _ = words;
+    }
+
     /// Processing latency in samples (for alignment, X03x).
     fn latency(&self) -> usize {
         0
@@ -773,6 +781,19 @@ pub struct FxNode {
     pub source: [Option<u16>; 2],
     /// The effect.
     pub effect: Box<dyn StripBlock>,
+    /// Peak of the effect's input (send) per side since the last telemetry poll (X039 meters).
+    send_peak: [f32; 2],
+}
+
+impl FxNode {
+    /// An FX node reading inputs `source` (per side) into `effect`.
+    pub fn new(source: [Option<u16>; 2], effect: Box<dyn StripBlock>) -> Self {
+        Self {
+            source,
+            effect,
+            send_peak: [0.0; 2],
+        }
+    }
 }
 
 impl Processor for FxNode {
@@ -781,9 +802,16 @@ impl Processor for FxNode {
         let n = io.block_size();
         let ins = io.inputs();
         let (l, r) = io.outputs().split_at_mut(n);
-        for (o, src) in [&mut *l, &mut *r].into_iter().zip(self.source) {
+        for ((o, src), pk) in [&mut *l, &mut *r]
+            .into_iter()
+            .zip(self.source)
+            .zip(self.send_peak.iter_mut())
+        {
             match src {
-                Some(i) if (i as usize) < ins.len() => o.copy_from_slice(ins.get(i as usize)),
+                Some(i) if (i as usize) < ins.len() => {
+                    o.copy_from_slice(ins.get(i as usize));
+                    *pk = pk.max(crate::meters::abs_max(o));
+                }
                 _ => o.fill(0.0),
             }
         }
@@ -819,7 +847,17 @@ impl Processor for FxNode {
     }
 
     fn telemetry(&mut self, out: &mut TelemetryWriter<'_>) {
+        // send levels (block 0 / 1 = L / R; folded into the slot's send cells by the meters)
+        for (side, pk) in self.send_peak.iter_mut().enumerate() {
+            if *pk > 0.0 {
+                out.push(side as u8, crate::params::telemetry_kind::TAP_PEAK, *pk);
+                *pk = 0.0;
+            }
+        }
         self.effect.telemetry(block::FX_EFFECT, out);
+        if let Some(w) = out.own_fx_meter_words() {
+            self.effect.fx_meters(&w);
+        }
     }
 }
 
@@ -1042,10 +1080,7 @@ mod tests {
                 "fx",
                 2,
                 &ins,
-                FxNode {
-                    source: [Some(0), None],
-                    effect: Box::new(Gain(2.0)),
-                },
+                FxNode::new([Some(0), None], Box::new(Gain(2.0))),
             )
             .unwrap();
         let out = g

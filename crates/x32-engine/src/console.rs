@@ -135,6 +135,7 @@ impl Console {
         self.params
             .set_meters(bank.clone(), telemetry_strips(&self.topo));
         bank.set_attached(true);
+        bank.rta().set_sample_rate(self.cfg.sample_rate);
         self.meters = Some(PortMeters::for_console(bank, &self.topo));
     }
 
@@ -334,6 +335,7 @@ impl Drop for Console {
     fn drop(&mut self) {
         if let Some(m) = &self.meters {
             m.bank().set_attached(false);
+            m.bank().rta().set_sample_rate(0);
         }
     }
 }
