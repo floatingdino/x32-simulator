@@ -23,6 +23,8 @@ public struct DaemonStatus: Codable, Equatable, Sendable {
     public var midi: MidiReport?
     /// A/B scene compare (X052; absent from older daemons).
     public var ab: ABReport?
+    /// Loudness meter and reference track (X056; absent from older daemons).
+    public var loudness: LoudnessReport?
 
     /// Decode the JSON document the daemon writes.
     public static func decode(_ data: Data) throws -> DaemonStatus {

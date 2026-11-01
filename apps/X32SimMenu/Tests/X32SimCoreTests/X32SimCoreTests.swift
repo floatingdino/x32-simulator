@@ -48,6 +48,16 @@ func tempDir(_ tag: String) throws -> URL {
         #expect(ab.activeSide == .b && ab.safes && ab.ready)
         #expect(ab.a?.label == "rivers-reaper.scn" && ab.a?.source == "file")
         #expect(ab.b?.label == "\"Mix B\" (captured)" && ab.b?.path == nil)
+        let l = try #require(s.loudness)
+        #expect(l.source == "main" && l.attached && l.rate == 48_000 && l.seconds == 182.4)
+        #expect(l.integrated == -14.6 && l.shortTerm == -14.05 && l.momentaryMax == -9.87)
+        #expect(l.truePeakMax == -0.42 && l.plr == 14.18 && l.correlation == 0.82 && l.lra == 6.3)
+        #expect(l.truePeakOver)
+        #expect(l.summary == "I -14.6  S -14.1  TP -0.4  Corr +0.82")
+        let r = l.reference
+        #expect(r.ready && r.on && r.engaged && r.matched && r.fileRate == 44_100)
+        #expect(r.matchDb == -5.4 && r.positionS == 63.2 && r.trimDb == 0)
+        #expect(r.label == "reference-master.wav  -9.2 LUFS  match -5.4 dB")
     }
 
     @Test func `older and minimal documents still decode`() throws {
@@ -61,7 +71,7 @@ func tempDir(_ tag: String) throws -> URL {
         """
         let s = try DaemonStatus.decode(Data(json.utf8))
         #expect(s.osc == nil && s.show == nil && s.sceneFile == nil && s.editClients == 0)
-        #expect(s.audio?.xruns == nil && s.midi == nil && s.ab == nil)
+        #expect(s.audio?.xruns == nil && s.midi == nil && s.ab == nil && s.loudness == nil)
     }
 
     @Test(arguments: [
@@ -450,5 +460,51 @@ final class FakeServer: @unchecked Sendable {
         #expect(ABCommand.suggestedFileName(nil) == "Mix.scn")
         let r = ABReport(active: "A", a: ABSlot(name: "R", path: nil, source: "live"))
         #expect(r.activeSide == .a && !r.ready && r.slot(.a)?.name == "R" && r.slot(.b) == nil)
+    }
+}
+
+@Suite struct LoudnessTests {
+    @Test func `control lines for loudness and reference`() {
+        #expect(LoudnessCommand.status == "loudness" && LoudnessCommand.reset == "loudness reset")
+        #expect(LoudnessCommand.source(" bus 1-2 ") == "loudness source bus 1-2")
+        #expect(LoudnessCommand.menuSources.first == "main")
+        #expect(LoudnessCommand.menuSources.contains("bus 15-16") && LoudnessCommand.menuSources.contains("mtx 5-6"))
+        #expect(!LoudnessCommand.menuSources.contains("bus 16-17"))
+        let f = URL(filePath: "/Users/x/My Music/ref.wav")
+        #expect(ReferenceCommand.load(f) == "reference load /Users/x/My Music/ref.wav")
+        #expect(ReferenceCommand.on(true) == "reference on" && ReferenceCommand.on(false) == "reference off")
+        #expect(ReferenceCommand.match(false) == "reference match off")
+        #expect(ReferenceCommand.trim(-2.5) == "reference trim -2.5")
+        #expect(ReferenceCommand.toggle == "reference toggle" && ReferenceCommand.unload == "reference unload")
+    }
+
+    @Test func `readout formatting and reference labels`() {
+        #expect(LoudnessFormat.level(nil) == "–" && LoudnessFormat.level(-23.04) == "-23.0")
+        #expect(LoudnessFormat.correlation(-1) == "-1.00" && LoudnessFormat.correlation(nil) == "–")
+        #expect(LoudnessFormat.gain(0) == "+0.0 dB" && LoudnessFormat.gain(nil) == "– dB")
+        let quiet = LoudnessReport(source: "bus 3", integrated: -30, truePeakMax: -12)
+        #expect(quiet.summary == "I -30.0  S –  TP -12.0" && !quiet.truePeakOver)
+        #expect(ReferenceReport().label == "none" && !ReferenceReport().ready)
+        #expect(ReferenceReport(state: "loading", name: "a.wav").label == "loading a.wav…")
+        #expect(ReferenceReport(state: "error", error: "x: no audio").label == "error: x: no audio")
+        let r = ReferenceReport(state: "ready", name: "a.wav", matched: false, trimDb: -3, integrated: -8)
+        #expect(r.label == "a.wav  -8.0 LUFS  trim -3.0 dB")
+    }
+
+    @Test func `decodes a reference while loading`() throws {
+        let json = """
+        {"source":"mon","attached":false,"rate":0,"seconds":0.0,"momentary":null,"short_term":null,
+         "integrated":null,"lra":null,"momentary_max":null,"short_term_max":null,"true_peak":null,
+         "true_peak_max":null,"plr":null,"correlation":null,"lapped":3,
+         "reference":{"state":"loading","path":"/a/b.wav","name":"b.wav","error":null,"on":false,
+          "engaged":false,"matched":true,"trim_db":0.0,"match_db":null,"gain_db":0.0,
+          "integrated":null,"lra":null,"true_peak_max":null,"seconds":0.0,"position_s":0.0,
+          "file_rate":0}}
+        """
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        let l = try d.decode(LoudnessReport.self, from: Data(json.utf8))
+        #expect(l.source == "mon" && l.lapped == 3 && l.summary == "I –  S –  TP –")
+        #expect(l.reference.state == "loading" && !l.reference.ready)
     }
 }
