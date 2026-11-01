@@ -1,32 +1,104 @@
-//! Control -> RT parameter messages and RT -> control telemetry: the processor-facing contract
-//! of the parameter pipeline, plus a minimal stand-in pipeline ([`ParamQueue`]) until X03A.
+//! Control -> RT parameter pipeline and RT -> control telemetry (X03A).
 //!
-//! Forked from wing-simulator wing-engine `params/mod.rs` @ 957b406: [`ParamMsg`],
-//! [`ProcessorAccess`] and the [`telemetry`] ring are unchanged, so the processor hooks
-//! ([`crate::Processor::set_param`], [`crate::Processor::telemetry`]) and every block written
-//! against them port 1:1. The Wing binding tables / model mirror / coalescing store
-//! (`map.rs`, `pipeline.rs`) need x32-model's store API and arrive with X03A.
+//! Forked from wing-simulator wing-engine `params/` @ 957b406 (`mod.rs`, `map.rs`, `pipeline.rs`,
+//! `telemetry.rs`, and `FaderGain` / `ModelSlot` from `strip.rs`), ported onto x32-model's
+//! [`ParamStore`](x32_model::ParamStore) / [`RtConsumer`](x32_model::RtConsumer) /
+//! `Change::def`. X021's stand-in `ParamQueue` is gone; its direct message lane survives as
+//! [`ParamSender`] inside the pipeline.
 //!
-//! # Message contract (per node, per cycle)
+//! # Data flow
 //!
 //! ```text
-//! control: ParamSender::send(node, Set { block, param, value } | Model { block, model })
-//!    -> BoundedQueue (MPMC, lock-free, fixed capacity)
-//! RT driver thread, before the cycle: ParamQueue::apply
-//!    pops <= budget messages -> processor.set_param(&msg)
-//!    then one `Commit` to every node touched this cycle
-//! RT driver thread, after the cycle: ParamQueue::publish_telemetry
-//!    every `telemetry_every` cycles: processor.telemetry(writer) for the registered nodes
-//! control: TelemetryRx::pop
+//!  control threads                    RT driver thread (before each cycle)            processors
+//!  ParamStore::set* / apply_line      ParamPipeline::apply                             set_param(ParamMsg)
+//!  (X32-Edit OSC, scene recall)       pop <= budget changes (id, def, raw step)          Set / Model / Commit
+//!     --coalescing change queue-->    node_map[id] -> binding (graph node, block, kind)
+//!       (RtConsumer, 1 slot/param)    raw step -> f32 via precomputed tables (values.rs)
+//!                                     FX type ordering + mirror; send groups
+//!  ParamSender (direct lane) ------>  then <= direct_budget direct messages
+//!                                     Commit once per touched node
+//!  TelemetryRx::pop  <--SPSC ring---  ParamPipeline::publish_telemetry (after cycle)    telemetry(writer)
 //! ```
 //!
-//! Block / parameter numbering inside X32 strip, FX and patch nodes: [`crate::strip::block`].
+//! * **Ids**: the store's dense [`x32_model::ParamId`] (16,846) indexes `node_map` directly
+//!   (one `u32` each); bindings are built off-RT by [`ParamMapBuilder`] /
+//!   [`console_map::bind_console`].
+//! * **Typed values off-RT**: the store holds integer steps. Every step a bound parameter can take
+//!   is converted when the map is built ([`values`]: tapers, `exp`, numeric enum tokens, the
+//!   binding's [`Conv`] such as dB -> linear gain), so the RT side decodes with one bounded table
+//!   read. FX parameters decode under the definition the change was stored with (`Change::def`).
+//! * **Send groups**: a send's gain depends on several parameters (`on`, `level`, `type`; LR
+//!   assign `st`; mono assign `mono` + `mlevel`). The dispatcher keeps each group's state and
+//!   writes the node's send-sum gains (`param::SEND + input`), zeroing the previous tap's input on
+//!   a tap change. Allocation-free; the group table is built off-RT.
+//! * **Smoothing (RT side)**: the strip skeleton ramps fader/mute/pan and every send gain
+//!   linearly across the next block ([`strip::BlockGain`] semantics in `crate::strip`), so no
+//!   parameter change produces a step in the audio. DSP blocks smooth their own coefficients
+//!   ([`strip::FaderGain`] one-pole helper, x32-dsp `smooth`); FX type changes crossfade in
+//!   [`strip::ModelSlot`].
+//!
+//! # Processor contract (what X031-X040 implement)
+//!
+//! * `Processor::set_param(&ParamMsg)` is called on the RT driver thread between cycles, never
+//!   concurrently with `process`. It must not allocate, lock, block or log. Strip nodes forward
+//!   `block::slot(s)` messages to `StripBlock::set_param(param, value)` /
+//!   `set_model` / `commit`.
+//! * `Set { block, param, value }`: `value` is the engineering value (dB, Hz, ms, %, 0/1, enum
+//!   index, numeric-enum number such as the compressor ratio), already range-checked by the store.
+//!   Parameter numbers per block: [`console_map::layout`] and `crate::strip::param`.
+//! * Several `Set`s for one node may arrive in a cycle; then exactly one `Commit` for every node
+//!   that received anything. Blocks should accumulate in `set_param` and recompute coefficients
+//!   once in `commit` (block rate), and smooth audible changes themselves (zipper-free).
+//! * `Model { block, model }` (FX slots: the X32 FX type number, index into
+//!   `Schema::fx_types`) always precedes the new model's complete parameter set (`Set { param:
+//!   TARGET_BASE + pos }` for every used position) in the same cycle.
+//! * At attach ([`ParamPipeline::sync_all`]) every bound parameter is delivered once.
+//! * `Processor::telemetry(&mut TelemetryWriter)` runs after the cycle every
+//!   `telemetry_every` cycles; push `(block, kind, value)` records ([`telemetry_kind`]).
+//!
+//! # Ordering guarantee (FX type before FX parameters)
+//!
+//! A type switch in x32-model stores `/fx/N/type`, then the new type's defaults into all 64
+//! `/fx/N/par` (each notified). The queue is FIFO but coalescing and the drain is bounded, so
+//! the RT side may see the type in one cycle and the parameters in the next, and an FX parameter
+//! carries the definition that was active when it was *popped*. The dispatcher mirrors `(raw,
+//! def)` of every FX parameter and forwards one only if `def` is the one the current type expects
+//! at that position; on a type change it sends `Model` and then the full parameter set (mirrored
+//! values whose definition matches, type defaults for the rest). A block therefore never
+//! interprets a value under the wrong type, and once the queue is drained its state equals the
+//! store's.
+//!
+//! # Bounded work and scene recall
+//!
+//! `apply` pops at most `budget` changes per cycle; the default is half the store's parameter
+//! count, so even a recall that changes every parameter lands within **two cycles** (Rivers.scn:
+//! one). The store queue holds each parameter at most once (capacity = parameter count): it
+//! cannot overflow, and anything over budget stays queued (coalescing further). Recall is staged
+//! in the store and applied incrementally (not a frame swap): per-block consistency comes from
+//! the ordering rules, click-freedom from the RT smoothing. Cost: see `benches/params.rs` and
+//! docs/research/engine.md.
+//!
+//! # Telemetry
+//!
+//! Registered nodes get `telemetry(writer)` every `telemetry_every` cycles after the cycle;
+//! records go into a fixed-capacity lock-free ring ([`TelemetryRx`]). A full ring drops the
+//! record and counts it (latest-value data: the control side must keep up). Kinds:
+//! [`telemetry_kind`] (gain reduction, gate state, tap peaks).
 
+pub mod console_map;
+mod map;
+mod pipeline;
+pub mod strip;
 mod telemetry;
+pub mod values;
 
+pub use map::{BindError, ParamMap, ParamMapBuilder, SendPart, MAX_SEND_TYPES, TARGET_BASE};
+pub use pipeline::{
+    ApplyReport, ParamPipeline, PipelineConfig, PipelineError, PipelineStats, StatsSnapshot,
+};
 pub use telemetry::{kind as telemetry_kind, Telemetry, TelemetryRx, TelemetryWriter};
+pub use values::Conv;
 
-use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 
 use crate::graph::{Graph, NodeId, Processor};
@@ -36,10 +108,13 @@ use crate::sched::Engine;
 /// A parameter message delivered to a processor's [`Processor::set_param`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum ParamMsg {
-    /// A parameter value in engineering units (dB, Hz, ms, %, 0/1, enum index, linear gain).
+    /// A parameter value in engineering units (dB, Hz, ms, %, 0/1, enum index, numeric-enum
+    /// value, linear gain where the binding converts). `param < TARGET_BASE`: fixed parameter of
+    /// the block; `param >= TARGET_BASE`: model target `param - TARGET_BASE` of the block's
+    /// current model.
     Set { block: u8, param: u16, value: f32 },
-    /// The block's model / type selector changed to `model`. Always precedes the new model's
-    /// parameter values.
+    /// The block's model / type selector changed to `model` (FX: type number). Always precedes the
+    /// new model's parameter values.
     Model { block: u8, model: u16 },
     /// End of this cycle's messages for the node: apply accumulated changes.
     #[default]
@@ -74,16 +149,18 @@ impl ProcessorAccess for Graph {
     }
 }
 
-/// A message addressed to a node.
+/// A message addressed to a node (direct lane).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct NodeMsg {
     /// Target node index.
     pub node: u32,
-    /// The message (`Set` or `Model`; `Commit` is generated by [`ParamQueue::apply`]).
+    /// The message (`Set` or `Model`; `Commit` is generated by the pipeline).
     pub msg: ParamMsg,
 }
 
-/// Control-side sender (clone freely: the queue is multi-producer).
+/// Direct-lane sender (clone freely: the queue is multi-producer): engine-internal messages that
+/// are not store parameters (routing computed by X023, tests). Applied after the store's changes
+/// in the same cycle.
 #[derive(Clone)]
 pub struct ParamSender(Arc<BoundedQueue<NodeMsg>>);
 
@@ -108,170 +185,5 @@ impl ParamSender {
     }
 }
 
-/// Stand-in parameter pipeline (X021): delivers queued messages and polls telemetry. RT side
-/// owned by the driver thread; everything is allocated in [`ParamQueue::new`].
-pub struct ParamQueue {
-    queue: Arc<BoundedQueue<NodeMsg>>,
-    telem: Arc<telemetry::Shared>,
-    telemetry_nodes: Box<[NodeId]>,
-    telemetry_every: u32,
-    budget: usize,
-    touched: Box<[bool]>,
-    touched_list: Box<[NodeId]>,
-}
-
-impl ParamQueue {
-    /// Queue of `capacity` messages for a graph of `num_nodes` nodes, draining at most `budget`
-    /// per cycle; telemetry from `telemetry_nodes` every `telemetry_every` cycles into a ring of
-    /// `telemetry_capacity` records.
-    pub fn new(
-        num_nodes: usize,
-        capacity: usize,
-        budget: usize,
-        telemetry_nodes: Vec<NodeId>,
-        telemetry_every: u32,
-        telemetry_capacity: usize,
-    ) -> Self {
-        Self {
-            queue: Arc::new(BoundedQueue::new(capacity)),
-            telem: telemetry::Shared::new(telemetry_capacity),
-            telemetry_nodes: telemetry_nodes.into(),
-            telemetry_every: telemetry_every.max(1),
-            budget: budget.max(1),
-            touched: vec![false; num_nodes].into(),
-            touched_list: vec![NodeId(0); num_nodes].into(),
-        }
-    }
-
-    /// A sender for control threads.
-    pub fn sender(&self) -> ParamSender {
-        ParamSender(self.queue.clone())
-    }
-
-    /// The control-side telemetry receiver (only once).
-    pub fn telemetry_rx(&self) -> Option<TelemetryRx> {
-        (!self.telem.rx_taken.swap(true, Relaxed)).then(|| TelemetryRx {
-            shared: self.telem.clone(),
-        })
-    }
-
-    /// Deliver up to `budget` queued messages, then `Commit` to each touched node. Messages for
-    /// unknown nodes are dropped. Returns the number popped. RT-safe.
-    pub fn apply<P: ProcessorAccess + ?Sized>(&mut self, procs: &mut P) -> usize {
-        let n_nodes = procs.num_nodes().min(self.touched.len());
-        let (mut popped, mut n_touched) = (0, 0);
-        while popped < self.budget {
-            let Some(m) = self.queue.pop() else { break };
-            popped += 1;
-            let i = m.node as usize;
-            if i >= n_nodes || m.msg == ParamMsg::Commit {
-                continue;
-            }
-            procs.processor(NodeId(m.node)).set_param(&m.msg);
-            if !self.touched[i] {
-                self.touched[i] = true;
-                self.touched_list[n_touched] = NodeId(m.node);
-                n_touched += 1;
-            }
-        }
-        for k in 0..n_touched {
-            let id = self.touched_list[k];
-            self.touched[id.index()] = false;
-            procs.processor(id).set_param(&ParamMsg::Commit);
-        }
-        popped
-    }
-
-    /// Poll telemetry sources if `cycle` is a polling cycle. RT-safe. Call after the cycle.
-    pub fn publish_telemetry<P: ProcessorAccess + ?Sized>(&mut self, procs: &mut P, cycle: u64) {
-        if !cycle.is_multiple_of(self.telemetry_every as u64) {
-            return;
-        }
-        for k in 0..self.telemetry_nodes.len() {
-            let node = self.telemetry_nodes[k];
-            let mut w = TelemetryWriter {
-                shared: &self.telem,
-                node: node.0,
-                cycle: cycle as u32,
-            };
-            procs.processor(node).telemetry(&mut w);
-        }
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::graph::{NodeIo, ProcessCtx};
-
-    #[derive(Default)]
-    struct Rec {
-        log: Vec<ParamMsg>,
-        commits: u32,
-    }
-    impl Processor for Rec {
-        fn process(&mut self, _: &ProcessCtx, _: &mut NodeIo<'_>) {}
-        fn set_param(&mut self, msg: &ParamMsg) {
-            match msg {
-                ParamMsg::Commit => self.commits += 1,
-                m => self.log.push(*m),
-            }
-        }
-        fn telemetry(&mut self, out: &mut TelemetryWriter<'_>) {
-            out.push(3, telemetry_kind::GAIN_REDUCTION_DB, self.log.len() as f32);
-        }
-    }
-
-    struct Procs(Vec<Rec>);
-    impl ProcessorAccess for Procs {
-        fn processor(&mut self, id: NodeId) -> &mut dyn Processor {
-            &mut self.0[id.index()]
-        }
-        fn num_nodes(&self) -> usize {
-            self.0.len()
-        }
-    }
-
-    #[test]
-    fn apply_delivers_in_order_with_one_commit_per_touched_node() {
-        let mut p = Procs((0..3).map(|_| Rec::default()).collect());
-        let mut q = ParamQueue::new(3, 8, 4, vec![NodeId(0), NodeId(2)], 2, 16);
-        let tx = q.sender();
-        let set = |v: f32| ParamMsg::Set {
-            block: 1,
-            param: 2,
-            value: v,
-        };
-        tx.send(NodeId(0), ParamMsg::Model { block: 1, model: 7 })
-            .unwrap();
-        tx.send(NodeId(0), set(1.0)).unwrap();
-        tx.send(NodeId(9), set(2.0)).unwrap(); // unknown node: dropped
-        tx.send(NodeId(2), set(3.0)).unwrap();
-        tx.send(NodeId(2), set(4.0)).unwrap(); // over budget: next cycle
-        assert_eq!(q.apply(&mut p), 4);
-        assert_eq!(
-            p.0[0].log,
-            [ParamMsg::Model { block: 1, model: 7 }, set(1.0)]
-        );
-        assert_eq!((p.0[0].commits, p.0[1].commits, p.0[2].commits), (1, 0, 1));
-        assert_eq!(q.apply(&mut p), 1);
-        assert_eq!(p.0[2].log, [set(3.0), set(4.0)]);
-        assert_eq!(p.0[2].commits, 2);
-        assert_eq!(q.apply(&mut p), 0);
-        for _ in 0..8 {
-            tx.send(NodeId(1), set(0.0)).unwrap();
-        }
-        assert!(tx.send(NodeId(1), set(0.0)).is_err());
-
-        let mut rx = q.telemetry_rx().unwrap();
-        assert!(q.telemetry_rx().is_none());
-        q.publish_telemetry(&mut p, 3); // not a polling cycle
-        assert!(rx.pop().is_none());
-        q.publish_telemetry(&mut p, 4);
-        let t = rx.pop().unwrap();
-        assert_eq!((t.node, t.block, t.value, t.cycle), (0, 3, 2.0, 4));
-        assert_eq!(rx.pop().unwrap().node, 2);
-        assert!(rx.pop().is_none());
-        assert_eq!(rx.dropped(), 0);
-    }
-}
+mod tests;

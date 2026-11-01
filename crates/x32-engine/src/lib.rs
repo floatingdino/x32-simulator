@@ -25,7 +25,8 @@
 //!   [`topology::BlockFactory`] at build time.
 //! * [`params`]: [`params::ParamMsg`] (`Set` / `Model` / `Commit`) delivered through
 //!   [`Processor::set_param`], telemetry through [`Processor::telemetry`], and
-//!   [`params::ParamQueue`], a minimal lock-free stand-in pipeline until X03A.
+//!   [`params::ParamPipeline`] (X03A: x32-model store -> lock-free per-node delivery, send
+//!   groups, smoothing contract, telemetry ring).
 //! * [`console`]: [`console::Console`]: graph + engine + per-cycle card I/O contract (used by the
 //!   `x32-sim` daemon's driver and dummy-clock loops).
 //! * [`latency`], [`dummy`] (synthetic loads), [`rt`] (time-constraint policy, workgroups),

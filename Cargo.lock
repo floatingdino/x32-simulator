@@ -485,6 +485,8 @@ version = "0.1.0"
 dependencies = [
  "criterion",
  "libc",
+ "x32-dsp",
+ "x32-model",
 ]
 
 [[package]]
