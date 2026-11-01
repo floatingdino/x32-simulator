@@ -15,6 +15,8 @@
 //!   [`x32_sim::wav`], shared with the daemon's recorder, X051).
 //! * [`perf`]: the X060 performance suite (worst-case scene, serial / hot / paced timing; the
 //!   `x32-perf` binary, `docs/perf.md`).
+//! * [`soak`]: the X061 soak test's sample rows, histogram percentiles and verdict (the
+//!   `x32-soak` binary, `docs/soak.md`).
 //! * [`report_json`]: the JSON render report (`--report`).
 //! * [`verify`]: the hardware verification kit (X062, `x32-verify`): stimulus, scenes, REAPER
 //!   session, analysis and parameter fitting against recordings from a real X32.
@@ -23,6 +25,7 @@ pub mod inputs;
 pub mod perf;
 pub mod render;
 pub mod rpp;
+pub mod soak;
 pub mod verify;
 pub use x32_sim::{taps, wav};
 

@@ -23,12 +23,19 @@ path = "src/bin/x32-verify.rs"
 name = "x32-perf"
 path = "src/bin/x32-perf.rs"
 
+# X061 soak harness (docs/soak.md)
+[[bin]]
+name = "x32-soak"
+path = "src/bin/x32-soak.rs"
+
 [dependencies]
+libc.workspace = true
 serde_json.workspace = true
 x32-blocks = { path = "../../crates/x32-blocks" }
 x32-dsp = { path = "../../crates/x32-dsp" }
 x32-engine = { path = "../../crates/x32-engine" }
 x32-hostio = { path = "../../crates/x32-hostio" }
 x32-model = { path = "../../crates/x32-model" }
+x32-proto = { path = "../../crates/x32-proto" }
 x32-shm = { path = "../../crates/x32-shm" }
 x32-sim = { path = "../x32-sim" }

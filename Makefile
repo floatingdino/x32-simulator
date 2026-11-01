@@ -1,4 +1,4 @@
-.PHONY: check check-full perf fidelity-report fmt build bench app dist doc
+.PHONY: check check-full perf soak fidelity-report fmt build bench app dist doc
 
 check:
 	cargo fmt --all --check
@@ -22,6 +22,10 @@ fidelity-report:
 # timing assertions) plus the `perf_*` tests (scheduler deadline p99). Needs an idle machine.
 perf:
 	X32_PERF=1 cargo test --workspace --release -- --include-ignored
+
+# X061 soak test (docs/soak.md): MINUTES=480 for the full 8 h
+soak:
+	tools/soak/soak.sh $(or $(MINUTES),20)
 
 fmt:
 	cargo fmt --all
