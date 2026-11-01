@@ -9,6 +9,7 @@ use crate::fx::ModelEntry;
 
 pub mod delay; // X041d (family F4: DLY, 3TAP, 4TAP)
 pub mod dynfx; // X041h (family F8: DES DES2 WAVD LIM CMB CMB2)
+pub mod filtpitch; // X041f (family F6: FILT ROTA PAN SUB PIT PIT2)
 pub mod geq; // X040 reference (family F1: X041a)
 pub mod reverb; // X041b (family F2: Lexicon-style reverbs)
 pub mod vcomp; // X041j (family F10: vintage compressors)
@@ -41,4 +42,10 @@ pub static MODELS: &[ModelEntry] = &[
     dynfx::LIM,       // X041h
     dynfx::CMB,       // X041h
     dynfx::CMB2,      // X041h
+    filtpitch::FILT,  // X041f
+    filtpitch::ROTA,  // X041f
+    filtpitch::PAN,   // X041f
+    filtpitch::SUB,   // X041f
+    filtpitch::PIT,   // X041f
+    filtpitch::PIT2,  // X041f
 ];
