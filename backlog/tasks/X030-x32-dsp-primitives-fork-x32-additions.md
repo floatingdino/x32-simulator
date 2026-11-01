@@ -2,7 +2,7 @@
 id: X030
 title: x32-dsp primitives (fork + X32 additions)
 stage: S3
-status: review
+status: done
 owner: agent-X030
 depends: [X001, X004]
 branch: task/X030
@@ -44,3 +44,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   Proposed follow-ups: (1) VEQ prototype in design.rs once X007/X033 measure it; (2) LR2 (12 dB/oct) option for
   LrCrossover/BandSplitter if X041h CMB's 12 dB slope needs it (HP polarity inversion); (3) tabulate Bessel poles
   if Db3 designs (32 us) are ever needed per block; (4) SIMD TruePeakMeter if X056 meters many busses.
+- 2026-11-01 coordinator: merged. VEQ law is known from X007 (reference-curves.md) -> X033 adds it to design.rs.
