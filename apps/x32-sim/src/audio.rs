@@ -96,14 +96,16 @@ impl Default for AudioOptions {
 
 impl AudioOptions {
     /// Build the console for this service with the real X32 strip blocks (X035
-    /// `x32_blocks::assembly::build_console`: input/low cut, gate, dyn, EQ, inserts) and attach
-    /// the meter bank.
+    /// `x32_blocks::assembly::build_console`: input/low cut, gate, dyn, EQ, inserts) and the FX
+    /// rack (X040), and attach the meter bank (the rack feeds the GEQ RTA sources).
     fn build_console(&self, rate: u32, wi: Option<&WorkInterval>) -> Result<Console, String> {
-        // the key bank lives on in the strips that publish / read it
-        let (mut c, _keys) = x32_blocks::assembly::build_console(self.console_config(rate, wi))
-            .map_err(|e| format!("building the console: {e}"))?;
+        // the key bank and the rack live on in the strips / FX nodes that use them
+        let (mut c, _keys, fx) =
+            x32_blocks::assembly::build_console_fx(self.console_config(rate, wi))
+                .map_err(|e| format!("building the console: {e}"))?;
         if let Some(m) = &self.meters {
             c.set_meters(m.0.clone());
+            fx.attach_meters(m.0.clone());
         }
         Ok(c)
     }
