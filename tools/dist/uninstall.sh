@@ -38,8 +38,7 @@ if [ "${EUID}" -eq 0 ]; then
     exit 1
 fi
 
-if pgrep -x x32-sim >/dev/null 2>&1; then
-    echo "-- x32-sim is running; asking it to quit"
+if pgrep -x x32-sim >/dev/null 2>&1 && ask "-- x32-sim is running. Ask it to quit now?"; then
     for b in "$bin_dir/x32-sim" "$app_dir/X32SimMenu.app/Contents/Resources/bin/x32-sim"; do
         if [ -x "$b" ]; then
             run "$b" --state-dir "$state" --ctl quit || echo "   could not reach it; quit it from the menu-bar app"
