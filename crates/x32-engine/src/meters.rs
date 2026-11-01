@@ -9,7 +9,7 @@
 //! ```text
 //! RT driver thread, after each cycle (Console::end_cycle)            OSC server thread (20 Hz)
 //!   PortMeters::capture: abs_max of each metered port ─ fetch_max ─▶ LevelBank ─ take (swap 0) ─▶
-//!   ParamQueue::publish_telemetry: GAIN_REDUCTION_DB of gate / dyn ─ store ─▶   x32_proto BankMeters
+//!   ParamPipeline::publish_telemetry: gate / dyn GR, GATE_STATE ─ store ─▶   x32_proto BankMeters
 //! ```
 //!
 //! * **What is measured**: the absolute block peak ([`abs_max`]), folded into the cell with an
@@ -18,7 +18,7 @@
 //!   1.0 = 0 dBFS), so no RMS is computed. Ballistics (decay) are the reader's job.
 //! * **Gain reduction** cells hold the latest GR (dB, >= 0) a strip slot reported through
 //!   [`crate::Processor::telemetry`] ([`crate::params::telemetry_kind::GAIN_REDUCTION_DB`] from
-//!   block `strip::block::slot(Gate | Dyn)`), stored as-is (telemetry runs every
+//!   block `strip::block::slot(Gate | Dyn)`, or the gate's `GATE_STATE` gain as dB), stored as-is (telemetry runs every
 //!   `telemetry_every` cycles; a latest-value cell does not flicker between polls).
 //! * **Cost**: one integer max reduction per metered port and one `fetch_max` per non-silent
 //!   cell; zero cells cost nothing. No locks, no allocation.
@@ -279,21 +279,21 @@ pub(crate) struct GrTarget<'a> {
 
 impl GrTarget<'_> {
     /// Fold one telemetry record (strip slot block numbering, [`crate::strip::block`]). RT-safe.
+    /// `GAIN_REDUCTION_DB` of the gate / dyn slot -> `GATE_GR` / `DYN_GR`; `GATE_STATE` (gate
+    /// gain, 1 = open) -> `GATE_GR` as `-20 log10(gain)` dB, so a gate that reports either kind
+    /// drives the gate meters (`/meters/1`, `/6`, `/16`). Other kinds are ignored.
     #[inline]
     pub fn record(&self, block: u8, kind: u8, value: f32) {
-        use crate::params::telemetry_kind::GAIN_REDUCTION_DB;
+        use crate::params::telemetry_kind::{GAIN_REDUCTION_DB, GATE_STATE};
         use crate::strip::{block as blk, Slot};
-        if kind != GAIN_REDUCTION_DB {
-            return;
-        }
-        let w = if block == blk::slot(Slot::Gate) {
-            word::GATE_GR
-        } else if block == blk::slot(Slot::Dyn) {
-            word::DYN_GR
-        } else {
-            return;
+        let gate = block == blk::slot(Slot::Gate);
+        let (w, db) = match kind {
+            GAIN_REDUCTION_DB if gate => (word::GATE_GR, value),
+            GAIN_REDUCTION_DB if block == blk::slot(Slot::Dyn) => (word::DYN_GR, value),
+            GATE_STATE if gate => (word::GATE_GR, -20.0 * value.clamp(1e-6, 1.0).log10()),
+            _ => return,
         };
-        self.bank.set(strip_cell(self.strip, w), value.max(0.0));
+        self.bank.set(strip_cell(self.strip, w), db.max(0.0));
     }
 }
 
@@ -474,7 +474,7 @@ mod tests {
 
     #[test]
     fn gr_target_maps_slots() {
-        use crate::params::telemetry_kind::{GAIN_REDUCTION_DB, TAP_PEAK};
+        use crate::params::telemetry_kind::{GAIN_REDUCTION_DB, GATE_STATE, TAP_PEAK};
         use crate::strip::{block, Slot};
         let b = LevelBank::new();
         let g = GrTarget { bank: &b, strip: 5 };
@@ -482,7 +482,12 @@ mod tests {
         g.record(block::slot(Slot::Dyn), GAIN_REDUCTION_DB, 3.0);
         g.record(block::slot(Slot::Eq), GAIN_REDUCTION_DB, 9.0);
         g.record(block::slot(Slot::Dyn), TAP_PEAK, 9.0);
+        g.record(block::slot(Slot::Dyn), GATE_STATE, 0.1);
         assert_eq!(b.get(strip_cell(5, word::GATE_GR)), 12.0);
         assert_eq!(b.get(strip_cell(5, word::DYN_GR)), 3.0);
+        g.record(block::slot(Slot::Gate), GATE_STATE, 0.1);
+        assert!((b.get(strip_cell(5, word::GATE_GR)) - 20.0).abs() < 1e-4);
+        g.record(block::slot(Slot::Gate), GATE_STATE, 1.0);
+        assert_eq!(b.get(strip_cell(5, word::GATE_GR)), 0.0);
     }
 }

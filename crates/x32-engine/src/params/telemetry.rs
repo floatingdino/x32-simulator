@@ -15,6 +15,11 @@ pub mod kind {
     /// Linear peak level (max |L|,|R|) since the previous poll at a strip tap point; `block` is the
     /// tap index (strip-defined).
     pub const TAP_PEAK: u8 = 1;
+    /// Gate state of a gate slot: its current gain (1 = open, 0 = fully closed / attenuated by
+    /// the range); X039 meters derive the X32 gate LED from it.
+    pub const GATE_STATE: u8 = 2;
+    /// Dynamics key/envelope level in dB at the detector (for the X32 dynamics meter).
+    pub const DYN_KEY_DB: u8 = 3;
 }
 
 /// One telemetry record (16 bytes, `Copy`).

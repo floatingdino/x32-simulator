@@ -21,3 +21,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 
 ## Log
 - 2026-11-01 coordinator: created.
+- 2026-11-01 coordinator (from X011): x32-sim must start from x32-model power_on() and switch --scene to the X011 loader (files.rs/scene.rs) instead of raw apply_line.

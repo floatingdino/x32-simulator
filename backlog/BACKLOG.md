@@ -9,20 +9,21 @@ X003  S0 done        agent-X003   Research: X32 parameter schema (every node)
 X004  S0 done        agent-X004   Research: X32 signal flow + DSP model catalog
 X005  S0 done        agent-X005   Research: X32 firmware container (timeboxed 2h)
 X006  S0 done        agent-X006   Research: Wing Simulator reuse audit + DSP licensing
-X007  S0 todo        -            Research: X32-Edit emulation harness -> exact tapers + EQ/GEQ/dyn curves
-X010  S1 todo        -            x32-model: generated node tree + values/tapers
-X011  S1 todo        -            Scene .scn load/save round-trip (+ presets)
-X012  S1 todo        -            OSC server UDP 10023 (get/set/node/subscriptions)
+X007  S0 done        agent-X007   Research: X32-Edit emulation harness -> exact tapers + EQ/GEQ/dyn curves
+X010  S1 done        agent-X010   x32-model: generated node tree + values/tapers
+X011  S1 done        agent-X011   Scene .scn load/save round-trip (+ presets)
+X012  S1 done        agent-X012   OSC server UDP 10023 (get/set/node/subscriptions)
 X013  S1 todo        -            Meter transport (synthetic)
 X014  S1 todo        -            Milestone v0.1: X32-Edit control loop
 X015  S1 todo        -            Shows, scenes, snippets, cues, libraries + persistence
-X016  S1 todo        -            Research: power-on defaults + .shw/.snp/.bnk headers via X32-Edit emulation
+X016  S1 done        agent-X016   Research: power-on defaults + .shw/.snp/.bnk headers via X32-Edit emulation
 X020  S2 done        agent-X020   HAL driver: X32 Simulator 32x32
-X021  S2 todo        -            Engine RT host + parallel scheduler (X32 graph skeleton)
-X022  S2 todo        -            Host output bridge + routing config
-X023  S2 todo        -            X32 I/O routing (input blocks, user patch, output patch)
+X021  S2 done        agent-X021   Engine RT host + parallel scheduler (X32 graph skeleton)
+X022  S2 done        agent-X022   Host output bridge + routing config
+X023  S2 done        agent-X023   X32 I/O routing (input blocks, user patch, output patch)
 X024  S2 todo        -            Milestone v0.2: audio passthrough
-X030  S3 todo        -            x32-dsp primitives (fork + X32 additions)
+X025  S2 todo        -            Virtual soundcheck mode + daemon routing refresh
+X030  S3 done        agent-X030   x32-dsp primitives (fork + X32 additions)
 X031  S3 todo        -            Preamp/trim, polarity, low cut, channel delay
 X032  S3 todo        -            Gate block (EXP2/EXP3/EXP4/GATE/DUCK + key)
 X033  S3 todo        -            EQ blocks: channel 4-band, bus/main/mtx 6-band

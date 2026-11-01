@@ -68,3 +68,15 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
     without `--synthetic-meters` in `--dummy-clock` mode: only ch 1-2 and main LR should show about -20 dBFS.
   - Proposed follow-ups: report the meter mode in status.json `osc` block; confirm pre/post-fader choices and the
     `/meters/5` b = 0 meaning against a real console capture.
+- 2026-11-01 agent-X013: merged main (X03A parameter pipeline, X031/X032 blocks, X023 routing) into task/X013.
+  Conflicts in console.rs / params/mod.rs resolved: the stand-in `ParamQueue` is gone, so the meter hook moved to
+  `ParamPipeline::set_meters` (params/pipeline.rs; same node -> meter-strip map, `TelemetryWriter.meter` folds
+  records on the RT thread in `publish_telemetry`). `Console::set_meters` calls it; meter capture runs in
+  `end_cycle` before the bus-feedback copy. `GrTarget::record` now also folds the new `GATE_STATE` kind (gate gain,
+  1 = open) into `GATE_GR` as `-20 log10(gain)` dB, so a gate reporting either GR or state drives `/meters/1`,
+  `/6` and `/16` gate slots; `DYN_KEY_DB` is not in any X32 meter bank and is ignored (X039 if a key meter is
+  needed). The engine meters test now meters the second cycle (X03A fader block ramps). New test
+  `crates/x32-blocks/tests/gate_meters.rs`: a real X032 `GateBlock` (GATE, thr -20, range 40) on ch 1 fed -40 dBFS
+  reports 40 dB gate GR in the `LevelBank` and ch 1 POST reads -80 dBFS while ch 2 (gate off) reads -40.
+  Note: x32-sim still builds placeholder consoles without `attach_store`/real blocks (outside X013); once the
+  daemon uses the X031-X034 blocks, their GR shows up in the meters without further wiring. `make check` passes.

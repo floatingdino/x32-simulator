@@ -10,7 +10,7 @@ wing-simulator @ 957b406.
  HAL driver IO thread (coreaudiod) --shm ring /x32sim.audio.v1 + os_sync wake--> x32-audio-rt (daemon)
    x32-audio-rt: heartbeat -> DaemonLink::wait -> for each complete 64-frame block: card in 1-32 ->
                  Console::cycle -> card out 1-32 -> commit     (time-constraint policy, work-interval member)
-   Console::cycle = ParamQueue::apply -> Engine::process_cycle (driver thread + N workers) -> card out ->
+   Console::cycle = ParamPipeline::apply -> Engine::process_cycle (driver thread + N workers) -> card out ->
                     FX 1-4 -> FX-return externals (next block) -> telemetry poll
  control thread: attach/retry (1 s), segment currency (1 s), rate change -> rebuild, status line
 ```
@@ -37,6 +37,9 @@ Claim order is re-sorted every 64 cycles longest-measured-first (LPT). No alloca
 | 3 | 6 matrices; FX 1-4 | bus/main/M-C taps IN/LC..POST; bus 1-16 POST + M/C POST |
 | 4 | output patch | card/aux in + every strip tap + FX outs -> card out 1-32, local 1-16, aux 1-6 |
 
+(X023 adds an input router at level 0 and turns the output patch into the table-driven output router; the
+levels above shift by one. See `docs/research/routing.md`.)
+
 81 nodes, 48 externals. Decisions:
 
 - **Sum and strip in one node.** Each bus/main/M-C/matrix is one `StripNode` (send sum -> chain -> fader/pan ->
@@ -58,10 +61,94 @@ Claim order is re-sorted every 64 cycles longest-measured-first (LPT). No alloca
 - `StripChain::set_order`: X035's dyn/insert PRE/POST variants. Default order Input, Gate, EQ, Dyn, Insert.
 - `strip::FaderPan` / `SendSum`: placeholder linear laws for X036 (taper, pan law, smoothing, LCR).
 - Parameters: `Processor::set_param(&ParamMsg)` / `Processor::telemetry` (Wing signatures restored), block numbers
-  in `strip::block` (0 = node mix params, 1 + slot = slot block), parameter numbers in `strip::param`.
-  `params::ParamQueue` is the stand-in pipeline (lock-free MPMC queue, bounded drain, one `Commit` per touched
-  node, telemetry ring) that X03A replaces with the store-driven pipeline.
-- `swap.rs` (forked) is ready for X023's routing tables; `OutputPatch` routes are the placeholder.
+  in `strip::block` (0 = node mix params, 1 + slot = slot block), parameter numbers in `strip::param` and
+  `params::console_map::layout`. The store-driven pipeline is X03A (next section).
+- Routing (X023, `docs/research/routing.md`): `routing::InputRouter` (new level 0, ch/aux strips move to level 1)
+  and `routing::OutputRouter` (replaces the placeholder `OutputPatch`) run tables handed over with `swap.rs`.
+
+## Parameter pipeline (X03A)
+
+Forked from wing-engine `params/{map,pipeline,telemetry}.rs` and `FaderGain` / `ModelSlot` from `params/strip.rs`
+@ 957b406, ported onto x32-model (`ParamStore`, `RtConsumer`, `Change::def`). Module docs: `crates/x32-engine/src/
+params/mod.rs`.
+
+```
+ X32-Edit OSC / scene recall --ParamStore::set*/apply_line--> one AtomicI32 step per param + coalescing queue
+   (control threads)                                          (each ParamId queued at most once: cannot overflow)
+ RT driver thread, before each cycle: ParamPipeline::apply
+   pop <= budget changes (param id, active def index, raw step)
+   node_map[ParamId] (dense, 16,846 x u32) -> binding (graph node, block, kind)
+   raw step -> f32 through tables precomputed off-RT (tapers, exp, numeric enum tokens, dB->gain, pan /100, ...)
+   kinds: plain -> Set{block,param,value}; FX type -> Model + full par set; FX par -> mirror + Set if def matches;
+          send-group part (on / level / type) -> recompute group -> Set{MIX, SEND+input} (old tap zeroed)
+   then <= direct_budget direct-lane messages (ParamSender: engine-internal, tests)
+   one Commit per touched node
+ after the cycle: publish_telemetry -> TelemetryRx (SPSC ring, drop + count when full)
+```
+
+`Console::attach_store(&store)` binds `console_map::bind_console(&topology)`, takes the RT consumer and pushes the whole
+store (`sync_all`). Without a store the console runs on the direct lane only (as X021).
+
+### Contract for DSP blocks (X031-X037, X040)
+
+- `StripBlock::set_param(param, value)` / `set_model(model)` / `commit()` run on the RT driver thread between
+  cycles (never concurrently with `process`): no allocation, locks, syscalls or logging.
+- `value` is the engineering value: floats in dB / Hz / ms / % / Q exactly as X32-Edit's `Cparam::getFloat`, ints as
+  numbers, enums whose tokens are all numbers as that number (dyn ratio 1.1..100, low-cut slope 12/18/24, knee), other
+  enums as their index, 0/1 for ON/OFF. The store already clamped/quantised it.
+- Parameter numbers per slot: `params::console_map::layout::{input, gate, dynamics, eq, insert}` (field name ->
+  number; a strip type without a field never receives it). FX effects (block `FX_EFFECT`): `Model { model: FX type
+  number }` (index into `Schema::fx_types`, independent of the slot 1-4 / 5-8 enum lists), then `Set { param:
+  TARGET_BASE + k }` for every used `/fx/N/par/k+1` of that type in the same cycle; positions beyond the type's
+  parameter count are never sent.
+- Several `Set`s may arrive per cycle, then exactly one `commit()` per touched node: accumulate in `set_param`,
+  recompute coefficients once in `commit`, smooth what is audible (x32-dsp `smooth`, `params::strip::FaderGain`).
+- FX hosts: `params::strip::ModelSlot` (an `StripBlock`) preallocates one `RtModel` per FX type and crossfades type
+  changes over 5 ms (reverse-on-reselect, deferral during a fade); wrapper params 0/1/2 = on / mix % / gain dB.
+- Telemetry: push `(block, kind, value)` from `StripBlock::telemetry`, kinds `GAIN_REDUCTION_DB`, `GATE_STATE` (gate
+  gain 0..1), `DYN_KEY_DB`, `TAP_PEAK`; polled every `telemetry_every` cycles (16 = 47 Hz) for every strip and FX node.
+
+### Smoothing
+
+The strip skeleton ramps the fader/mute gain, the pan gains and every send-sum gain linearly across the block after a
+change (`SendSum::run_ramped`, `StripNode`; `params::strip::BlockGain` is the same law as a helper). A recall therefore
+never produces a step: Rivers' worst per-sample move on any monitored output is 1/13 of its total change (chained
+gain stages ramping in the same block), against the whole change for a hard switch (`tests/recall.rs`). X036 may swap in
+the real laws (taper is already the store's; pan law, LCR) and keep the ramps.
+
+### Scene recall and bounded work
+
+Default budget = half the store's parameter count (8,423 changes per cycle), so any recall, even one changing every
+parameter, lands within two cycles; Rivers.scn (5,851 changes after the line codec) lands in one. FX type switches
+are ordered by the def mirror (module docs). Measurements (`cargo bench -p x32-engine --bench params`, M-series,
+placeholder graph, apply only):
+
+| Work per cycle | Time | % of 1333 us |
+|---|---|---|
+| idle (nothing queued) | 4 ns | 0 |
+| 10 fader changes | 0.12 us | 0.01 |
+| 100 mixed changes | 0.79 us | 0.06 |
+| 512 send levels | 4.4 us | 0.33 |
+| FX type switch (Model + par set) | 0.51 us | 0.04 |
+| Rivers.scn recall (5,851 changes, 1 cycle) | 50 us | 3.8 |
+| back to defaults after Rivers (5,905 changes) | 58 us | 4.3 |
+
+Worst case (every parameter changed) is two cycles of ~8.4k changes, ~85 us each. `tests/alloc_params.rs`: zero
+allocations over 3000 console cycles with store bursts (faders, sends with tap changes, block params, FX type
+switches), a Rivers recall and a reset, with telemetry.
+
+### Off-RT change consumers
+
+The RT pipeline owns the store's single RT consumer. Control-side consumers (X025: `RoutingControl::refresh` when
+`RoutingControl::affects(id)`) register a store hook via `params::watch::ChangeWatch::hook(pred)` (lock-free generation
+bump on the setting thread) and poll `ChangeWatch::take()` from their own loop.
+
+### Not bound yet (popped and ignored)
+
+Send `pan` / `panFollow` and bus linking (X036), `/config/mono` LCR (X036), `grp` DCA / mute-group bits, `/dca`,
+`/config/mute` (X038; they need a per-strip composer like the send groups), `automix` (X03B), routing
+(`/config/routing`, `/outputs`, `/headamp`, channel `source`: X023/X031), `dyn/pos` and `insert/pos` reach the slot
+blocks but the chain order is X035's. Main LR -> matrix sends sum L + R at 0.5 each (placeholder law, X036).
 
 ## Measurements (M-series Mac, release bench `cargo bench -p x32-engine --bench console`)
 

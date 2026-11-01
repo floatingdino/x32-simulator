@@ -9,18 +9,35 @@
 //! - [`store`]: [`ParamStore`] (atomic step per parameter, strings, FX-type dependent
 //!   `/fx/N/par`, hooks, coalescing [`RtConsumer`]); `apply_line` / `format_node_line` are the
 //!   `.scn` and `/node` line codec used by scene load/save (X011) and the OSC server (X012).
+//! - [`files`], [`scene`], [`preset`]: X32 files (X011): `.scn` scenes with partial recall
+//!   ([`SceneSafes`], [`RecallScope`]) and byte-identical re-save, `.snp` snippets, `.chn`/`.efx`/
+//!   `.rou` library presets (4.x and the `#2.0#` factory format), and the power-on state
+//!   ([`power_on`], from X016's `data/schema/x32-defaults*.scn`).
 //! - [`queue`]: lock-free bounded queue. Forked as-is from wing-simulator wing-model @ 957b406;
 //!   `store` and the fader law in `value` are adapted from the same commit.
 //!
 //! Lookups, gets, numeric sets and formatting are allocation-free (`tests/zero_alloc.rs`).
 
+pub mod files;
 pub mod line;
+pub mod preset;
 pub mod queue;
+pub mod scene;
 pub mod schema;
 pub mod store;
 pub mod value;
 
+pub use files::{
+    FileError, FileKind, Header, LayoutLine, LoadReport, RecallScope, SceneSafes, HEADER_WIDTH,
+};
 pub use line::{unquote, Tokens};
+pub use preset::{
+    load_preset, new_preset, save_preset, ChannelScope, LibraryHeader, Preset, PresetTarget,
+};
+pub use scene::{
+    load_scene, load_scene_with_safes, load_snippet, power_on, reset_to_power_on, save_scene,
+    save_snippet, Scene, SceneHeader, Snippet, SnippetHeader,
+};
 pub use schema::{Addr, FxType, NodeId, ParamId, Schema};
 pub use store::{Change, Hook, LineError, Origin, ParamStore, RtConsumer, ORIGIN_LOCAL};
 pub use value::{
