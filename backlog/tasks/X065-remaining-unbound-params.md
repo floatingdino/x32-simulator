@@ -2,7 +2,7 @@
 id: X065
 title: Bind remaining audio params (mono/link, solo masterctrl/mute, tape gains)
 stage: S3
-status: review
+status: done
 owner: agent-X065
 depends: [X03C]
 branch: task/X065
@@ -44,3 +44,4 @@ autoplay (USB player/recorder gains). Regenerate the coverage table (X03C_WRITE_
   monitor.rs; alloc bursts include the new fields. Merged main (X041k); `make check` passes.
   Proposed follow-ups: verify the [I] items on hardware (M/C mute under link, main-output hold under Use Master
   Fader); USB file player / recorder files if wanted.
+- 2026-11-01 coordinator: merged (make check passes).

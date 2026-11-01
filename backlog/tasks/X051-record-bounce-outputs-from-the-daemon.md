@@ -20,3 +20,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 
 ## Log
 - 2026-11-01 coordinator: created.
+- 2026-11-01 coordinator (X065): /config/tape autoplay is inert (no USB file player); X051 should apply OutputRouter::REC_GAIN on its rec tap (already in engine).
