@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # X061 soak test (docs/soak.md): build the release daemon and harness, write the X060 worst-case
 # scene with `x32-perf --write-scene`, then run `x32-soak` against private resources only
-# (own shm segment, temp state dir, ephemeral OSC port on 127.0.0.1, no host outputs, no MIDI).
+# (own shm segment, temp state dir, ephemeral OSC port on 127.0.0.1, host outputs on simulated
+# devices only, never an audio device; no MIDI).
 #
 #   tools/soak/soak.sh [MINUTES] [x32-soak options...]      e.g. tools/soak/soak.sh 480 --quiet
 #
