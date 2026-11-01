@@ -40,7 +40,11 @@ fn bench_modulation(c: &mut Criterion) {
 
     run("phas_defaults_stereo_64", &mut Phaser::new(FS));
     let mut p = Phaser::new(FS);
-    for (k, v) in [(phas::STAGES, 12.0), (phas::ENV_MOD, 100.0), (phas::RESO, 80.0)] {
+    for (k, v) in [
+        (phas::STAGES, 12.0),
+        (phas::ENV_MOD, 100.0),
+        (phas::RESO, 80.0),
+    ] {
         p.set_param(k, v);
     }
     p.commit();
