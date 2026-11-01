@@ -137,7 +137,9 @@ pub struct Row {
     /// HAL cycles that had no program audio ready (feeder behind), cumulative.
     pub feed_starved_total: u64,
     /// Smallest margin in the interval (frames) by which the daemon's output was ahead of the
-    /// block the HAL read: stable over the run = no drift, no growing latency (0: not attached).
+    /// block the HAL read, beyond one IO buffer (X067: comparable across buffer sizes; the
+    /// driver's input delay while the daemon keeps up): stable over the run = no drift, no
+    /// growing latency (0: not attached).
     pub lead_frames: i64,
     /// OSC sets sent by client A / B in the interval.
     pub osc_sets_a: u64,
@@ -171,6 +173,54 @@ pub struct Row {
     pub rec_dropped: u64,
     /// Control commands answered `err` or not at all, cumulative.
     pub ctl_errors_total: u64,
+    /// Driver IO buffer at sample time (frames) and IO restarts so far (X067).
+    pub hal_buffer: u32,
+    pub io_restarts_total: u64,
+    /// An IO restart ended less than [`SETTLE_S`] before the sample (the bridges re-prime).
+    pub settling: bool,
+    /// Host bridges reported by the daemon and how many of them are `Running` (X067).
+    pub br_count: u32,
+    pub br_running: u32,
+    /// Bridge underruns / resyncs / clock skews, summed over the bridges (daemon totals).
+    pub br_underruns_total: u64,
+    pub br_resyncs_total: u64,
+    pub br_skews_total: u64,
+    /// Mean drift estimate of the bridges (ppm) and the largest correction (|ppm|).
+    pub br_drift_ppm: f64,
+    pub br_corr_ppm: f64,
+    /// Largest bridge latency engine -> device output (ms; 0: none running).
+    pub br_latency_ms: f64,
+}
+
+/// Seconds from the start of an IO restart (the harness's StopIO pause included) in which a
+/// bridge may still be priming.
+pub const SETTLE_S: f64 = 3.0;
+
+impl Row {
+    /// Fill the bridge columns from the daemon's `status` (`audio.bridges`).
+    pub fn set_bridges(&mut self, status: &Value) {
+        let Some(bs) = status.pointer("/audio/bridges").and_then(Value::as_array) else {
+            return;
+        };
+        let f = |b: &Value, k: &str| b.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+        let u = |b: &Value, k: &str| b.get(k).and_then(Value::as_u64).unwrap_or(0);
+        self.br_count = bs.len() as u32;
+        self.br_running = bs
+            .iter()
+            .filter(|b| b.get("state").and_then(Value::as_str) == Some("Running"))
+            .count() as u32;
+        self.br_underruns_total = bs.iter().map(|b| u(b, "underruns")).sum();
+        self.br_resyncs_total = bs.iter().map(|b| u(b, "resyncs")).sum();
+        self.br_skews_total = bs.iter().map(|b| u(b, "clock_skews")).sum();
+        if !bs.is_empty() {
+            self.br_drift_ppm = bs.iter().map(|b| f(b, "drift_ppm")).sum::<f64>() / bs.len() as f64;
+        }
+        self.br_corr_ppm = bs
+            .iter()
+            .map(|b| f(b, "correction_ppm").abs())
+            .fold(0.0, f64::max);
+        self.br_latency_ms = bs.iter().map(|b| f(b, "latency_ms")).fold(0.0, f64::max);
+    }
 }
 
 /// CSV header of [`Row::csv`].
@@ -179,14 +229,17 @@ cycle_p50_us,cycle_p99_us,cycle_max_us,cycles_over,workers,underruns_total,overr
 xr_engine_total,xr_harness_total,loopback_total,hal_late_max_us,feed_starved_total,lead_frames,\
 osc_sets_a,osc_sets_b,fanout_rx,osc_lat_p50_ms,osc_lat_max_ms,osc_lost_total,meter_pkts,\
 meter_gap_max_ms,meter_changed_pct,scene_loads_total,ab_toggles_total,fx_switches_total,\
-rec_starts_total,loud_polls_total,rec_on,lufs_i,loud_lapped,rec_dropped,ctl_errors_total";
+rec_starts_total,loud_polls_total,rec_on,lufs_i,loud_lapped,rec_dropped,ctl_errors_total,\
+hal_buffer,io_restarts_total,settling,br_count,br_running,br_underruns_total,br_resyncs_total,\
+br_skews_total,br_drift_ppm,br_corr_ppm,br_latency_ms";
 
 impl Row {
     /// One CSV line (no newline), columns as [`CSV_HEADER`].
     pub fn csv(&self) -> String {
         format!(
             "{:.1},{},{},{:.2},{:.2},{},{},{:.1},{},{:.1},{:.1},{:.1},{},{},{},{},{},{},{},{:.0},{},{},\
-             {},{},{},{:.2},{:.2},{},{},{:.0},{:.0},{},{},{},{},{},{},{},{},{},{}",
+             {},{},{},{:.2},{:.2},{},{},{:.0},{:.0},{},{},{},{},{},{},{},{},{},{},\
+             {},{},{},{},{},{},{},{},{:.2},{:.2},{:.2}",
             self.t_s,
             u8::from(self.warmup),
             self.scene,
@@ -228,6 +281,17 @@ impl Row {
             self.loud_lapped,
             self.rec_dropped,
             self.ctl_errors_total,
+            self.hal_buffer,
+            self.io_restarts_total,
+            u8::from(self.settling),
+            self.br_count,
+            self.br_running,
+            self.br_underruns_total,
+            self.br_resyncs_total,
+            self.br_skews_total,
+            self.br_drift_ppm,
+            self.br_corr_ppm,
+            self.br_latency_ms,
         )
     }
 }
@@ -263,6 +327,14 @@ pub struct Limits {
     /// Most change of the daemon's output margin (frames, either way) between the first and
     /// the last window: drift / growing latency (the harness sets one IO buffer).
     pub max_lead_change_frames: i64,
+    /// Host bridges the daemon must report (0: no bridge, not evaluated; X067).
+    pub bridges: u32,
+    /// The drift estimate the bridges must find (ppm; a device faster by P ppm: about -P).
+    pub bridge_ppm: f64,
+    /// Most deviation of the drift estimate from `bridge_ppm` (median of the last window).
+    pub max_bridge_drift_err_ppm: f64,
+    /// Most spread of the bridge latency over the measured run (ms, settled samples).
+    pub max_bridge_latency_spread_ms: f64,
 }
 
 impl Default for Limits {
@@ -279,6 +351,10 @@ impl Default for Limits {
             max_osc_p99_ms: 50.0,
             max_osc_lost_pct: 0.1,
             max_lead_change_frames: 512,
+            bridges: 0,
+            bridge_ppm: 0.0,
+            max_bridge_drift_err_ppm: 20.0,
+            max_bridge_latency_spread_ms: 5.0,
         }
     }
 }
@@ -536,6 +612,56 @@ pub fn evaluate(rows: &[Row], tot: &Totals, lim: &Limits) -> Summary {
         ),
     });
 
+    // host bridges (X067): Running whenever settled, no underruns / clock skews, the drift
+    // estimate finds the device clock, latency bounded
+    if lim.bridges > 0 {
+        let settled: Vec<&&Row> = run.iter().filter(|r| !r.settling).collect();
+        let down = settled
+            .iter()
+            .filter(|r| r.br_count != lim.bridges || r.br_running != lim.bridges)
+            .count();
+        let (bu, bs, bk) = (
+            d(|r| r.br_underruns_total),
+            d(|r| r.br_resyncs_total),
+            d(|r| r.br_skews_total),
+        );
+        let drift = median(tail.iter().map(|r| r.br_drift_ppm).collect());
+        let corr_max = settled.iter().map(|r| r.br_corr_ppm).fold(0.0, f64::max);
+        let lats: Vec<f64> = settled.iter().map(|r| r.br_latency_ms).collect();
+        let lat_min = lats.iter().copied().fold(f64::INFINITY, f64::min);
+        let lat_max = lats.iter().copied().fold(0.0, f64::max);
+        let spread = if lats.is_empty() {
+            0.0
+        } else {
+            lat_max - lat_min
+        };
+        let drift_ok = (drift - lim.bridge_ppm).abs() <= lim.max_bridge_drift_err_ppm;
+        let restarts = d(|r| r.io_restarts_total);
+        checks.push(Check {
+            name: "host bridge",
+            pass: Some(
+                !settled.is_empty()
+                    && down == 0
+                    && bu == 0
+                    && bk == 0
+                    && drift_ok
+                    && spread <= lim.max_bridge_latency_spread_ms,
+            ),
+            detail: format!(
+                "{} bridges on simulated devices: {down} of {} settled samples not all Running; {bu} \
+                 underruns, {bk} clock skews, {bs} resyncs; drift estimate {drift:+.1} ppm \
+                 (expected {:+.1} ±{}), largest correction {corr_max:.1} ppm; \
+                 latency {lat_min:.1}..{lat_max:.1} ms (spread limit {} ms); {restarts} driver IO \
+                 restarts",
+                lim.bridges,
+                settled.len(),
+                lim.bridge_ppm,
+                lim.max_bridge_drift_err_ppm,
+                lim.max_bridge_latency_spread_ms,
+            ),
+        });
+    }
+
     // OSC and meters
     let mut lat = tot.osc_lat_ms.clone();
     let lost = d(|r| r.osc_lost_total);
@@ -710,6 +836,83 @@ mod tests {
             "{md}"
         );
         assert!(r[0].csv().split(',').count() == CSV_HEADER.split(',').count());
+    }
+
+    #[test]
+    fn bridge_check() {
+        let lim = Limits {
+            bridges: 2,
+            bridge_ppm: -40.0,
+            ..Limits::default()
+        };
+        let ok = |i: usize, r: &mut Row| {
+            r.br_count = 2;
+            r.br_running = 2;
+            r.br_drift_ppm = -38.0 - (i % 3) as f64;
+            r.br_latency_ms = 14.0 + (i % 2) as f64;
+            r.br_underruns_total = u64::from(i > 1); // during the warm-up only
+        };
+        let bridge = |r: &[Row]| {
+            let s = evaluate(r, &totals(), &lim);
+            s.checks
+                .into_iter()
+                .find(|c| c.name == "host bridge")
+                .unwrap()
+        };
+        let c = bridge(&rows(200, ok));
+        assert_eq!(c.pass, Some(true), "{}", c.detail);
+        // priming right after an IO restart is fine, elsewhere not
+        let c = bridge(&rows(200, |i, r| {
+            ok(i, r);
+            if i == 100 {
+                r.br_running = 1;
+                r.settling = true;
+            }
+        }));
+        assert_eq!(c.pass, Some(true), "{}", c.detail);
+        let c = bridge(&rows(200, |i, r| {
+            ok(i, r);
+            r.br_running -= u32::from(i == 100);
+        }));
+        assert_eq!(c.pass, Some(false));
+        // an underrun after the warm-up, a wrong drift estimate, growing latency
+        assert_eq!(
+            bridge(&rows(200, |i, r| {
+                ok(i, r);
+                r.br_underruns_total += u64::from(i > 150);
+            }))
+            .pass,
+            Some(false)
+        );
+        assert_eq!(
+            bridge(&rows(200, |i, r| {
+                ok(i, r);
+                r.br_drift_ppm = 40.0;
+            }))
+            .pass,
+            Some(false)
+        );
+        assert_eq!(
+            bridge(&rows(200, |i, r| {
+                ok(i, r);
+                r.br_latency_ms += i as f64 * 0.1;
+            }))
+            .pass,
+            Some(false)
+        );
+        // no bridge configured: no check
+        let s = evaluate(&rows(200, |_, _| {}), &totals(), &Limits::default());
+        assert!(s.checks.iter().all(|c| c.name != "host bridge"));
+        let mut r = Row::default();
+        r.set_bridges(&serde_json::json!({"audio": {"bridges": [
+            {"state": "Running", "underruns": 1, "drift_ppm": 30.0, "correction_ppm": -5.0, "latency_ms": 12.0},
+            {"state": "Priming", "underruns": 2, "drift_ppm": 50.0, "correction_ppm": 9.0, "latency_ms": null},
+        ]}}));
+        assert_eq!((r.br_count, r.br_running, r.br_underruns_total), (2, 1, 3));
+        assert_eq!(
+            (r.br_drift_ppm, r.br_corr_ppm, r.br_latency_ms),
+            (40.0, 9.0, 12.0)
+        );
     }
 
     #[test]

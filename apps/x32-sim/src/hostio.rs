@@ -834,7 +834,7 @@ mod tests {
             let r = &h.reports()[0];
             r.state == "Running" && r.callbacks > 500
         };
-        while !(n % 64 == 0 && done(&h)) {
+        while !(n.is_multiple_of(64) && done(&h)) {
             assert!(
                 t0.elapsed() < std::time::Duration::from_secs(30),
                 "{:?}",
