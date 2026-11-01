@@ -34,8 +34,8 @@
 //! actually observed in Behringer's code (eqHelper's unused types 0..15 are the same designs in another
 //! coefficient layout, plausibly the DSP one); it is exact at f and DC; it reproduces the oracle exactly at
 //! 96 kHz. Its cost is bilinear cramping above ~fs/4 (a PEQ +12 dB Q2 at 10 kHz reads +1.58 dB at 15 kHz instead
-//! of the analog +3.49). [`Discretisation::Matched`] (Vicanek magnitude match, no cramping, bilinear fallback
-//! where no match exists) is the alternative, selected per block with [`Eq::set_discretisation`] (or by
+//! of the analog +3.49). [`Discretisation::Matched`] (Vicanek magnitude match for sections at `f >= fs/8`
+//! when it is closer to the analog prototype; bilinear otherwise; ~0.6 us per section design) is the alternative, selected per block with [`Eq::set_discretisation`] (or by
 //! changing the constant). Hardware verification (X062): sweep PEQ/HShv at 10 / 15 kHz on a console at 48 kHz
 //! and compare with both.
 //!
