@@ -23,25 +23,51 @@
 //! - [`delay`]: fractional delay line (integer, linear, Lagrange-3, allpass interpolation).
 //! - [`oversample`]: 2x/4x polyphase half-band FIR up/down samplers with documented latency.
 //! - [`denormal`]: FTZ/DAZ setup and fallbacks.
+//!
+//! X30 additions (generic pieces previously buried in wing-simulator `wing-blocks` models / `wing-render`, see
+//! `docs/research/dsp-primitives.md` for which task uses what):
+//! - [`design`]: Orfanidis decramped peaking EQ, Massberg analog-matched low-passes, Bessel cuts (3
+//!   normalisations), first-order shelf/tilt, LR4/LR8 crossovers and N-band splitters (flat sum).
+//! - [`lfo`]: f64 phase LFO, waveforms, xorshift noise, smoothed random drift, sample-and-hold.
+//! - [`diffuse`]: Schroeder allpass, damped feedback comb, Hadamard/Householder mixing, T60 loop gain.
+//! - [`pitch`]: dual-head correlated-splice pitch shifter voice.
+//! - [`shaper`]: soft clippers, ADAA1/ADAA2 anti-aliased saturation, rectifier ADAA, pot taper.
+//! - [`dynamics`]: soft-knee gain computers (comp/exp/limit), sliding max / moving average (look-ahead),
+//!   inter-sample-peak estimate.
+//! - [`loudness`]: BS.1770-4 / R128 loudness (M/S/I/LRA, RT-safe), true-peak meter, correlation meter.
+//! - additions in existing modules: [`detector::AhrEnvelope`], [`smooth::SlewGlide`],
+//!   [`delay::CrossfadeTap`], [`delay::FixedDelay`], [`bank::LaneBiquads`].
 
 pub mod bank;
 pub mod biquad;
 pub mod delay;
 pub mod denormal;
+pub mod design;
 pub mod detector;
+pub mod diffuse;
+pub mod dynamics;
 pub mod gain;
+pub mod lfo;
+pub mod loudness;
 pub mod oversample;
+pub mod pitch;
+pub mod shaper;
 pub mod simd;
 pub mod smooth;
 pub mod svf;
 
-pub use bank::BiquadBank;
+pub use bank::{BiquadBank, LaneBiquads};
 pub use biquad::{Biquad, BiquadF64, Cascade, Coeffs, SmoothedBiquad};
-pub use delay::{AllpassReader, DelayLine};
+pub use delay::{AllpassReader, CrossfadeTap, DelayLine, FixedDelay};
 pub use denormal::DenormalGuard;
-pub use detector::{EnvelopeFollower, PeakDetector, RmsWindow};
+pub use detector::{AhrEnvelope, EnvelopeFollower, PeakDetector, RmsWindow};
+pub use diffuse::{DampedComb, SchroederAllpass};
+pub use dynamics::{MovingAverage, SlidingMax};
+pub use lfo::{Drift, Lfo, Rng, SampleHold};
+pub use loudness::{CorrelationMeter, LoudnessMeter, TruePeakMeter};
 pub use oversample::{Oversampler2x, Oversampler4x};
-pub use smooth::{LinearRamp, OnePoleSmoother};
+pub use pitch::{GrainVoice, ShiftCfg};
+pub use smooth::{LinearRamp, OnePoleSmoother, SlewGlide};
 pub use svf::Svf;
 
 /// Minimal complex number used for analytic frequency-response evaluation (tests, UI curves). Not used on

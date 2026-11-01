@@ -5,6 +5,9 @@
 //!   [`OnePoleSmoother::advance`] (closed form, one value per block).
 //! - [`LinearRamp`]: reaches the target exactly after a fixed number of samples. Per-sample
 //!   [`LinearRamp::tick`], block fill, or per-block [`LinearRamp::advance`].
+//! - [`SlewGlide`]: f64 one-pole whose per-sample step is rate-limited (analog-style delay-time glides of
+//!   tape/BBD delays, rotor inertia). Forked from wing-simulator wing-blocks `models/fx_delay.rs` `Glide` @
+//!   957b406; adds asymmetric up/down time constants.
 
 /// One-pole coefficient for time constant `tau_s` seconds at `fs` Hz: `exp(-1/(tau*fs))`.
 /// `tau_s <= 0` yields 0 (no smoothing).
@@ -177,6 +180,64 @@ impl LinearRamp {
     }
 }
 
+/// One-pole glide with a per-sample slew limit and separate rising/falling time constants. f64 state: an
+/// f32 one-pole stalls short of targets around 1e4 (delay times in samples).
+#[derive(Clone, Copy, Debug)]
+pub struct SlewGlide {
+    value: f64,
+    target: f64,
+    up: f64,
+    down: f64,
+    max_step: f64,
+}
+
+impl SlewGlide {
+    /// `tau_up_s`/`tau_down_s`: time constants towards a larger/smaller target; `max_rate` = largest change per
+    /// second (units of the value), `f64::INFINITY` for none.
+    pub fn new(initial: f64, tau_up_s: f64, tau_down_s: f64, max_rate: f64, fs: f64) -> Self {
+        let mut g = Self {
+            value: initial,
+            target: initial,
+            up: 1.0,
+            down: 1.0,
+            max_step: f64::INFINITY,
+        };
+        g.set_times(tau_up_s, tau_down_s, max_rate, fs);
+        g
+    }
+
+    pub fn set_times(&mut self, tau_up_s: f64, tau_down_s: f64, max_rate: f64, fs: f64) {
+        self.up = 1.0 - one_pole_coeff(tau_up_s, fs);
+        self.down = 1.0 - one_pole_coeff(tau_down_s, fs);
+        self.max_step = max_rate / fs;
+    }
+
+    pub fn set_target(&mut self, t: f64) {
+        self.target = t;
+    }
+
+    pub fn target(&self) -> f64 {
+        self.target
+    }
+
+    pub fn reset(&mut self, v: f64) {
+        self.value = v;
+        self.target = v;
+    }
+
+    pub fn value(&self) -> f64 {
+        self.value
+    }
+
+    #[inline]
+    pub fn tick(&mut self) -> f64 {
+        let d = self.target - self.value;
+        let c = if d >= 0.0 { self.up } else { self.down };
+        self.value += (c * d).clamp(-self.max_step, self.max_step);
+        self.value
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,5 +309,42 @@ mod tests {
             last = r.tick();
         }
         assert_eq!(last, 0.0);
+    }
+
+    #[test]
+    fn slew_glide_rate_limit_and_asymmetry() {
+        let fs = 48_000.0;
+        // rate limit 1000 units/s: 0 -> 100 needs >= 0.1 s
+        let mut g = SlewGlide::new(0.0, 0.001, 0.001, 1000.0, fs);
+        g.set_target(100.0);
+        for _ in 0..4799 {
+            g.tick();
+        }
+        assert!(g.value() < 100.0 && g.value() > 99.0, "{}", g.value());
+        for _ in 0..4800 {
+            g.tick();
+        }
+        assert!((g.value() - 100.0).abs() < 1e-6);
+        // asymmetric one-pole without limit: 63 % after tau each way
+        let mut g = SlewGlide::new(0.0, 0.01, 0.1, f64::INFINITY, fs);
+        g.set_target(1.0);
+        for _ in 0..480 {
+            g.tick();
+        }
+        assert!((g.value() - 0.632_12).abs() < 1e-3);
+        g.reset(1.0);
+        g.set_target(0.0);
+        for _ in 0..4800 {
+            g.tick();
+        }
+        assert!((g.value() - 0.367_88).abs() < 1e-3);
+        // long targets converge exactly in f64
+        let mut g = SlewGlide::new(1.0, 0.05, 0.05, f64::INFINITY, fs);
+        g.set_target(144_000.0);
+        for _ in 0..200_000 {
+            g.tick();
+        }
+        assert!((g.value() - 144_000.0).abs() < 1e-6);
+        assert_eq!(g.target(), 144_000.0);
     }
 }
