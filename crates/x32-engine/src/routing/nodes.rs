@@ -69,7 +69,10 @@ impl Processor for InputRouter {
                 continue;
             }
             let x = ins.get(e);
-            match e.checked_sub(EXT_LOCAL_IN).and_then(|h| self.headamp.get(h)) {
+            match e
+                .checked_sub(EXT_LOCAL_IN)
+                .and_then(|h| self.headamp.get(h))
+            {
                 Some(&(g, g0)) if g != g0 => {
                     let step = (g - g0) / o.len().max(1) as f32;
                     for (k, (o, &x)) in o.iter_mut().zip(x).enumerate() {

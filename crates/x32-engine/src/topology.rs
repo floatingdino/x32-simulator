@@ -389,7 +389,10 @@ pub fn build_routed(
         // ch 1-32 also read their odd/even partner's source (gain 0: only the linked
         // gate/dynamics detection uses it, X035)
         let (ins, sends) = match s {
-            StripRef::Ch(k) => (vec![port, routed((k ^ 1) as usize)], vec![(0, 1.0), (0, 0.0)]),
+            StripRef::Ch(k) => (
+                vec![port, routed((k ^ 1) as usize)],
+                vec![(0, 1.0), (0, 0.0)],
+            ),
             _ => (vec![port], vec![(0, 1.0)]),
         };
         inputs.push(strip_node(&mut g, factory, name, s, &ins, sends, false)?);

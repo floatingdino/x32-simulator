@@ -31,12 +31,10 @@
 
 use super::map::{BindError, ParamMap, ParamMapBuilder, SendPart};
 use super::values::Conv;
-use crate::strip::{block, param, tap, Slot};
 use crate::routing::nodes::HEADAMPS;
 use crate::routing::InputRouter;
-use crate::topology::{
-    StripRef, Topology, BUSES, CHANNELS, FX_SLOTS, FX_WITH_RETURNS, MATRICES,
-};
+use crate::strip::{block, param, tap, Slot};
+use crate::topology::{StripRef, Topology, BUSES, CHANNELS, FX_SLOTS, FX_WITH_RETURNS, MATRICES};
 
 /// Parameter numbers of the strip slot blocks (`ParamMsg::Set { block: block::slot(s), param }`).
 /// Field names are x32-model's; a strip type without a field simply never receives it.

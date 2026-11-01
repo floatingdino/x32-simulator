@@ -146,7 +146,11 @@ impl BlockFactory for ConsoleBlocks {
                 Box::new(EqSlot::new(EqKind::MainMatrix, fs))
             }
             (
-                StripRef::Ch(_) | StripRef::Bus(_) | StripRef::Main | StripRef::Mc | StripRef::Mtx(_),
+                StripRef::Ch(_)
+                | StripRef::Bus(_)
+                | StripRef::Main
+                | StripRef::Mc
+                | StripRef::Mtx(_),
                 Slot::Insert,
             ) => self.insert(s),
             _ => Box::new(Bypass),

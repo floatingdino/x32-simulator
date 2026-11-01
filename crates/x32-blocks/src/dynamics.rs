@@ -551,8 +551,9 @@ impl Dynamics {
             param::AUTO => p.auto = on,
             param::FILTER_ON => p.filter.on = on,
             param::FILTER_TYPE => {
-                p.filter.kind = KeyFilterType::from_index(idx.min(KeyFilterType::ALL.len() - 1) as u32)
-                    .unwrap_or_default()
+                p.filter.kind =
+                    KeyFilterType::from_index(idx.min(KeyFilterType::ALL.len() - 1) as u32)
+                        .unwrap_or_default()
             }
             param::FILTER_F => p.filter.freq_hz = v,
             param::LINK => p.link = on,

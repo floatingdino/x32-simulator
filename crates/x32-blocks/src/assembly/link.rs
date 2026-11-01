@@ -112,7 +112,7 @@ impl Table {
             }
         }
         let mut path = String::new();
-        for i in 0..n {
+        for (i, slot) in entries.iter_mut().enumerate() {
             let id = ParamId(i as u16);
             path.clear();
             if s.write_param_path(id, &mut path).is_err() {
@@ -147,12 +147,11 @@ impl Table {
                 let ppath = format!("{prefix}{partner:0width$}/{rest}");
                 let pair = k0 / 2;
                 let fpath = format!("{link}/{}-{}", 2 * pair + 1, 2 * pair + 2);
-                let (Some(p), Some(flag)) = (s.lookup_param(&ppath), s.lookup_param(&fpath))
-                else {
+                let (Some(p), Some(flag)) = (s.lookup_param(&ppath), s.lookup_param(&fpath)) else {
                     continue;
                 };
                 switches[flag.index()] = true;
-                entries[i] = Some(Entry {
+                *slot = Some(Entry {
                     partner: p.0,
                     flag: flag.0,
                     cfg: gate,

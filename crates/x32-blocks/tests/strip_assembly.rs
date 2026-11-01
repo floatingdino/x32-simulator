@@ -130,7 +130,13 @@ fn taps_and_order_follow_the_x32_strip() {
     // EQ: low shelf +6.02 dB at 1 kHz = x2 at DC
     use layout::eq as e;
     set(&c, 0, Slot::Eq, e::ON, 1.0);
-    set(&c, 0, Slot::Eq, e::band(0, e::TYPE), BandType::LShv as u8 as f32);
+    set(
+        &c,
+        0,
+        Slot::Eq,
+        e::band(0, e::TYPE),
+        BandType::LShv as u8 as f32,
+    );
     set(&c, 0, Slot::Eq, e::band(0, e::FREQ), 1000.0);
     set(&c, 0, Slot::Eq, e::band(0, e::GAIN), 6.0206);
     comp(&c, 0, -40.0, 4.0, true);
@@ -192,7 +198,11 @@ fn low_cut_is_before_in_tap_and_gate_before_pre_eq_tap() {
     }
     // loud: gate open
     run(&mut c, 300, |_, _| 0.5);
-    assert!(last(&c, 0, tap::IN).abs() < 1e-4, "{}", last(&c, 0, tap::IN));
+    assert!(
+        last(&c, 0, tap::IN).abs() < 1e-4,
+        "{}",
+        last(&c, 0, tap::IN)
+    );
     assert!((last(&c, 1, tap::PRE_EQ) - 0.5).abs() < 1e-5);
     // quiet (-40 dBFS): IN/LC untouched, <-EQ closed by the range
     run(&mut c, 300, |_, _| 0.01);
@@ -265,7 +275,13 @@ fn dyn_position_switch_is_step_free() {
     // low tone with a +12 dB low shelf and heavy compression: the EQ state differs a lot between
     // the two orders (the compressor applies ~-15 dB)
     set(&c, 0, Slot::Eq, e::ON, 1.0);
-    set(&c, 0, Slot::Eq, e::band(0, e::TYPE), BandType::LShv as u8 as f32);
+    set(
+        &c,
+        0,
+        Slot::Eq,
+        e::band(0, e::TYPE),
+        BandType::LShv as u8 as f32,
+    );
     set(&c, 0, Slot::Eq, e::band(0, e::FREQ), 400.0);
     set(&c, 0, Slot::Eq, e::band(0, e::GAIN), 12.0);
     comp(&c, 0, -40.0, 10.0, true);
@@ -287,7 +303,10 @@ fn dyn_position_switch_is_step_free() {
 
 /// The console's power-on state (`data/schema/x32-defaults.scn`).
 fn defaults(st: &ParamStore) {
-    let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/schema/x32-defaults.scn");
+    let p = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../data/schema/x32-defaults.scn"
+    );
     for l in std::fs::read_to_string(p).unwrap().lines().skip(1) {
         if !l.trim().is_empty() {
             st.apply_line(l, 0).unwrap_or_else(|e| panic!("{l}: {e}"));
@@ -319,7 +338,10 @@ fn linked_pair_shares_gate_and_dynamics_detection() {
     for ch in ["01", "02"] {
         line(&st, &format!("/ch/{ch}/mix ON 0.0 ON +0 OFF -oo"));
         line(&st, &format!("/ch/{ch}/gate ON GATE -30.0 60.0 0 0.02 5 0"));
-        line(&st, &format!("/ch/{ch}/dyn ON COMP PEAK LOG -30.0 4.0 0 0.00 1 0.02 30 POST 0 100 OFF"));
+        line(
+            &st,
+            &format!("/ch/{ch}/dyn ON COMP PEAK LOG -30.0 4.0 0 0.00 1 0.02 30 POST 0 100 OFF"),
+        );
     }
     // ch 1 loud (-6 dBFS), ch 2 quiet (-40 dBFS: below the gate threshold)
     let input = |ch: usize, _: usize| match ch {
@@ -332,20 +354,32 @@ fn linked_pair_shares_gate_and_dynamics_detection() {
     // unlinked: ch 1 compressed, ch 2 gated (-60 dB), not compressed
     let g1 = gain(&c, 0);
     assert!(db(g1) < -10.0, "ch1 {}", db(g1));
-    assert!((db(gain(&c, 1)) + 60.0).abs() < 0.5, "ch2 gated {}", db(gain(&c, 1)));
+    assert!(
+        (db(gain(&c, 1)) + 60.0).abs() < 0.5,
+        "ch2 gated {}",
+        db(gain(&c, 1))
+    );
     assert!(bank.get(strip_cell(1, word::DYN_GR)) < 0.01);
     // link 1-2 (fan-out binding to both channels): one detector over both sides
     line(&st, "/config/chlink ON");
     run(&mut c, 400, input);
     let (g1, g2) = (gain(&c, 0), gain(&c, 1));
     assert!(db(g1) < -10.0);
-    assert!((db(g1) - db(g2)).abs() < 0.01, "linked gains {} {}", db(g1), db(g2));
+    assert!(
+        (db(g1) - db(g2)).abs() < 0.01,
+        "linked gains {} {}",
+        db(g1),
+        db(g2)
+    );
     let (r1, r2) = (
         bank.get(strip_cell(0, word::DYN_GR)),
         bank.get(strip_cell(1, word::DYN_GR)),
     );
     assert!(r1 > 10.0 && (r1 - r2).abs() < 0.01, "GR meters {r1} {r2}");
-    assert!(bank.get(strip_cell(1, word::GATE_GR)) < 0.01, "ch2 gate opened by ch1");
+    assert!(
+        bank.get(strip_cell(1, word::GATE_GR)) < 0.01,
+        "ch2 gate opened by ch1"
+    );
     // linked parameters: an edit of ch 1 reaches ch 2 (store mirror) and its DSP
     line(&st, "/ch/01/dyn/thr -10.0");
     assert_eq!(
@@ -354,7 +388,12 @@ fn linked_pair_shares_gate_and_dynamics_detection() {
     );
     run(&mut c, 400, input);
     let (h1, h2) = (gain(&c, 0), gain(&c, 1));
-    assert!(db(h1) > db(g1) + 3.0, "less GR at -10 dB thr: {} {}", db(h1), db(g1));
+    assert!(
+        db(h1) > db(g1) + 3.0,
+        "less GR at -10 dB thr: {} {}",
+        db(h1),
+        db(g1)
+    );
     assert!((db(h1) - db(h2)).abs() < 0.01);
     // linkcfg dyn OFF: detection independent again
     line(&st, "/config/linkcfg/dyn OFF");
@@ -367,7 +406,10 @@ fn headamp_gain_follows_the_source() {
     let (mut c, st, _m) = store_console();
     let mut rc = RoutingControl::new(c.topology().clone(), c.take_routing().unwrap());
     // ch 1 <- local in 1 (headamp 000), ch 9 <- card in 9 (no headamp)
-    line(&st, "/config/routing/IN AN1-8 CARD9-16 CARD17-24 CARD25-32 AUX1-4");
+    line(
+        &st,
+        "/config/routing/IN AN1-8 CARD9-16 CARD17-24 CARD25-32 AUX1-4",
+    );
     line(&st, "/headamp/000 +20.0 OFF");
     line(&st, "/headamp/008 +30.0 OFF");
     line(&st, "/ch/01/config/source 1");
@@ -377,7 +419,11 @@ fn headamp_gain_follows_the_source() {
         c.input_mut(Phys::Local(0)).fill(0.01);
         run(&mut c, 1, |_, _| 0.01);
     }
-    assert!((last(&c, 0, tap::IN) - 0.1).abs() < 1e-6, "{}", last(&c, 0, tap::IN));
+    assert!(
+        (last(&c, 0, tap::IN) - 0.1).abs() < 1e-6,
+        "{}",
+        last(&c, 0, tap::IN)
+    );
     assert!((last(&c, 8, tap::IN) - 0.01).abs() < 1e-7);
 }
 
@@ -440,7 +486,11 @@ fn rivers_recall_through_the_real_blocks() {
 
     // DC: the low cut (ch 1: ON 24 dB/oct at 27 Hz) removes it before IN/LC
     feed(&mut c, 400, &|_, _| 0.01);
-    assert!(last(&c, 0, tap::IN).abs() < 1e-4, "ch1 DC at IN/LC {}", last(&c, 0, tap::IN));
+    assert!(
+        last(&c, 0, tap::IN).abs() < 1e-4,
+        "ch1 DC at IN/LC {}",
+        last(&c, 0, tap::IN)
+    );
 
     // 1 kHz tones: ch 1 -40 dBFS, ch 3 -60 dBFS (below its gate), ch 7 loud / ch 8 quiet (linked)
     let a = [0.01, 0.0, 0.001, 0.0, 0.0, 0.0, 0.1, 0.001];
@@ -464,8 +514,13 @@ fn rivers_recall_through_the_real_blocks() {
         db(rms(&cap[k]))
     };
     // headamp 080 +23.5, trim -16.8: IN/LC = -40 dBFS sine (-43.01 dB RMS) + 6.7 dB
-    let want = db(0.01 / 2f32.sqrt()) + fval(&st, "/headamp/080/gain") + fval(&st, "/ch/01/preamp/trim");
-    assert!((lv(0, tap::IN) - want).abs() < 0.05, "ch1 IN {} want {want}", lv(0, tap::IN));
+    let want =
+        db(0.01 / 2f32.sqrt()) + fval(&st, "/headamp/080/gain") + fval(&st, "/ch/01/preamp/trim");
+    assert!(
+        (lv(0, tap::IN) - want).abs() < 0.05,
+        "ch1 IN {} want {want}",
+        lv(0, tap::IN)
+    );
     // ch 1 gate open (above -53.5): <-EQ = IN/LC
     assert!((lv(0, tap::PRE_EQ) - lv(0, tap::IN)).abs() < 0.05);
     // ch 1 EQ at 1 kHz as the reference EQ with the recalled values
@@ -477,7 +532,10 @@ fn rivers_recall_through_the_real_blocks() {
     let level = lv(0, tap::POST_EQ);
     let want = static_gain_db(DynMode::Comp, -48.0, 5.0, 1.0, level) + 12.0;
     let got = lv(0, tap::PRE) - lv(0, tap::POST_EQ);
-    assert!((got - want).abs() < 0.3, "ch1 dyn {got} want {want} at {level}");
+    assert!(
+        (got - want).abs() < 0.3,
+        "ch1 dyn {got} want {want} at {level}"
+    );
     assert!(want < 12.0 - 1.0, "compressing: {want}");
     // ch 3: EXP2 thr -43 range 58; IN/LC peak = -60 dBFS + 11 - 18 = -67 dB -> ~-24 dB
     let g3 = lv(2, tap::PRE_EQ) - lv(2, tap::IN);
@@ -493,6 +551,9 @@ fn rivers_recall_through_the_real_blocks() {
         bank.get(strip_cell(6, word::DYN_GR)),
         bank.get(strip_cell(7, word::DYN_GR)),
     );
-    assert!(m1 > 1.0 && m7 > 5.0 && (m7 - m8).abs() < 0.5, "{m1} {m7} {m8}");
+    assert!(
+        m1 > 1.0 && m7 > 5.0 && (m7 - m8).abs() < 0.5,
+        "{m1} {m7} {m8}"
+    );
     assert!(bank.get(strip_cell(2, word::GATE_GR)) > 10.0);
 }

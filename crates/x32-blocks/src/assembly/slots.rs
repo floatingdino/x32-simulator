@@ -289,9 +289,15 @@ mod tests {
         assert_eq!(InputSlot::map(i::TRIM, -3.0), Some((ip::TRIM, -3.0)));
         assert_eq!(DynSlot::map(d::RATIO, 4.0), Some((dp::RATIO, 6.0)));
         assert_eq!(RATIOS[6], 4.0);
-        assert_eq!(DynSlot::map(d::FILTER_FREQ, 100.0), Some((dp::FILTER_F, 100.0)));
+        assert_eq!(
+            DynSlot::map(d::FILTER_FREQ, 100.0),
+            Some((dp::FILTER_F, 100.0))
+        );
         assert_eq!(EqSlot::map(e::ON), Some(ep::ON));
-        assert_eq!(EqSlot::map(e::band(3, e::GAIN)), Some(ep::band(3, ep::GAIN)));
+        assert_eq!(
+            EqSlot::map(e::band(3, e::GAIN)),
+            Some(ep::band(3, ep::GAIN))
+        );
         assert_eq!(EqSlot::map(e::band(5, e::Q)), Some(ep::band(5, ep::Q)));
         assert_eq!(EqSlot::map(e::band(6, 0)), None);
         assert_eq!(EqSlot::map(3), None);
