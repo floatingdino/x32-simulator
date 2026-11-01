@@ -12,8 +12,8 @@ pub mod geq; // X040 reference (family F1: X041a)
 
 /// Every implemented FX type (see the module docs). One line per model.
 pub static MODELS: &[ModelEntry] = &[
-    geq::GEQ,  // X040
-    geq::GEQ2, // X040
+    geq::GEQ,    // X040
+    geq::GEQ2,   // X040
     dynfx::DES,  // X041h
     dynfx::DES2, // X041h
     dynfx::WAVD, // X041h
