@@ -25,6 +25,11 @@
 //!   `<state-dir>/shows` and `<state-dir>/libs`; shows are saved/loaded with the control
 //!   commands `show-save`, `show-load`, `show-new`, `shows`.
 //!
+//! * Engineer tools ([`loudness`], X056): LUFS M/S/I, LRA, true peak, PLR and correlation of a
+//!   selectable post-fader tap (main LR by default; `loudness source`), and a reference track
+//!   (`reference load <wav>`, `reference on|off`, loudness-matched) that replaces the monitor on
+//!   the `cr` / `phones` host outputs only. `status.json` carries a `loudness` block.
+//!
 //! * default: driver mode. Attach to the HAL driver's ring (`/x32sim.audio.v1`, retrying while
 //!   the driver is absent) and process card in 1-32 -> X32 graph -> card out 1-32, clocked by
 //!   the driver ([`audio::DriverService`]).
@@ -56,7 +61,7 @@
 //! Front ends ([`control`], forked from wing-sim T064): `<state-dir>/status.json` is rewritten
 //! every second (audio load, bridges) and `<state-dir>/control.sock` takes line commands
 //! (`ping`, `status`, `devices`, `reload-hostio [path]`, `hostio-off`, `shows`, `show-save`,
-//! `show-load`, `show-new`, `strip-safes`, `ab ...`, `quit`).
+//! `show-load`, `show-new`, `strip-safes`, `ab ...`, `loudness ...`, `reference ...`, `quit`).
 //!
 //! A/B compare ([`ab`], X052): two scenes (loaded from `.scn` files or captured from the live
 //! mix) switched instantly with `ab a|b|toggle`; edits stick to the active slot; `ab save` writes
@@ -70,6 +75,7 @@ mod console_host_tests;
 mod control;
 mod hostio;
 mod library;
+mod loudness;
 mod midi;
 mod osc;
 mod persist;
@@ -240,6 +246,8 @@ struct Daemon {
     midi: Option<Arc<midi::Midi>>,
     /// A/B scene compare (X052).
     ab: Option<ab::AbCompare>,
+    /// Loudness meter and reference track (X056).
+    engineer: Option<loudness::Engineer>,
 }
 
 impl Daemon {
@@ -273,6 +281,7 @@ impl Daemon {
             show: self.library.as_ref().map(|l| l.report()),
             midi: self.midi.as_ref().map(|m| m.report()),
             ab: self.ab.as_ref().map(|a| a.report()),
+            loudness: self.engineer.as_ref().map(|e| e.report()),
         }
     }
 
@@ -332,6 +341,8 @@ impl Daemon {
                     .unwrap_or_default();
                 self.ab.as_mut().ok_or("no console")?.execute(c, strips)
             }
+            Command::Loudness(c) => self.engineer.as_mut().ok_or("no meters")?.loudness(c),
+            Command::Reference(c) => self.engineer.as_mut().ok_or("no meters")?.reference(c),
             Command::Quit => {
                 self.stop.store(true, Relaxed);
                 Ok("stopping".into())
@@ -465,7 +476,15 @@ fn main() {
         host: Some(host.clone()),
         midi: midi_in.clone(),
         ab: Some(ab::AbCompare::new(console.store.clone())),
+        engineer: Some(loudness::Engineer::new(
+            bank.clone(),
+            Some(console.store.clone()),
+            true,
+        )),
     };
+    // reference A/B (X056): every audio session's host router gets a player on cr / phones
+    d.hostio
+        .set_reference(d.engineer.as_ref().map(|e| e.deck().clone()));
     log(&d.hostio.summary());
 
     let status_file = args.state_dir.join(control::STATUS_FILE);
@@ -517,6 +536,9 @@ fn main() {
             }
         }
         d.hostio.tick();
+        if let Some(e) = &mut d.engineer {
+            e.tick();
+        }
         d.serve(rx.as_ref(), Some(&audio));
         if last_status.elapsed() >= Duration::from_secs(1) {
             write_status(&d, Some(&audio), true);
@@ -709,7 +731,12 @@ mod tests {
             host: None,
             midi: None,
             ab: None,
+            engineer: None,
         };
+        assert_eq!(
+            d.execute(&Command::parse("loudness").unwrap(), None),
+            Err("no meters".into())
+        );
         assert!(d
             .execute(&Command::Ping, None)
             .unwrap()
