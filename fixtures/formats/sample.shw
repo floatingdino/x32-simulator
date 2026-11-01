@@ -1,0 +1,6 @@
+#4.0#
+show "MyShow" 0 0 0 0 0 0 0 0 0 0 "X32-Edit 4.00"
+cue/000 100 "Intro" 0 0 -1 0 1 0 0
+cue/001 110 "Verse" 0 0 1 0 1 0 0
+scene/000 "Sample" "x32files.py" %000000101 1
+snippet/001 "Ch1-2 cfg" 3 3 0 0 1

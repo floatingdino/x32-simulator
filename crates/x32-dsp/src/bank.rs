@@ -7,6 +7,10 @@
 //! [`BiquadBank::set_coeffs`] takes `(channel, stage, Coeffs)`.
 //!
 //! Allocation happens only in [`BiquadBank::new`].
+//!
+//! [`LaneBiquads`] is the inline, const-generic variant for `N` *independent* signals processed one sample at
+//! a time (FDN line damping filters, per-voice filters): no heap, `tick(&mut [f32; N])`. Forked from
+//! wing-simulator wing-blocks `models/fx_reverb/core.rs` @ 957b406.
 
 use crate::biquad::Coeffs;
 
@@ -186,6 +190,71 @@ impl BiquadBank {
     }
 }
 
+/// `N` independent TDF-II biquads in structure-of-arrays layout, one sample of `N` signals per
+/// [`LaneBiquads::tick`] (the lane loop vectorises).
+#[derive(Clone, Copy, Debug)]
+pub struct LaneBiquads<const N: usize> {
+    b0: [f32; N],
+    b1: [f32; N],
+    b2: [f32; N],
+    a1: [f32; N],
+    a2: [f32; N],
+    s1: [f32; N],
+    s2: [f32; N],
+}
+
+impl<const N: usize> Default for LaneBiquads<N> {
+    fn default() -> Self {
+        Self {
+            b0: [1.0; N],
+            b1: [0.0; N],
+            b2: [0.0; N],
+            a1: [0.0; N],
+            a2: [0.0; N],
+            s1: [0.0; N],
+            s2: [0.0; N],
+        }
+    }
+}
+
+impl<const N: usize> LaneBiquads<N> {
+    pub fn set(&mut self, i: usize, c: Coeffs) {
+        self.b0[i] = c.b0 as f32;
+        self.b1[i] = c.b1 as f32;
+        self.b2[i] = c.b2 as f32;
+        self.a1[i] = c.a1 as f32;
+        self.a2[i] = c.a2 as f32;
+    }
+
+    #[inline(always)]
+    #[allow(clippy::needless_range_loop)] // SoA lane loop: indexing keeps it vectorisable
+    pub fn tick(&mut self, x: &mut [f32; N]) {
+        for i in 0..N {
+            let v = x[i];
+            let y = self.b0[i] * v + self.s1[i];
+            self.s1[i] = self.b1[i] * v - self.a1[i] * y + self.s2[i];
+            self.s2[i] = self.b2[i] * v - self.a2[i] * y;
+            x[i] = y;
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.s1 = [0.0; N];
+        self.s2 = [0.0; N];
+    }
+
+    pub fn flush_denormals(&mut self) {
+        for i in 0..N {
+            if self.s1[i].abs() < 1e-15 {
+                self.s1[i] = 0.0;
+            }
+            if self.s2[i].abs() < 1e-15 {
+                self.s2[i] = 0.0;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -244,5 +313,42 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn lane_biquads_match_scalar() {
+        use crate::biquad::Biquad;
+        let fs = 48_000.0;
+        let cs: [Coeffs; 4] = [
+            Coeffs::lowpass(fs, 1000.0, 0.7),
+            Coeffs::highpass(fs, 200.0, 0.5),
+            Coeffs::peak(fs, 3000.0, 2.0, 6.0),
+            Coeffs::high_shelf(fs, 5000.0, 0.7, -4.0),
+        ];
+        let mut lanes = LaneBiquads::<4>::default();
+        let mut refs: Vec<Biquad> = cs.iter().map(|c| Biquad::new(*c)).collect();
+        for (i, c) in cs.iter().enumerate() {
+            lanes.set(i, *c);
+        }
+        for n in 0..500 {
+            let mut x = [0.0f32; 4];
+            for (i, v) in x.iter_mut().enumerate() {
+                *v = ((n * (i + 1)) as f32 * 0.07).sin();
+            }
+            let want: Vec<f32> = x
+                .iter()
+                .zip(refs.iter_mut())
+                .map(|(v, b)| b.process(*v))
+                .collect();
+            lanes.tick(&mut x);
+            for (a, b) in x.iter().zip(&want) {
+                assert!((a - b).abs() < 1e-6);
+            }
+        }
+        lanes.flush_denormals();
+        lanes.reset();
+        let mut z = [0.0f32; 4];
+        lanes.tick(&mut z);
+        assert_eq!(z, [0.0; 4]);
     }
 }

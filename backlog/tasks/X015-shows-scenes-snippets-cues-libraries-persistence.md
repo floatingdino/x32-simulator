@@ -21,3 +21,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 
 ## Log
 - 2026-11-01 coordinator: created.
+- 2026-11-01 coordinator (from X016): .shw format pinned (fixtures/formats/sample.shw, relative /-show/showfile/ lines); load data/schema/x32-defaults-internal.scn for -prefs/-stat/-libs defaults; human follow-up: diff real console show/snippet/preset saves vs fixtures/formats.
