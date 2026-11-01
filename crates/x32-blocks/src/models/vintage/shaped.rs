@@ -14,7 +14,8 @@
 //!         -> HI shelf (HiSvFreq / HiSvGain) -> x Level -> wet
 //! ```
 //!
-//! Envelopes (t from the end of the pre-delay, D = Decay):
+//! Envelopes (t from the end of the pre-delay, D = Decay; the tap window itself ends [`RING_COMP`] x the
+//! diffusers' -20 dB ring before D, so the *audible* effect, ring included, ends at D: measured within 1 %):
 //!
 //! * `GATE`: raised-cosine rise over `Attack` ms (0 = instant), then a slight droop of [`DROOP_DB`] over the
 //!   hold, then a linear [`GATE_RELEASE_MS`] release ending exactly at D: the "gate" closes at Decay
@@ -33,7 +34,7 @@
 //! | GATE | 3 | Density | 1..50 | taps per side `32 + 160 (d-1)/49` (32..192) |
 //! | GATE | 4 / RVRS 4 | Spread | 0..100 | L/R decorrelation: R tap times / signs move from L's (0, mono-identical) to independent (100) |
 //! | RVRS | 2 | Rise | 0..50 | swell depth `1.2 x Rise` dB |
-//! | GATE 9 / RVRS 3 | | Diffusion | 1..30 | diffuser gain `0.1 + 0.55 (d-1)/29` (never 0: keeps the onset sample-exact) |
+//! | GATE 9 / RVRS 3 | | Diffusion | 1..30 | diffuser gain `0.1 + 0.5 (d-1)/29` ([`DIFF_GAIN`]; never 0: a 0-gain allpass is a pure delay, a non-zero one keeps the onset sample-exact) |
 //! | both | 5 | Level | -12..+12 dB | output gain |
 //! | both | 6 | LoCut | 10..500 Hz | 12 dB/oct high-pass on the output |
 //! | both | 7 / 8 | HiSvFreq / HiSvGain | 200..20k Hz / -30..0 dB | high shelf on the output (X004: the [O] "Hi Cut" is a shelf) |

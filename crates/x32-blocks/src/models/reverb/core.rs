@@ -30,6 +30,12 @@
 //! crossover and HF-ratio overrides, a fourth decay band (one more high shelf per line, VSS3's 4-band decay
 //! multipliers) and a second, orthogonal output tap set crossfaded by `rear` (EMT 250-style rear outputs).
 //!
+//! X041c (VREV / VRM, `crate::models::vintage`): the rear tap vectors are Hadamard rows 2 / 3 times one sign
+//! vector (exactly orthogonal L / R; WING's seeds correlated by -0.5 at 8 lines), and a block with no
+//! modulation (`mod_depth` 0, settled) and no size glide reads the lines at whole samples: lossless, so a
+//! frozen VRM (T60 3000 s) holds instead of losing HF to the fractional read on every pass. No X041b type
+//! reaches either path.
+//!
 //! Design sources (algorithms only, no code copied; all permissive / public):
 //! - Feedback delay network with a unitary feedback matrix and per-line absorbent gains
 //!   `g_i = 10^(-3 L_i / (fs T60))` (L_i = loop length of line i in samples) so every path decays at the same
