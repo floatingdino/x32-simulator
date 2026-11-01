@@ -7,6 +7,7 @@
 
 use crate::fx::ModelEntry;
 
+pub mod amp; // X041l (family F12: AMP AMP2 DRV DRV2)
 pub mod delay; // X041d (family F4: DLY, 3TAP, 4TAP)
 pub mod dynfx; // X041h (family F8: DES DES2 WAVD LIM CMB CMB2)
 pub mod enhance; // X041k (family F11: ENH ENH2 EXC EXC2 IMG EDI SON)
@@ -64,6 +65,10 @@ pub static MODELS: &[ModelEntry] = &[
     filtpitch::SUB,   // X041f
     filtpitch::PIT,   // X041f
     filtpitch::PIT2,  // X041f
+    amp::AMP,         // X041l
+    amp::AMP2,        // X041l
+    amp::DRV,         // X041l
+    amp::DRV2,        // X041l
     enhance::ENH,     // X041k
     enhance::ENH2,    // X041k
     enhance::EXC,     // X041k
