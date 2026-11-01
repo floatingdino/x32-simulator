@@ -9,16 +9,23 @@
 //! | `ch/N[-M]` | 1 per channel | input channel 1-32 post-fader (pre-pan) |
 //! | `auxin/N[-M]`, `fxrtn/N[-M]` | 1 per strip | aux in 1-8, FX return 1-8 (1L, 1R, ...) |
 //! | `cr`, `phones` | 2 | control-room / phones out (monitor section, solo) |
+//! | `rec` (`usbrec`, `tape`) | 2 | USB recorder L/R after the `/outputs/rec` patch (what the X32 USB stick records) |
+//! | `aes` (`aesebu`) | 2 | AES/EBU out L/R after the `/outputs/aes` patch |
 //! | `card/1-32`, `local/1-16`, `aux/1-6`, `p16/1-16`, `aes50a/..`, `aes50b/..` | as listed | physical outputs after the output patch (x32-hostio tap syntax) |
 //!
 //! Strip taps take an optional tap point: `@in` (after the input stage), `@preeq`, `@posteq`,
 //! `@pre` (pre-fader), `@post` (default): `bus/01@pre`, `mainlr@pre`.
 //!
+//! Shared by `x32-render` (X050) and the daemon's recorder ([`crate::record`], X051); moved here
+//! from `apps/x32-render` by X051, which added `rec` and `aes`.
+//!
 //! A tap resolves to one engine [`Port`] per lane (`None`: silence, an output the engine does
 //! not produce yet).
 
 use x32_engine::strip::tap;
-use x32_engine::topology::{StripRef, Topology, AUX_INS, BUSES, CHANNELS, FX_RETURNS, MATRICES};
+use x32_engine::topology::{
+    StripRef, Topology, AUX_INS, BUSES, CHANNELS, FX_RETURNS, MATRICES, OUT_AES, OUT_REC,
+};
 use x32_engine::Port;
 
 /// A parsed output tap.
@@ -34,6 +41,8 @@ enum Kind {
     Strips(Vec<StripRef>, u32),
     Main(u32),
     Physical(Vec<x32_hostio::TapChannel>),
+    /// Output-patch ports of the output router node (`OUT_REC`, `OUT_AES`).
+    Output(usize, usize),
 }
 
 fn tap_point(s: &str) -> Option<u32> {
@@ -87,6 +96,10 @@ impl TapSpec {
             None => (raw.clone(), None),
         };
         let t = point.unwrap_or(tap::POST);
+        let no_point = |spec: TapSpec| match point {
+            Some(_) => Err(format!("{s}: a tap point applies to strip taps only")),
+            None => Ok(spec),
+        };
         let strips = |kind: &str, rest: &str, max: usize, mk: fn(u8) -> StripRef| {
             let (a, b) = range(rest, max, kind)?;
             let name = if a == b {
@@ -110,6 +123,18 @@ impl TapSpec {
                 return Ok(TapSpec {
                     name: format!("mc{}", tap_suffix(t)),
                     kind: Kind::Strips(vec![StripRef::Mc], t),
+                })
+            }
+            "rec" | "usbrec" | "usb-rec" | "tape" => {
+                return no_point(TapSpec {
+                    name: "rec".into(),
+                    kind: Kind::Output(OUT_REC, 2),
+                })
+            }
+            "aes" | "aesebu" | "aes/ebu" => {
+                return no_point(TapSpec {
+                    name: "aes".into(),
+                    kind: Kind::Output(OUT_AES, 2),
                 })
             }
             _ => {}
@@ -140,6 +165,7 @@ impl TapSpec {
             Kind::Strips(v, _) => v.len(),
             Kind::Main(_) => 2,
             Kind::Physical(v) => v.len(),
+            Kind::Output(_, n) => *n,
         }
     }
 
@@ -156,6 +182,9 @@ impl TapSpec {
             Kind::Physical(v) => v
                 .iter()
                 .map(|&l| x32_hostio::router::resolve(topo, l))
+                .collect(),
+            Kind::Output(base, n) => (0..*n)
+                .map(|k| Some(Port::node(topo.output, (base + k) as u32)))
                 .collect(),
         }
     }
@@ -200,6 +229,16 @@ mod tests {
         assert_eq!(card.width(), 2);
         assert!(card.ports(topo).iter().all(Option::is_some));
         assert_eq!(TapSpec::parse("local/1-16").unwrap().width(), 16);
+        let rec = TapSpec::parse("tape").unwrap();
+        assert_eq!((rec.name.as_str(), rec.width()), ("rec", 2));
+        assert_eq!(
+            rec.ports(topo)[1],
+            Some(Port::node(topo.output, (OUT_REC + 1) as u32))
+        );
+        assert_eq!(
+            TapSpec::parse("aes").unwrap().ports(topo)[0],
+            Some(Port::node(topo.output, OUT_AES as u32))
+        );
         for bad in [
             "bus/17",
             "bus/3-1",
@@ -207,6 +246,7 @@ mod tests {
             "nope",
             "card/1@pre",
             "bus/1@bogus",
+            "rec@pre",
         ] {
             assert!(TapSpec::parse(bad).is_err(), "{bad}");
         }

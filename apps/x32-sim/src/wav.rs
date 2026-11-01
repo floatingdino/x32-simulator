@@ -1,7 +1,8 @@
 //! Minimal RIFF/WAVE reader and writer (no dependencies).
 //!
 //! Forked from wing-simulator `apps/wing-sim/src/wav.rs` @ 957b406; X050 adds 24-bit PCM output
-//! and RF64 (EBU Tech 3306) for files over 4 GiB on both sides.
+//! and RF64 (EBU Tech 3306) for files over 4 GiB on both sides. Moved from `apps/x32-render` into
+//! the x32-sim library by X051 (the daemon's recorder writes with it; x32-render re-exports it).
 //!
 //! * [`WavWriter`]: 32-bit IEEE float or 24-bit PCM ([`SampleFormat`]), any channel count
 //!   (`WAVE_FORMAT_EXTENSIBLE` above 2 channels), streaming. The header reserves a `JUNK` chunk;
@@ -237,6 +238,17 @@ impl WavWriter {
         f.write_all(&data.to_le_bytes())?;
         f.seek(SeekFrom::End(0))?;
         f.flush()
+    }
+
+    /// Patch the header with the sizes so far and keep writing (a recording stays readable while
+    /// it grows, X051).
+    pub fn flush_header(&mut self) -> io::Result<()> {
+        self.patch()
+    }
+
+    /// Bytes of sample data written so far.
+    pub fn data_bytes(&self) -> u64 {
+        self.data_bytes
     }
 
     /// Patch the header and close the file. Returns the frames written.

@@ -58,6 +58,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 
 use crate::graph::Port;
+use crate::record::RecordFeed;
 use crate::rta::{RtaFeed, RtaPorts};
 use crate::sched::Engine;
 use crate::strip::tap;
@@ -265,6 +266,7 @@ pub struct LevelBank {
     attached: AtomicBool,
     cycles: AtomicU64,
     rta: RtaFeed,
+    record: RecordFeed,
 }
 
 impl Default for LevelBank {
@@ -291,12 +293,18 @@ impl LevelBank {
             attached: AtomicBool::new(false),
             cycles: AtomicU64::new(0),
             rta: RtaFeed::default(),
+            record: RecordFeed::default(),
         }
     }
 
     /// The RTA capture ring of the console feeding this bank ([`crate::rta`]).
     pub fn rta(&self) -> &RtaFeed {
         &self.rta
+    }
+
+    /// The record capture feed of the console feeding this bank ([`crate::record`], X051).
+    pub fn record(&self) -> &RecordFeed {
+        &self.record
     }
 
     /// `Arc::new(LevelBank::new())`.

@@ -8,16 +8,17 @@
 //! * [`inputs`]: input files -> card in 1..32 (file order / track numbers / `--map`), the
 //!   streaming reader with sample-rate conversion.
 //! * [`rpp`]: read-only REAPER `.RPP` import (track order or hardware outputs -> card inputs).
-//! * [`taps`]: output taps (`mainlr`, `bus/01-02`, `cr`, `card/1-32`, ...).
+//! * [`taps`]: output taps (`mainlr`, `bus/01-02`, `cr`, `card/1-32`, ...), shared with the
+//!   daemon's recorder (re-exported from [`x32_sim::taps`], X051).
 //! * [`render`]: the render pipeline (input / engine / output stages) and its report.
-//! * [`wav`]: dependency-free WAV reader / writer (float, 24-bit, RF64).
+//! * [`wav`]: dependency-free WAV reader / writer (float, 24-bit, RF64; re-exported from
+//!   [`x32_sim::wav`], shared with the daemon's recorder, X051).
 //! * [`report_json`]: the JSON render report (`--report`).
 
 pub mod inputs;
 pub mod render;
 pub mod rpp;
-pub mod taps;
-pub mod wav;
+pub use x32_sim::{taps, wav};
 
 use serde_json::{json, Value};
 
