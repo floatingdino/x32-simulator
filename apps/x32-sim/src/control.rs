@@ -84,6 +84,26 @@ pub struct DaemonStatus {
     pub hostio: String,
     /// Audio engine.
     pub audio: Option<AudioReport>,
+    /// OSC server (X012); omitted when OSC is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub osc: Option<OscReport>,
+}
+
+/// OSC server state (`status.json` `osc`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct OscReport {
+    /// Bound `ip:port`.
+    pub addr: String,
+    /// Console name (`/-prefs/name`).
+    pub name: String,
+    /// IP reported by `/xinfo`.
+    pub ip: String,
+    /// Live `/xremote` clients (X32-Edit instances and other remotes).
+    pub xremote_clients: usize,
+    /// Live subscriptions (meters, `hidden/*`, ...).
+    pub subscriptions: usize,
+    /// Datagrams received since start.
+    pub requests: u64,
 }
 
 impl DaemonStatus {
@@ -502,6 +522,7 @@ mod tests {
                 }],
                 message: "audio: attached /x32sim.audio.v1 (48000 Hz)".into(),
             }),
+            osc: None,
         };
         let fixture: serde_json::Value =
             serde_json::from_str(include_str!("../../../fixtures/control/status.json")).unwrap();

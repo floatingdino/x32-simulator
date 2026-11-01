@@ -1,12 +1,18 @@
-//! `x32-sim`: the X32 Simulator daemon (RT engine, host output bridge, control socket; OSC
-//! control arrives with X012).
+//! `x32-sim`: the X32 Simulator daemon (RT engine, OSC server for X32-Edit, host output bridge,
+//! control socket).
 //!
 //! ```text
 //! x32-sim [--dummy-clock] [--seconds S] [--shm NAME] [--block N] [--workers N] [--rate HZ]
 //!         [--no-rt] [--status-every S] [--hostio PATH | --no-hostio] [--state-dir DIR]
-//!         [--no-control] [--version]
+//!         [--no-control] [--osc-port P] [--osc-bind IP] [--name NAME] [--ip IP] [--no-osc]
+//!         [--scene FILE.scn] [--version]
 //! x32-sim [--state-dir DIR] --ctl "<command>"     (send one control command, print the reply)
 //! ```
+//!
+//! * OSC (X012, [`osc`]): UDP `--osc-port` (default 10023; 0 = ephemeral, the port is printed)
+//!   on `--osc-bind` (default 0.0.0.0, needed for X32-Edit's broadcast discovery);
+//!   `--name`/`--ip` are what `/xinfo` reports. `--scene` applies a `.scn` to the parameter
+//!   store at start. `status.json` carries an `osc` block (port, name, clients).
 //!
 //! * default: driver mode. Attach to the HAL driver's ring (`/x32sim.audio.v1`, retrying while
 //!   the driver is absent) and process card in 1-32 -> X32 graph -> card out 1-32, clocked by
@@ -29,6 +35,7 @@
 mod audio;
 mod control;
 mod hostio;
+mod osc;
 mod workgroup;
 
 use std::path::{Path, PathBuf};
@@ -40,6 +47,7 @@ use std::time::{Duration, Instant};
 use audio::{AudioOptions, DriverService, DummyService};
 use control::{Command, ControlServer, DaemonStatus, Request};
 use hostio::{HostIo, HostIoSetting};
+use osc::OscOptions;
 
 fn version_line() -> String {
     format!("x32-sim {}", env!("CARGO_PKG_VERSION"))
@@ -47,11 +55,13 @@ fn version_line() -> String {
 
 const USAGE: &str = "usage: x32-sim [--dummy-clock] [--seconds S] [--shm NAME] [--block N] \
 [--workers N] [--rate HZ] [--no-rt] [--status-every S] [--hostio PATH | --no-hostio] \
-[--state-dir DIR] [--no-control] [--version] | [--state-dir DIR] --ctl \"<command>\"";
+[--state-dir DIR] [--no-control] [--osc-port P] [--osc-bind IP] [--name NAME] [--ip IP] [--no-osc] \
+[--scene FILE.scn] [--version] | [--state-dir DIR] --ctl \"<command>\"";
 
 #[derive(Debug, Clone, PartialEq)]
 struct Args {
     audio: AudioOptions,
+    osc: OscOptions,
     dummy: bool,
     seconds: Option<f64>,
     version: bool,
@@ -65,6 +75,7 @@ struct Args {
 fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let mut a = Args {
         audio: AudioOptions::default(),
+        osc: OscOptions::default(),
         dummy: false,
         seconds: None,
         version: false,
@@ -96,6 +107,12 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--state-dir" => a.state_dir = it.next().ok_or("--state-dir needs a path")?.into(),
             "--no-control" => a.control = false,
             "--ctl" => a.ctl = Some(it.next().ok_or("--ctl needs a command")?),
+            "--osc-port" => a.osc.port = num(&f, it.next())?,
+            "--osc-bind" => a.osc.bind = num(&f, it.next())?,
+            "--ip" => a.osc.ip = Some(num(&f, it.next())?),
+            "--name" => a.osc.name = it.next().ok_or("--name needs a name")?,
+            "--no-osc" => a.osc.enabled = false,
+            "--scene" => a.osc.scene = Some(it.next().ok_or("--scene needs a path")?.into()),
             "--help" | "-h" => return Err(USAGE.into()),
             x => return Err(format!("unknown argument {x}\n{USAGE}")),
         }
@@ -140,6 +157,7 @@ struct Daemon {
     hostio: HostIo,
     started: Instant,
     stop: Arc<AtomicBool>,
+    osc: Option<x32_proto::ServerHandle>,
 }
 
 impl Daemon {
@@ -161,6 +179,7 @@ impl Daemon {
                 Audio::Driver(d) => d.report(&self.hostio),
                 Audio::Dummy(d) => d.report(&self.hostio),
             }),
+            osc: self.osc.as_ref().map(osc::report),
         }
     }
 
@@ -241,11 +260,20 @@ fn main() {
         });
     }
     println!("{}", version_line());
+    // the parameter store and the OSC server live for the daemon's lifetime
+    let (_store, osc_server) = match osc::start(&args.osc, &mut |m| println!("{m}")) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("x32-sim: {e}");
+            std::process::exit(1);
+        }
+    };
     let mut d = Daemon {
         hostio: HostIo::new(setting, None),
         args: args.clone(),
         started: Instant::now(),
         stop: stop.clone(),
+        osc: osc_server,
     };
     log(&d.hostio.summary());
 
@@ -326,6 +354,9 @@ fn main() {
     if let Some(s) = server {
         s.stop();
     }
+    if let Some(h) = d.osc.take() {
+        h.stop();
+    }
 }
 
 #[cfg(test)]
@@ -351,6 +382,17 @@ mod tests {
         assert!(p("--block 8").is_err());
         assert!(p("--bogus").is_err());
         assert!(p("--workers").is_err());
+        assert_eq!(p("").unwrap().osc, OscOptions::default());
+        let a =
+            p("--osc-port 0 --osc-bind 127.0.0.1 --ip 10.0.0.2 --name FOH --scene x.scn").unwrap();
+        assert_eq!(a.osc.port, 0);
+        assert_eq!(a.osc.bind, std::net::Ipv4Addr::LOCALHOST);
+        assert_eq!(a.osc.ip, Some(std::net::Ipv4Addr::new(10, 0, 0, 2)));
+        assert_eq!(a.osc.name, "FOH");
+        assert_eq!(a.osc.scene.as_deref(), Some(Path::new("x.scn")));
+        assert!(!p("--no-osc").unwrap().osc.enabled);
+        assert!(p("--osc-port 70000").is_err());
+        assert!(p("--ip nope").is_err());
         let a = p("--hostio /x/h.toml --state-dir /tmp/s --no-control").unwrap();
         assert_eq!(a.hostio, Some(PathBuf::from("/x/h.toml")));
         assert_eq!(a.state_dir, PathBuf::from("/tmp/s"));
@@ -417,6 +459,7 @@ mod tests {
             args: a,
             started: Instant::now(),
             stop: Arc::new(AtomicBool::new(false)),
+            osc: None,
         };
         assert!(d
             .execute(&Command::Ping, None)
