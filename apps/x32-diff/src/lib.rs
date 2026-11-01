@@ -242,7 +242,10 @@ pub fn load_text(name: &str, text: &str) -> Result<Loaded, String> {
             )
         }
         FileKind::Show | FileKind::Bank => {
-            return Err(format!("{name}: {} files are not supported", kind_word(kind)))
+            return Err(format!(
+                "{name}: {} files are not supported",
+                kind_word(kind)
+            ))
         }
     };
     Ok(Loaded {
@@ -559,4 +562,3 @@ pub fn diff(a: &Loaded, b: &Loaded, opts: &Options) -> Report {
         filtered: out.filtered,
     }
 }
-

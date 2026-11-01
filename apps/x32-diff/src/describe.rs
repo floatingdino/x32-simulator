@@ -46,7 +46,11 @@ pub fn input_headamp(l: &Loaded, k: usize) -> Option<u16> {
         "IN"
     };
     let p = s.lookup_param(&format!("/config/routing/{set}/{block}"))?;
-    let token = st.def(p).enum_values().get(st.get_raw(p) as usize)?.to_string();
+    let token = st
+        .def(p)
+        .enum_values()
+        .get(st.get_raw(p) as usize)?
+        .to_string();
     let off = ((k - 1) % 8) as u16;
     let start = |rest: &str| -> Option<u16> { rest.split('-').next()?.parse::<u16>().ok() };
     if let Some(r) = token.strip_prefix("AN") {
@@ -90,7 +94,11 @@ pub fn strip_source_name(v: i32) -> String {
         33..=38 => format!("Aux {}", v - 32),
         39 => "USB L".into(),
         40 => "USB R".into(),
-        41..=48 => format!("FX {}{}", (v - 41) / 2 + 1, if v % 2 == 1 { "L" } else { "R" }),
+        41..=48 => format!(
+            "FX {}{}",
+            (v - 41) / 2 + 1,
+            if v % 2 == 1 { "L" } else { "R" }
+        ),
         49..=64 => format!("Bus {:02}", v - 48),
         _ => "OFF".into(),
     }
@@ -324,7 +332,10 @@ impl<'a> Ctx<'a> {
             }
             _ => {
                 let m: u32 = nn.parse().unwrap_or(0);
-                self.named(format!("Send Matrix {m}"), &format!("/mtx/{m:02}/config/name"))
+                self.named(
+                    format!("Send Matrix {m}"),
+                    &format!("/mtx/{m:02}/config/name"),
+                )
             }
         }
     }
@@ -346,7 +357,12 @@ impl<'a> Ctx<'a> {
             ["mix", "on"] | ["on"] => place(key, S::Fader, "", "mute"),
             ["mix", f @ ("st" | "mono")] => place(key, S::Routing, "", field_label(f)),
             ["mix", f] | [f] => place(key, S::Fader, "", field_label(f)),
-            ["mix", nn, f] => place(key, S::Sends, &self.send_group(cat, nn), send_field_label(f)),
+            ["mix", nn, f] => place(
+                key,
+                S::Sends,
+                &self.send_group(cat, nn),
+                send_field_label(f),
+            ),
             ["grp", "dca"] => place(key, S::Groups, "", "DCA groups"),
             ["grp", "mute"] => place(key, S::Groups, "", "mute groups"),
             ["grp", f] => place(key, S::Groups, "", *f),
@@ -370,7 +386,9 @@ impl<'a> Ctx<'a> {
                 let key = format!("fx/{n}");
                 match rest {
                     ["type"] => place(key, S::Fx, "", "type"),
-                    ["source", lr] => place(key, S::Routing, "", format!("source {}", lr.to_uppercase())),
+                    ["source", lr] => {
+                        place(key, S::Routing, "", format!("source {}", lr.to_uppercase()))
+                    }
                     ["par", nn] => {
                         let name = self.b.store.display_name(p);
                         let name = if name == *nn {
@@ -399,7 +417,12 @@ impl<'a> Ctx<'a> {
                     [f] => field_label(f),
                     r => r.join(" "),
                 };
-                place("outputs".into(), S::Routing, &format!("Out {k} {nn}"), param)
+                place(
+                    "outputs".into(),
+                    S::Routing,
+                    &format!("Out {k} {nn}"),
+                    param,
+                )
             }
             ["headamp", nnn, f] => {
                 let i: u16 = nnn.parse().unwrap_or(0);
@@ -548,7 +571,11 @@ pub fn delta(a: &Loaded, b: &Loaded, p: ParamId, path: &str) -> Option<Delta> {
             p if a >= 10.0 => p.min(1),
             p => p,
         };
-        let p = if unit == "dB" && a < 100.0 { p.max(1) } else { p };
+        let p = if unit == "dB" && a < 100.0 {
+            p.max(1)
+        } else {
+            p
+        };
         format!("{value:+.p$}")
     } else {
         signed(value)

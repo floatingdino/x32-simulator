@@ -13,8 +13,7 @@ fn modified(lines: &[&str]) -> String {
     let (scene, report) = load_scene(&st, RIVERS, &RecallScope::full(), 0).unwrap();
     assert!(report.rejected.is_empty(), "{report}");
     for l in lines {
-        st.apply_line(l, 0)
-            .unwrap_or_else(|e| panic!("{l}: {e}"));
+        st.apply_line(l, 0).unwrap_or_else(|e| panic!("{l}: {e}"));
     }
     save_scene(&st, &scene)
 }
@@ -49,9 +48,18 @@ fn identical_and_formatting_only() {
     // console surface tail (/-stat) and a shorter header pad: no mixing difference
     let resaved = modified(&[]);
     let reformatted = resaved
-        .replace("/ch/01/mix ON  +1.4 ON +0 OFF   -oo", "/ch/01/mix ON +1.40 ON 0 OFF -oo")
-        .replace("/ch/01/eq/1 LShv 116.4 -2.50 1.1", "/ch/01/eq/1  LShv  116.40 -2.5 1.10")
-        .replace("/ch/01/eq/3 PEQ 463.5 +0.00 4.5", "/ch/01/eq/3 PEQ 463.5 0 4.5");
+        .replace(
+            "/ch/01/mix ON  +1.4 ON +0 OFF   -oo",
+            "/ch/01/mix ON +1.40 ON 0 OFF -oo",
+        )
+        .replace(
+            "/ch/01/eq/1 LShv 116.4 -2.50 1.1",
+            "/ch/01/eq/1  LShv  116.40 -2.5 1.10",
+        )
+        .replace(
+            "/ch/01/eq/3 PEQ 463.5 +0.00 4.5",
+            "/ch/01/eq/3 PEQ 463.5 0 4.5",
+        );
     assert_ne!(reformatted, resaved, "the edits must apply");
     let reformatted = format!(
         "#4.0# \"Rivers\" \"\" %000000000 1\n{}/-stat/selidx Ch01\n/-stat/eqband 1\n",
@@ -64,7 +72,10 @@ fn identical_and_formatting_only() {
 
 #[test]
 fn fader_move() {
-    let r = diff(&modified(&["/ch/01/mix/fader +3.0", "/main/st/mix/fader -2.0"]));
+    let r = diff(&modified(&[
+        "/ch/01/mix/fader +3.0",
+        "/main/st/mix/fader -2.0",
+    ]));
     assert_eq!(
         strip_text(&r, "ch/01"),
         "Ch 01 Kick\n  fader: +1.4 dB \u{2192} +3.0 dB (+1.6 dB)\n"
@@ -93,7 +104,10 @@ fn eq_change() {
     );
     let gain = &r.strip("ch/01").unwrap().items[1];
     assert_eq!(gain.section, Section::Eq);
-    assert_eq!((gain.a_token.as_str(), gain.b_token.as_str()), ("-9.00", "-6.00"));
+    assert_eq!(
+        (gain.a_token.as_str(), gain.b_token.as_str()),
+        ("-9.00", "-6.00")
+    );
     let d = gain.delta.as_ref().unwrap();
     assert_eq!((d.value, d.unit), (3.0, "dB"));
 }
@@ -130,7 +144,10 @@ fn routing_change() {
         "Ch 01 Kick\n  input source: In 01 \u{2192} In 02\n  LR assign: on \u{2192} off\n"
     );
     let outs = strip_text(&r, "outputs");
-    assert!(outs.starts_with("Outputs\n  Out Main 01 source: "), "{outs}");
+    assert!(
+        outs.starts_with("Outputs\n  Out Main 01 source: "),
+        "{outs}"
+    );
     assert!(outs.contains("\u{2192} Bus 02"), "{outs}");
     let console = strip_text(&r, "console");
     assert!(
@@ -165,7 +182,10 @@ fn sends_mute_groups_and_headamp() {
     let t = strip_text(&r, "ch/02");
     assert!(t.starts_with("Ch 02 Sn T\n"), "{t}");
     // Ch 02's input is AES50-B 2 in Rivers (IN B1-8): its headamp is filed under the channel
-    assert!(t.contains("  Preamp headamp gain (AES50-B 02): +15.0 dB \u{2192} +20.0 dB (+5.0 dB)\n"), "{t}");
+    assert!(
+        t.contains("  Preamp headamp gain (AES50-B 02): +15.0 dB \u{2192} +20.0 dB (+5.0 dB)\n"),
+        "{t}"
+    );
     assert!(t.contains("  mute: off \u{2192} on\n"), "{t}");
     assert!(t.contains("  Send Bus 15 (InstVerb) level: "), "{t}");
     assert!(t.contains("  DCA groups: DCA 1 \u{2192} DCA 1, 2\n"), "{t}");
@@ -197,10 +217,16 @@ fn only_and_ignore() {
             ignore: vec!["*/config/color".into(), "/fx/*".into()],
         },
     );
-    assert_eq!(ign.ignored, 1 + 1 + all.strip("fx/1").unwrap().items[1].count);
+    assert_eq!(
+        ign.ignored,
+        1 + 1 + all.strip("fx/1").unwrap().items[1].count
+    );
     assert_eq!(ign.changes(), 2);
     assert!(Section::parse_list("eq,bogus").is_err());
-    assert_eq!(Section::parse_list("mix,headamp").unwrap(), [Section::Fader, Section::Preamp]);
+    assert_eq!(
+        Section::parse_list("mix,headamp").unwrap(),
+        [Section::Fader, Section::Preamp]
+    );
 }
 
 #[test]
@@ -245,8 +271,17 @@ fn cli_exit_codes() {
     let json = run(&[a.as_os_str(), b.as_os_str(), "--json".as_ref()]);
     assert_eq!(json.status.code(), Some(1));
     assert!(serde_json::from_slice::<serde_json::Value>(&json.stdout).is_ok());
-    let only = run(&[a.as_os_str(), b.as_os_str(), "--only".as_ref(), "eq".as_ref()]);
-    assert_eq!(only.status.code(), Some(0), "fader change is outside --only eq");
+    let only = run(&[
+        a.as_os_str(),
+        b.as_os_str(),
+        "--only".as_ref(),
+        "eq".as_ref(),
+    ]);
+    assert_eq!(
+        only.status.code(),
+        Some(0),
+        "fader change is outside --only eq"
+    );
     let ign = run(&[
         a.as_os_str(),
         b.as_os_str(),
@@ -256,6 +291,11 @@ fn cli_exit_codes() {
     assert_eq!(ign.status.code(), Some(0));
     let missing = run(&[a.as_os_str(), dir.join("nope.scn").as_os_str()]);
     assert_eq!(missing.status.code(), Some(2));
-    let bad = run(&[a.as_os_str(), b.as_os_str(), "--only".as_ref(), "nope".as_ref()]);
+    let bad = run(&[
+        a.as_os_str(),
+        b.as_os_str(),
+        "--only".as_ref(),
+        "nope".as_ref(),
+    ]);
     assert_eq!(bad.status.code(), Some(2));
 }
