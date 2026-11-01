@@ -2,10 +2,10 @@
 id: X064
 title: Harden load-sensitive timing tests
 stage: S3
-status: todo
-owner: -
+status: in_progress
+owner: agent-X064
 depends: [X038, X040]
-branch: -
+branch: task/X064
 ---
 
 ## Goal
@@ -21,3 +21,4 @@ assertions to `#[ignore = "slow: ..."]` / an env-gated perf suite with a fast fu
 
 ## Log
 - 2026-11-01 coordinator: created from repeated flakes reported by X03A, X033, X036, X039, X03B, X054, milestones.
+- 2026-11-01 agent-X064: started in .claude/worktrees/x064 on task/X064.
