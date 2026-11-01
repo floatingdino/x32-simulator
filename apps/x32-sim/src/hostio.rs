@@ -490,6 +490,146 @@ fn start_device(
     }
 }
 
+/// A simulated host output device (X067; the daemon's hidden `--hostio-sim SPEC`, used by the
+/// soak test, docs/soak.md): every bridge's device side is a thread that renders its consumer
+/// on the host clock like a CoreAudio IO proc, `buffer` frames per callback at `rate` Hz with
+/// the device clock off by `ppm` (+ = faster), and discards the audio. Never opens a device,
+/// so nothing plays on speakers.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SimDevice {
+    /// Device clock error (ppm, + = the device consumes faster than nominal).
+    pub ppm: f64,
+    /// Frames per callback.
+    pub buffer: u32,
+    /// Nominal device rate (Hz).
+    pub rate: f64,
+    /// Time-constraint policy for the callback thread (as the HAL's IO thread has).
+    pub rt: bool,
+}
+
+impl Default for SimDevice {
+    fn default() -> Self {
+        Self {
+            ppm: 0.0,
+            buffer: 256,
+            rate: 48_000.0,
+            rt: true,
+        }
+    }
+}
+
+impl SimDevice {
+    /// Parse `ppm=P,buffer=N,rate=HZ` (any subset, comma separated; `on` / empty = defaults).
+    pub fn parse(spec: &str) -> Result<Self, String> {
+        let mut d = Self::default();
+        for kv in spec
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && *s != "on")
+        {
+            let (k, v) = kv
+                .split_once('=')
+                .ok_or_else(|| format!("--hostio-sim: {kv:?} is not key=value"))?;
+            let bad = || format!("--hostio-sim: bad value {v:?} for {k}");
+            match k {
+                "ppm" => d.ppm = v.parse().map_err(|_| bad())?,
+                "buffer" => d.buffer = v.parse().map_err(|_| bad())?,
+                "rate" => d.rate = v.parse().map_err(|_| bad())?,
+                _ => return Err(format!("--hostio-sim: unknown key {k} (ppm, buffer, rate)")),
+            }
+        }
+        if !(16..=4096).contains(&d.buffer)
+            || !(8_000.0..=384_000.0).contains(&d.rate)
+            || d.ppm.abs() > 1000.0
+        {
+            return Err("--hostio-sim: buffer 16..4096, rate 8000..384000, |ppm| <= 1000".into());
+        }
+        Ok(d)
+    }
+
+    /// One line for the log.
+    pub fn describe(&self) -> String {
+        format!(
+            "host outputs: simulated devices ({} frames at {} Hz, clock {:+} ppm; nothing is played)",
+            self.buffer, self.rate, self.ppm
+        )
+    }
+
+    /// The device factory: one simulated device per bridge.
+    pub fn factory(self) -> DeviceFactory {
+        DeviceFactory(Arc::new(
+            move |_dev: &str, _ch: &[u16], c: BridgeConsumer| {
+                Box::new(SimOutput::start(self, c)) as Box<dyn Any + Send>
+            },
+        ))
+    }
+}
+
+/// A running [`SimDevice`] (stops when dropped).
+struct SimOutput {
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl SimOutput {
+    fn start(d: SimDevice, mut c: BridgeConsumer) -> Self {
+        use std::sync::atomic::Ordering::Relaxed;
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let st = stop.clone();
+        let thread = std::thread::Builder::new()
+            .name("x32-hostio-sim".into())
+            .spawn(move || {
+                let buffer = d.buffer as usize;
+                // the device's clock: `rate * (1 + ppm)` frames per host second
+                let period_ns = buffer as f64 * 1e9 / (d.rate * (1.0 + d.ppm * 1e-6));
+                c.configure(d.rate, buffer);
+                // a USB interface's: one buffer plus a small safety offset
+                c.stats()
+                    .set_output_latency(std::time::Duration::from_secs_f64(
+                        (buffer + 32) as f64 / d.rate,
+                    ));
+                c.start();
+                if d.rt {
+                    let _ = x32_engine::rt::set_current_thread_time_constraint(
+                        x32_engine::rt::TimeConstraint::for_period(period_ns as u64),
+                    );
+                }
+                let mut t0 = x32_hostio::host_time_ns();
+                let mut k = 0u64;
+                while !st.load(Relaxed) {
+                    k += 1;
+                    let due = t0 + (k as f64 * period_ns) as u64;
+                    let now = x32_hostio::host_time_ns();
+                    if due > now {
+                        std::thread::sleep(std::time::Duration::from_nanos(due - now));
+                    }
+                    // the IO proc's time stamp is the cycle's own time; the thread runs late
+                    c.render(buffer, due, |_, _| {});
+                    // far behind (machine suspended): continue from now, as the HAL would
+                    if x32_hostio::host_time_ns() > due + 8 * period_ns as u64 {
+                        t0 = x32_hostio::host_time_ns();
+                        k = 0;
+                    }
+                }
+                c.stop();
+            })
+            .expect("spawn simulated device thread");
+        Self {
+            stop,
+            thread: Some(thread),
+        }
+    }
+}
+
+impl Drop for SimOutput {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
 /// Host output devices as JSON for front ends (`devices` command): `[{"name", "uid",
 /// "output_channels", "sample_rate", "default"}]`. Empty off macOS.
 pub fn devices_json() -> Result<String, String> {
@@ -666,6 +806,55 @@ mod tests {
         assert!(rt.poll());
         h.tick();
         assert_eq!(opened.lock().unwrap().len(), 4, "Scarlett reopened");
+        drop(rt);
+    }
+
+    /// X067: the simulated device (`--hostio-sim`) plays a bridge at its own clock: Running,
+    /// no underruns, the drift estimate follows its clock error.
+    #[test]
+    fn simulated_device_runs_a_bridge() {
+        assert_eq!(SimDevice::parse("").unwrap(), SimDevice::default());
+        let d = SimDevice::parse("ppm=-60, buffer=128,rate=48000").unwrap();
+        assert_eq!((d.ppm, d.buffer, d.rate), (-60.0, 128, 48_000.0));
+        assert!(SimDevice::parse("ppm").is_err());
+        assert!(SimDevice::parse("buffer=8").is_err());
+        assert!(SimDevice::parse("speed=2").is_err());
+        let mut h = HostIo::new(
+            setting(&[r#"card/31-32 -> "sim" 1/2"#]),
+            Some(SimDevice { rt: false, ..d }.factory()),
+        );
+        let (mut rt, errs) = h.attach(48_000, 64, 64, &topo());
+        assert!(errs.is_empty());
+        // the engine side: 64-frame bursts on the host clock, until the device played a while
+        // (a loaded machine may need longer: wait on the condition, 30 s at most)
+        let t0 = std::time::Instant::now();
+        let zero = vec![0.0f32; 4096];
+        let mut n = 0u64;
+        let done = |h: &HostIo| {
+            let r = &h.reports()[0];
+            r.state == "Running" && r.callbacks > 500
+        };
+        while !(n % 64 == 0 && done(&h)) {
+            assert!(
+                t0.elapsed() < std::time::Duration::from_secs(30),
+                "{:?}",
+                h.reports()
+            );
+            let due = t0 + std::time::Duration::from_nanos(n * 1_333_333);
+            if let Some(w) = due.checked_duration_since(std::time::Instant::now()) {
+                std::thread::sleep(w);
+            }
+            rt.poll();
+            rt.push_block(64, |_| &zero[..64]);
+            rt.end_burst(x32_hostio::host_time_ns(), 64);
+            n += 1;
+        }
+        let r = &h.reports()[0];
+        assert_eq!(r.state, "Running", "{r:?}");
+        assert_eq!((r.device_buffer, r.device_rate), (128, 48_000.0));
+        assert!(r.callbacks > 500, "{r:?}");
+        assert_eq!(r.clock_skews, 0);
+        h.detach();
         drop(rt);
     }
 
