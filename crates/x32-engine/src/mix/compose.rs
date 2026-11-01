@@ -144,7 +144,12 @@ impl MixLogic {
             ty: 0,
             follow: false,
         };
-        let max = nodes.strip.iter().map(|&n| n as usize + 1).max().unwrap_or(0);
+        let max = nodes
+            .strip
+            .iter()
+            .map(|&n| n as usize + 1)
+            .max()
+            .unwrap_or(0);
         let mut pair = vec![u32::MAX; max];
         for (first, count) in [(BUS0, BUSES), (MTX0, MATRICES)] {
             for k in 0..count {
