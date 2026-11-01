@@ -1634,8 +1634,9 @@ fn aux_outputs_user_routing_and_card_blocks() {
 }
 
 #[test]
-fn fx_return_strips_with_bypassed_fx() {
-    // ch 1 -> bus 13 -> FX 1 (source MIX13, as at power-on) -> FX return 1L/1R -> main LR
+fn fx_return_strips_with_a_dry_slot() {
+    // ch 1 -> bus 13 -> FX 1 (source MIX13, type VRM as at power-on: no model yet, passes dry) ->
+    // FX return 1L/1R -> main LR
     let mut r = ch1_rig(
         "PRE",
         &[
@@ -1818,9 +1819,14 @@ fn groups_and_solos_on_output_strips() {
         "bus DCA",
     );
     r.i("/main/st/grp/mute", 0b1);
-    r.i("/config/mute/1", 1);
-    assert!(r.measure(4).db(out(1), a) < -150.0, "main LR mute group");
-    r.i("/config/mute/1", 0);
+    // Out 6 = main L PRE+M: the +M tap follows the main's mute group (routing refresh)
+    r.routed(|r| r.t("/outputs/main/06 1 PRE+M OFF"));
+    near(r.measure(4).db(out(6), a), CENTRE_DB + FADER0_DB, 0.1, "main L PRE+M");
+    r.routed(|r| r.i("/config/mute/1", 1));
+    let m = r.measure(4);
+    assert!(m.db(out(1), a) < -150.0, "main LR mute group");
+    assert!(m.db(out(6), a) < -150.0, "main L PRE+M follows the mute group");
+    r.routed(|r| r.i("/config/mute/1", 0));
     // solos: matrix 1 (65), main LR (71), M/C (72)
     r.i("/-stat/solosw/65", 1);
     near(
