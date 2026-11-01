@@ -462,6 +462,11 @@ impl DriverService {
     }
 
     /// Machine-readable state.
+    /// The attached session's engine statistics (X061 `cycles`).
+    pub fn stats(&self) -> Option<x32_engine::StatsHandle> {
+        self.session.as_ref().map(|s| s.stats.clone())
+    }
+
     pub fn report(&self, hostio: &HostIo) -> AudioReport {
         let mut r = AudioReport {
             mode: "driver".into(),
@@ -565,6 +570,11 @@ impl DummyService {
     }
 
     /// Machine-readable state.
+    /// The engine statistics (X061 `cycles`).
+    pub fn stats(&self) -> x32_engine::StatsHandle {
+        self.stats.clone()
+    }
+
     pub fn report(&self, hostio: &HostIo) -> AudioReport {
         let st = self.stats.snapshot();
         AudioReport {

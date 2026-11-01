@@ -43,6 +43,10 @@
 //! reference <op>        -> reference track A/B on cr / phones (X056): status | load <wav> |
 //!                                         unload | on | off | toggle | match on|off |
 //!                                         trim <dB> | restart
+//! cycles                -> ok {"period_ns":..,"cycles":..,"max_ns":..,"xruns":..,"workers":..,
+//!                                         "hist":[[lower_ns,count],..]}  (X061: the engine's
+//!                                         cumulative cycle-time histogram, non-empty buckets
+//!                                         only; difference two reads for a window's percentiles)
 //! quit                  -> ok stopping
 //! ```
 //!
@@ -275,6 +279,8 @@ pub enum Command {
     Loudness(crate::loudness::LoudnessCommand),
     /// Reference track A/B (X056).
     Reference(crate::loudness::ReferenceCommand),
+    /// The engine's cycle-time histogram (X061).
+    Cycles,
     Quit,
 }
 
@@ -324,6 +330,7 @@ impl Command {
             "scene-load" => Ok(Command::SceneLoad(arg.into())),
             "loudness" => crate::loudness::LoudnessCommand::parse(arg).map(Command::Loudness),
             "reference" => crate::loudness::ReferenceCommand::parse(arg).map(Command::Reference),
+            "cycles" => no_arg(Command::Cycles),
             "quit" => no_arg(Command::Quit),
             "" => Err("empty command".into()),
             v => Err(format!("unknown command {v:?}")),
@@ -548,6 +555,8 @@ mod tests {
         );
         assert_eq!(Command::parse("hostio-off"), Ok(Command::HostIoOff));
         assert_eq!(Command::parse("quit"), Ok(Command::Quit));
+        assert_eq!(Command::parse("cycles"), Ok(Command::Cycles));
+        assert!(Command::parse("cycles 1").is_err());
         let scn = std::env::temp_dir().join("My Show.scn");
         assert_eq!(
             Command::parse(&format!("scene-load {}", scn.display())),

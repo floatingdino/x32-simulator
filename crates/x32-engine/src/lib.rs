@@ -76,7 +76,9 @@ pub use graph::{
 pub use params::{ParamMsg, TelemetryWriter};
 pub use rt::{RawWorkgroup, RtError, TimeConstraint, WorkgroupMembership};
 pub use sched::{AdaptiveWorkers, Engine, EngineConfig};
-pub use stats::{StatsHandle, StatsSnapshot};
+pub use stats::{
+    cycle_hist_bucket, cycle_hist_lower_ns, StatsHandle, StatsSnapshot, CYCLE_HIST_BUCKETS,
+};
 
 #[cfg(test)]
 mod tests {

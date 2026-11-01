@@ -359,6 +359,7 @@ impl Daemon {
             }
             Command::Loudness(c) => self.engineer.as_mut().ok_or("no meters")?.loudness(c),
             Command::Reference(c) => self.engineer.as_mut().ok_or("no meters")?.reference(c),
+            Command::Cycles => cycles_json(audio),
             Command::Quit => {
                 self.stop.store(true, Relaxed);
                 Ok("stopping".into())
@@ -390,6 +391,33 @@ fn scene_load(host: &ConsoleHost, path: &Path) -> Result<String, String> {
         s.push_str(&format!(" (line {}: {})", e.line_no, e.error));
     }
     Ok(s)
+}
+
+/// `cycles` (X061): the running session's cumulative cycle-time histogram as JSON (sparse).
+fn cycles_json(audio: Option<&Audio>) -> Result<String, String> {
+    let stats = match audio {
+        Some(Audio::Driver(d)) => d.stats(),
+        Some(Audio::Dummy(d)) => Some(d.stats()),
+        None => None,
+    }
+    .ok_or("no audio session")?;
+    let st = stats.snapshot();
+    let hist: Vec<[u64; 2]> = stats
+        .cycle_histogram()
+        .iter()
+        .enumerate()
+        .filter(|(_, &n)| n > 0)
+        .map(|(i, &n)| [x32_engine::cycle_hist_lower_ns(i), n])
+        .collect();
+    Ok(serde_json::json!({
+        "period_ns": st.period_ns,
+        "cycles": st.cycles,
+        "max_ns": st.max_cycle_ns,
+        "xruns": st.xruns,
+        "workers": stats.active_workers(),
+        "hist": hist,
+    })
+    .to_string())
 }
 
 /// `--ctl` convenience: a relative `scene-load` path is taken from the caller's working directory
