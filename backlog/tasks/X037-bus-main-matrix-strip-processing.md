@@ -21,3 +21,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 ## Log
 - 2026-11-01 coordinator: created.
 - 2026-11-01 coordinator (from X033): use EqKind::Bus / EqKind::MainMatrix (xover types on bands 1/6 silence 2/5) via the X035 adapter.
+- 2026-11-01 coordinator (from X035, engine.md + assembly/): bus/main/M-C/mtx strips already have Dyn + 6-band EQ via assembly adapters; add linked detection for bus/mtx pairs, insert, full behaviour.

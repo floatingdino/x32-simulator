@@ -22,3 +22,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 ## Log
 - 2026-11-01 coordinator: created.
 - 2026-11-01 coordinator (from X006 docs/research/wing-reuse.md): fork wing-engine meters.rs (LevelBank) and the RTA ring.
+- 2026-11-01 coordinator (from X035, engine.md + assembly/): gate-state telemetry not pushed (would overwrite gate GR cell): give gate state its own meter cell if a bank needs it.

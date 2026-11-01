@@ -2,7 +2,7 @@
 id: X035
 title: Channel strip assembly + processing order
 stage: S3
-status: review
+status: done
 owner: agent-X035
 depends: [X031, X032, X033, X034]
 branch: task/X035
@@ -83,3 +83,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
     needs the partner's send sum; (4) wing probe.rs fork (debug slot capture) not done; (5) hardware checks (X062):
     insert vs dyn PRE order, <-EQ with dyn PRE, which fields the X32 links outside linkcfg.
 
+- 2026-11-01 coordinator: merged (make check passes). Daemon switch to ConsoleBlocks handed to the milestones agent (X024).

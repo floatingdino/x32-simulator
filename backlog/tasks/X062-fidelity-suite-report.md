@@ -24,3 +24,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 coordinator (from X034): verify dyn detector constants (PEAK follower vs avg, RMS 20/2 ms), LIN/LOG shapes, auto, 1.0034 thr factor, makeup vs mix order, EXP floor.
 - 2026-11-01 coordinator (from X031-X032): verify low-cut 12/18 dB slopes, delay position (inside Input slot: IN/LC tap and key include delay), key tap point, gate time constants (Wing-derived), key filter bilinear vs analog-matched at 48k.
 - 2026-11-01 coordinator (from X033): settle EQ discretisation (eq::DEFAULT_DISCRETISATION Bilinear vs Matched): sweep PEQ +12 dB Q2 and HShv +12 at 10 kHz, read 15 kHz; check xover type on band 1 mutes band 2.
+- 2026-11-01 coordinator (from X035, engine.md + assembly/): verify X035 assumptions: PRE insert before PRE dyn, <-EQ tap includes PRE dyn, low cut mirrored under hadly, linked detection semantics.
