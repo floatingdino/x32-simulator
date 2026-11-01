@@ -333,8 +333,8 @@ options bit 5 ("Solo Priority") with a solo active forces the monitor. The simul
 (`x32_engine::rta::RtaControl`) applies `/-action/setrtasrc` and re-derives `/-stat/rtasource` from the prefs and
 selection when they change; `/meters/15` is a 100-band 1/10-octave analysis (`10 kHz * 2^((k-90)/10)`: exactly
 the DOC list 20 Hz .. 18.66 kHz rounded) of that source (strips: PRE = `<-EQ` tap, POST = `EQ->`).
-X039 word choices: `/meters/4` P16 = `/outputs/p16` patch, AES = AES/EBU out, monitor = 0 until X038;
-`/meters/11` = monitor L/R (0 until X038), talkback internal / external mic, oscillator (0); `/meters/12` =
+X039 word choices: `/meters/4` P16 = `/outputs/p16` patch, AES = AES/EBU out, monitor = the monitor node (X038);
+`/meters/11` = monitor L/R, talkback internal / external mic, oscillator (X038 generator); `/meters/12` =
 `/outputs/rec` L/R, USB player (aux in 7/8); `/meters/9` sends = the FX node's selected input; `/meters/10` and
 `/14` are split evenly over the 8 FX slots (4 and 10 words per slot) [L], written by FX models through
 `x32_engine::meters::FxMeterWords`; `/meters/16` automix = `meters::automix_cell` (X03B).

@@ -46,7 +46,9 @@ Status: implemented in `crates/x32-engine/src/routing/` (2026-11-01). Facts and 
 | `/config/routing/OUT` (local XLR) | 4 fields of 4 outputs; each value names an 8-block, field 1-4/9-12 takes its first half, 5-8/13-16 its second half |
 | `/outputs/main\|aux\|p16\|aes\|rec/NN` | `src` (OFF, Main L/R, M/C, bus, matrix, direct out ch/aux/FX, monitor, talkback) x `pos` (`IN/LC`..`POST`, `+M`) x `invert`; aux/P16/AES/rec outputs are fixed to their slot |
 
-Monitor L/R (sources 74/75, `AUX/CR` channels 7/8, user-out 207/208) are silence until the monitor section (X038).
+Monitor L/R (sources 74/75, `AUX/CR` channels 7/8, user-out 207/208) are the monitor node's L/R (X038), read by the
+output router one block late (monitor-feedback externals; the host bridge `cr` / `phones` taps read the node
+directly, without that block).
 Talkback (source 76) is the microphone selected by `/config/talk` source. Output delay (`/outputs/main/NN/delay`,
 X036) is a delay line per local XLR out inside the `OutputRouter` (bound by `console_map`, not part of the table).
 
