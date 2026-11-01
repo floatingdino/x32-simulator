@@ -247,6 +247,74 @@ final class AppModel {
         NSPasteboard.general.setString(t, forType: .string)
     }
 
+    // MARK: A/B compare (X052)
+
+    /// The daemon's A/B state (nil while stopped or from an older daemon).
+    var ab: ABReport? { status?.ab }
+
+    func abSelect(_ side: ABSide) {
+        abRequest("A/B: \(side.label)", ABCommand.select(side))
+    }
+
+    func abToggle() {
+        abRequest("A/B toggle", ABCommand.toggle)
+    }
+
+    func abOff() {
+        abRequest("A/B off", ABCommand.off)
+    }
+
+    func abSafes(_ on: Bool) {
+        abRequest("A/B safes \(on ? "on" : "off")", ABCommand.safes(on))
+    }
+
+    /// Load a `.scn` into slot `side` (the live mix too when that slot is active).
+    func abLoad(_ side: ABSide) {
+        guard let url = Self.chooseScene(title: "Load into \(side.label)") else { return }
+        abRequest("Loading \(url.lastPathComponent) into \(side.label)", ABCommand.load(side, url))
+    }
+
+    /// The live mix becomes slot `side`.
+    func abCapture(_ side: ABSide) {
+        abRequest("Capturing the live mix into \(side.label)", ABCommand.capture(side))
+    }
+
+    /// Save slot `side` as a console scene (`.scn` loads on the X32 and in X32-Edit).
+    func abSave(_ side: ABSide) {
+        NSApp.activate(ignoringOtherApps: true)
+        let p = NSSavePanel()
+        p.title = "Save \(side.label) as X32 Scene"
+        p.allowedContentTypes = [UTType(filenameExtension: "scn")].compactMap { $0 }
+        p.nameFieldStringValue = ABCommand.suggestedFileName(ab?.slot(side))
+        if let dir = ab?.slot(side)?.path.map({ URL(filePath: $0).deletingLastPathComponent() }) {
+            p.directoryURL = dir
+        }
+        guard p.runModal() == .OK, let url = p.url else { return }
+        perform("Saving \(side.label)") { client in
+            try await client.request(ABCommand.save(side, url))
+        } then: { [weak self] path in
+            self?.report("Saved \(side.label) to \(path)")
+        }
+    }
+
+    /// Diff A -> B into the compare window's result.
+    func abDiff() {
+        let only = diffOnly
+        diffError = nil
+        perform("Comparing A and B") { client in
+            try ABCommand.decodeDiff(try await client.request(ABCommand.diff(only: only)))
+        } then: { [weak self] d in
+            self?.diffResult = d
+            self?.report(d.differs ? "A and B differ (see Compare Scenes)." : "A and B are the same.")
+        }
+    }
+
+    private func abRequest(_ what: String, _ line: String) {
+        perform(what) { client in
+            try await client.request(line)
+        }
+    }
+
     // MARK: routing
 
     /// Devices from the daemon's `devices` command while it runs, else from CoreAudio.
