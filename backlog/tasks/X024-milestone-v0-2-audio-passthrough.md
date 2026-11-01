@@ -2,7 +2,7 @@
 id: X024
 title: Milestone v0.2: audio passthrough
 stage: S2
-status: review
+status: done
 owner: agent-milestones
 depends: [X020, X022, X023, X025]
 branch: task/X014-X024
@@ -46,3 +46,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   **Human:** docs/milestones/v0.2.md checklist (REAPER -> X32 Simulator -> Rivers FOH mix audible via hostio
   `local/15-16`, live reload-hostio). Proposed follow-ups: monitor/CR section (X038) so `cr` can be the listen tap.
 - 2026-11-01 agent-milestones: status review (automated criteria done; audible REAPER check = human step).
+- 2026-11-01 coordinator: merged. Automated parts pass; human GUI/listening checklist in docs/milestones/ (HUMAN-ACTIONS #3).

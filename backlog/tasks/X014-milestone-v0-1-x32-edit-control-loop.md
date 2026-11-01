@@ -2,7 +2,7 @@
 id: X014
 title: Milestone v0.1: X32-Edit control loop
 stage: S1
-status: review
+status: done
 owner: agent-milestones
 depends: [X011, X012, X013, X015, X025]
 branch: task/X014-X024
@@ -39,3 +39,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   tail; (2) answer `/node` for the console-only `/-stat/...` leaf paths; (3) write status.json even when the control
   socket can't bind (long --state-dir paths exceed SUN_LEN).
 - 2026-11-01 agent-milestones: status review (automated criteria done; manual X32-Edit checklist = human step).
+- 2026-11-01 coordinator: merged. Automated parts pass; human GUI/listening checklist in docs/milestones/ (HUMAN-ACTIONS #3).
