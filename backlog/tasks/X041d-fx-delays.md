@@ -2,10 +2,10 @@
 id: X041d
 title: FX family: Delays
 stage: S4
-status: todo
-owner: -
+status: in_progress
+owner: agent-X041d
 depends: [X030, X040, X007]
-branch: -
+branch: task/X041d
 ---
 
 ## Goal
@@ -24,3 +24,4 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
 ## Log
 - 2026-11-01 coordinator: created from X004 models.md §9 decomposition.
 - 2026-11-01 coordinator (from X040, docs/research/fx-framework.md): follow the 'adding a model' checklist; pass fx::harness::check_type per type; each slot preallocates one instance per offered type — keep model memory modest, or build the per-slot pool described in the doc if your family needs large buffers (reverbs/delays/pitch).
+- 2026-11-01 agent-X041d: started in .claude/worktrees/x041d (branch task/X041d from main b146329). No per-slot pool on main or an X041b branch yet: lines are sized once at construction for the full TIME x FACTOR + OFFSET range and allocated zeroed (calloc: resident only once used), with an O(1) lazy clear on `reset` (read positions older than the last reset return 0), so a type switch never sweeps megabytes on the RT thread.
