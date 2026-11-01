@@ -50,3 +50,7 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   each on a POST send, 0 dB on a PRE send; weight +6 -> -1.0 / -7.0 dB; mute ch 2 -> ch 1 back to 0 dB).
   Proposed follow-ups: verify tap point / time constants / mute behaviour on hardware; linked ch pairs currently
   automix each side on its own detector (could share the pair's max).
+- 2026-11-01 agent-X03B: `make check` and `make check-full` pass (merged main: up to date at 6b0bfcf). Note:
+  `x32-sim --test milestone_v0_2` (real-time driver passthrough) fails intermittently under machine load
+  (load avg ~20 from parallel agents' builds), on main's code too (checked by reverting crates/apps): timing,
+  not X03B.
