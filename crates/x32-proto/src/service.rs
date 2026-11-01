@@ -21,7 +21,10 @@
 //!   zero bytes, or 32 when they are strings in X32-Edit's `hidden/states` layout (6.3) or end
 //!   in `/name` (`/-usb/dir/NNN/name`). The leading LE int is the payload size including itself.
 //! - `/copy /add /save /load /rename /delete` go to a [`Library`] (X015); without one they answer
-//!   `,si <type> 0` (failure) so X32-Edit does not believe a save happened.
+//!   `,si <type> 0` (failure) so X32-Edit does not believe a save happened. Sets of `/-action/...`
+//!   (`goscene`, `gocue`, `gosnippet`, `init*`) are passed to [`Library::action`] after the set.
+//! - `/showdump` lists the cues that exist (number != 0, as X32-Edit's show writer) and the
+//!   scenes and snippets with `hasdata`.
 //! - Setting `/-stat/solosw/NN` updates `/-stat/solo` (any solo on), as the console does (9).
 
 use std::collections::HashMap;
@@ -87,12 +90,19 @@ impl Default for Identity {
     }
 }
 
-/// Library and scene commands (`/copy /add /save /load /rename /delete`, 8); implemented by
-/// X015.
+/// Library and scene commands (`/copy /add /save /load /rename /delete`, 8) and the show
+/// actions of `/-action` (9); implemented by the daemon's show library (X015).
 pub trait Library: Send + Sync {
     /// Run `cmd` (`/save`, ...) with the request's arguments; `origin` identifies the client for
     /// store changes. Returns success.
     fn command(&self, cmd: &str, args: &[Arg], origin: Origin) -> bool;
+
+    /// A client set `/-action/<action>` (`goscene`, `gocue`, `gosnippet`, `initshow`, ...); the
+    /// parameter already holds `value` (the raw step). Called after the set, on the receive
+    /// thread.
+    fn action(&self, action: &str, value: i32, origin: Origin) {
+        let _ = (action, value, origin);
+    }
 }
 
 /// Tunables.
@@ -301,6 +311,7 @@ pub struct Service {
     name_param: Option<ParamId>,
     solo_param: Option<ParamId>,
     solosw_node: Option<NodeId>,
+    action_node: Option<NodeId>,
     show_node: Option<NodeId>,
     /// `/-show/showfile/{cue,scene,snippet}/NNN` nodes, in that order.
     show_items: Vec<NodeId>,
@@ -340,6 +351,7 @@ impl Service {
             name_param,
             solo_param: s.lookup_param("/-stat/solo"),
             solosw_node: s.lookup_node("/-stat/solosw"),
+            action_node: s.lookup_node("/-action"),
             show_node: s.lookup_node("/-show/showfile/show"),
             show_items,
             store,
@@ -423,12 +435,12 @@ impl Service {
             "/" => {
                 if let Some(Arg::Str(line)) = a.first() {
                     let line = line.trim();
-                    let _ = if line.starts_with('/') {
+                    let r = if line.starts_with('/') {
                         self.store.apply_line(line, origin)
                     } else {
                         self.store.apply_line(&format!("/{line}"), origin)
                     };
-                    self.after_line(line);
+                    self.after_line(line, matches!(r, Ok(n) if n > 0), origin);
                     // the console echoes `/` back to the sender (flow control, 5.2)
                     replies.push(pkt.to_vec());
                 }
@@ -518,13 +530,8 @@ impl Service {
         for &n in &self.show_items {
             let path = sc.path(n);
             let exists = if path.starts_with("/-show/showfile/cue/") {
-                // a cue exists when it has a number or a name
-                let mut ps = sc.params_of(n);
-                let numb = ps.next().is_some_and(|p| st.get_raw(p) != 0);
-                numb || ps
-                    .next()
-                    .and_then(|p| st.with_str(p, |s| !s.is_empty()))
-                    .unwrap_or(false)
+                // a cue exists when it has a number (x32_model::show::cue_exists)
+                sc.params_of(n).next().is_some_and(|p| st.get_raw(p) != 0)
             } else {
                 sc.params_of(n)
                     .find(|&p| sc.field_name(p) == "hasdata")
@@ -588,7 +595,9 @@ impl Service {
         let sc = self.store.schema();
         match self.store.lookup(path) {
             Some(Addr::Param(p)) => {
-                let _ = self.set_arg(p, &args[0], origin);
+                if self.set_arg(p, &args[0], origin).is_ok() {
+                    self.after_param(p, origin);
+                }
                 self.after_set(sc.param_node(p));
             }
             Some(Addr::Node(n)) => {
@@ -601,13 +610,27 @@ impl Service {
         }
     }
 
-    fn after_line(&self, line: &str) {
+    fn after_line(&self, line: &str, applied: bool, origin: Origin) {
         let path = line.split_ascii_whitespace().next().unwrap_or("");
         let path = path.strip_prefix('/').unwrap_or(path);
         if let Some(n) = self.store.schema().lookup_node(&format!("/{path}")) {
             self.after_set(n);
         } else if let Some(p) = self.store.schema().lookup_param(&format!("/{path}")) {
+            if applied {
+                self.after_param(p, origin);
+            }
             self.after_set(self.store.schema().param_node(p));
+        }
+    }
+
+    /// Pass a set of `/-action/<x>` (by parameter) to the library.
+    fn after_param(&self, p: ParamId, origin: Origin) {
+        let sc = self.store.schema();
+        if Some(sc.param_node(p)) != self.action_node {
+            return;
+        }
+        if let Some(lib) = &self.cfg.library {
+            lib.action(sc.field_name(p), self.store.get_raw(p), origin);
         }
     }
 
@@ -962,6 +985,49 @@ mod tests {
         let mut out = Vec::new();
         svc.tick(t + Duration::from_secs(11), &mut out);
         assert!(out.is_empty());
+    }
+
+    #[test]
+    fn actions_reach_the_library() {
+        #[derive(Default)]
+        struct Rec(Mutex<Vec<(String, i32)>>);
+        impl Library for Rec {
+            fn command(&self, _: &str, _: &[Arg], _: Origin) -> bool {
+                true
+            }
+            fn action(&self, a: &str, v: i32, _: Origin) {
+                self.0.lock().unwrap().push((a.to_string(), v));
+            }
+        }
+        let rec = Arc::new(Rec::default());
+        let mut st = ParamStore::new();
+        let feed = ChangeFeed::attach(&mut st);
+        let cfg = ServiceConfig {
+            library: Some(rec.clone()),
+            ..Default::default()
+        };
+        let svc = Service::new(Arc::new(st), feed, Identity::default(), cfg);
+        let t = Instant::now();
+        let set = |m: Message| req(&svc, 1, m, t);
+        set(Message::new("/-action/goscene", vec![Arg::Int(3)]));
+        set(Message::new("/-action/goscene", vec![Arg::Int(3)]));
+        set(Message::new("/", vec![s("/-action/gocue 12")]));
+        set(Message::new("/-action/initshow", vec![Arg::Int(1)]));
+        set(Message::new("/ch/01/mix/on", vec![Arg::Int(1)]));
+        let r = set(Message::new(
+            "/save",
+            vec![s("scene"), Arg::Int(1), s("a"), s("")],
+        ));
+        assert_eq!(r[0].args, [s("scene"), Arg::Int(1)]);
+        assert_eq!(
+            *rec.0.lock().unwrap(),
+            [
+                ("goscene".to_string(), 3),
+                ("goscene".to_string(), 3),
+                ("gocue".to_string(), 12),
+                ("initshow".to_string(), 1)
+            ]
+        );
     }
 
     #[test]

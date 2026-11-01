@@ -319,11 +319,17 @@ mod tests {
             bind: Ipv4Addr::LOCALHOST,
             ip: Some(Ipv4Addr::LOCALHOST),
             scene: Some(rivers_path()),
+            fresh: true,
+            autosave: None,
             ..OscOptions::default()
         };
+        // own temp state dir (show library), never the user's
+        static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = crate::persist::tests::tmp(&format!("host{n}"));
         let bank = x32_engine::meters::LevelBank::shared();
-        let (store, srv) = osc::start(&opts, store, &bank, &mut |_| {}).unwrap();
-        (prep.start(store, soundcheck), srv)
+        let mut c = osc::start(&opts, &dir, store, &bank, &mut |_| {}).unwrap();
+        (prep.start(c.store.clone(), soundcheck), c.server.take())
     }
 
     fn console() -> Console {

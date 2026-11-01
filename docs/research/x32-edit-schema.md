@@ -209,6 +209,16 @@ Snippet masks (from emulating `saveBit` with one filter bit at a time; the filte
 - `channels` bit k = `/ch/k+1`; `auxbuses` bits 0-7 `/auxin`, 8-15 `/fxrtn`, 16-31 `/bus/01-16`; `maingrps`
   bits 0-5 `/mtx/01-06`, 6 `/main/st`, 7 `/main/m`, 8-15 `/dca/1-8`.
 - An empty selection makes X32-Edit show "Sorry, Snippet has no data!" and write nothing.
+- X015 emulated `saveBit` once per filter (all 107) plus once with all filters on
+  (`fixtures/formats/sample-all.snp`, power-on state): the body is the console-wide event types 13-26 in bit order,
+  then every selected strip (ch, auxin, fxrtn, bus, mtx, main st, main m, dca) with event types 0-12 in bit order,
+  always as full node lines. Per strip kind: bit 0 is `preamp`+`delay` on channels, `preamp` on aux-ins and matrices
+  only; bit 2 EQ (4 bands on inputs, 6 on bus/mtx/main); bit 3 gate+dyn on channels, dyn only on bus/mtx/main; bit 4
+  insert on ch/bus/mtx/main; bit 6 is `mix/fader` (+ `mix/pan` except mtx and main m; DCA `fader`), bit 7 `mix/on`
+  (DCA `on`); bits 8-10 input sends; bit 11 `mix/st|mono|mlevel` on inputs and buses; bit 12 matrix sends
+  `mix/01-06` of bus and main. Bit 23 is the routing blocks without `/config/routing` itself and without `PLAY`;
+  bit 24 is `/outputs/main/NN` + `delay`, `aux`, `p16` + `iQ`, `aes` (no `rec`). `x32_model::show::snippet_layout`
+  reproduces both samples byte for byte.
 
 **Scene safes** (X011, from `SceneControl`): X32-Edit's scene list has 8 safe columns after No/Name/Note:
 `Rou Out HA Con Ch Bus FX TB` ("Routing I/O", "Out Patch/User", "Preamp (HA)", "Configuration", "Chan Process",

@@ -17,8 +17,8 @@
 //! (short lines, FX flags in decimal, FX headers unpadded); they load and save back unchanged.
 //!
 //! The header line keeps its trailing-space padding ([`Header::width`]) so loaded files save back
-//! byte-identically. Typed views live in [`crate::scene`] and [`crate::preset`]; new header formats
-//! (X016: `.shw`, `.snp`, `.bnk`) plug in as further typed views over [`Header`].
+//! byte-identically. Typed views live in [`crate::scene`], [`crate::preset`] and [`crate::show`]
+//! (`.shw`).
 
 use std::fmt;
 
@@ -43,7 +43,7 @@ pub enum FileKind {
     Effect,
     /// `.rou` routing library preset.
     Routing,
-    /// `.shw` show (X015; not implemented here).
+    /// `.shw` show ([`crate::show`]).
     Show,
     /// `.bnk` user-assign bank (not implemented here).
     Bank,

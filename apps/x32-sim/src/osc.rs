@@ -1,14 +1,20 @@
-//! OSC side of the daemon: the parameter store, the initial scene and the OSC server (X012),
-//! with `/meters/N` from the engine's level bank or synthetic values (X013).
+//! OSC side of the daemon: the parameter store, its persistence, the show library and the OSC
+//! server (X012, X015), with `/meters/N` from the engine's level bank or synthetic values (X013).
 //! (The daemon's front-end control socket is [`crate::control`], X022.)
 //!
-//! The store is the daemon's single console state ([`crate::console_host`], X025): built at
-//! power-on, the `--scene` applied with X011's loader, then shared with the audio consoles.
+//! The store is the daemon's single console state ([`crate::console_host`], X025), built at
+//! power-on by `main` and shared with the audio consoles after [`start`].
+//!
+//! Start-up order ([`start`]): the store at the X32 power-on state ([`x32_model::power_on`]);
+//! `<state-dir>/state.scn` restored on top (unless `--fresh`); the show library reconciled with
+//! its files; `--scene FILE.scn` recalled on top (full scope, so it overrides the restored mix);
+//! then the debounced autosaver and the OSC server with the library behind `/save /load ...`.
 
 use std::io;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use x32_engine::meters::LevelBank;
 use x32_model::{load_scene, LoadReport, ParamStore, RecallScope, Scene, ORIGIN_LOCAL};
@@ -16,6 +22,9 @@ use x32_proto::{
     Attachment, BankMeters, MeterSource, Server, ServerConfig, ServerHandle, ServiceConfig,
     SyntheticMeters, X32_OSC_PORT,
 };
+
+use crate::library::ShowLibrary;
+use crate::persist::{self, Autosaver, ChangeCounter, LogFn, STATE_FILE};
 
 /// OSC server options.
 #[derive(Debug, Clone, PartialEq)]
@@ -30,8 +39,12 @@ pub struct OscOptions {
     pub name: String,
     /// IP reported by `/xinfo` (default: detected).
     pub ip: Option<Ipv4Addr>,
-    /// Scene applied at start.
+    /// Scene applied at start (over the restored state).
     pub scene: Option<PathBuf>,
+    /// Do not restore `<state-dir>/state.scn` (start from power-on).
+    pub fresh: bool,
+    /// Autosave debounce (`None`: no autosave).
+    pub autosave: Option<Duration>,
     /// Stream moving test values on `/meters/N` instead of the engine's levels (X013).
     pub synthetic_meters: bool,
 }
@@ -45,6 +58,8 @@ impl Default for OscOptions {
             name: "X32-SIM".into(),
             ip: None,
             scene: None,
+            fresh: false,
+            autosave: Some(persist::AUTOSAVE_DEBOUNCE),
             synthetic_meters: false,
         }
     }
@@ -78,6 +93,27 @@ pub fn load_scene_file(store: &ParamStore, path: &Path) -> io::Result<(Scene, Lo
     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))
 }
 
+/// The console the daemon runs: store, show library, autosaver, OSC server.
+pub struct ConsoleState {
+    /// The shared console store (the same one the audio consoles attach, X025).
+    pub store: Arc<ParamStore>,
+    pub library: Arc<ShowLibrary>,
+    pub server: Option<ServerHandle>,
+    autosaver: Option<Autosaver>,
+}
+
+impl ConsoleState {
+    /// Stop the OSC server, then flush the autosave.
+    pub fn stop(mut self) {
+        if let Some(h) = self.server.take() {
+            h.stop();
+        }
+        if let Some(a) = self.autosaver.take() {
+            a.stop();
+        }
+    }
+}
+
 /// The `/meters/N` source: the engine's level bank, or synthetic test values.
 pub fn meter_source(opts: &OscOptions, bank: &Arc<LevelBank>) -> Arc<dyn MeterSource> {
     if opts.synthetic_meters {
@@ -87,39 +123,74 @@ pub fn meter_source(opts: &OscOptions, bank: &Arc<LevelBank>) -> Arc<dyn MeterSo
     }
 }
 
-/// Attach the OSC change feed to `store` (the daemon's power-on store, X025), apply the scene,
-/// share the store and start the OSC server (if enabled). Meters come from `bank` (the audio
-/// engine publishes into it) unless `opts.synthetic_meters`.
+/// Attach the OSC change feed and the autosave counter to `store` (the daemon's power-on store,
+/// X025), restore the saved state, open the show library under `state_dir`, start the
+/// autosaver, apply `--scene`, then start the OSC server (if enabled). Meters come from `bank` (the audio engine
+/// publishes into it) unless `opts.synthetic_meters`.
 pub fn start(
     opts: &OscOptions,
+    state_dir: &Path,
     mut store: ParamStore,
     bank: &Arc<LevelBank>,
     log: &mut dyn FnMut(String),
-) -> io::Result<(Arc<ParamStore>, Option<ServerHandle>)> {
+) -> io::Result<ConsoleState> {
     let att = opts.enabled.then(|| Attachment::attach(&mut store));
+    let changes = ChangeCounter::attach(&mut store);
+    let state_file = state_dir.join(STATE_FILE);
+    if !opts.fresh && state_file.exists() {
+        match persist::restore_state(&store, &state_file, ORIGIN_LOCAL) {
+            Ok(r) => log(format!(
+                "state {}: {} lines restored, {} rejected",
+                state_file.display(),
+                r.lines,
+                r.rejected.len() + r.unknown.len()
+            )),
+            Err(e) => log(format!("state {} not restored: {e}", state_file.display())),
+        }
+    }
+    let store = Arc::new(store);
+    std::fs::create_dir_all(state_dir)?;
+    let bg_log: LogFn = Arc::new(|m: &str| eprintln!("{m}"));
+    let library = Arc::new(ShowLibrary::open(store.clone(), state_dir, bg_log.clone())?);
+    library.reconcile();
+    // spawned before --scene so the scene's changes are autosaved
+    let autosaver = match opts.autosave {
+        Some(d) => Some(Autosaver::spawn(
+            store.clone(),
+            changes,
+            state_file,
+            d,
+            bg_log,
+        )?),
+        None => None,
+    };
     if let Some(p) = &opts.scene {
         let (_, r) = load_scene_file(&store, p)
             .map_err(|e| io::Error::new(e.kind(), format!("scene {}: {e}", p.display())))?;
         log(format!(
-            "scene {}: {} values applied, {} rejected, {} unknown lines kept",
+            "scene {}: {} lines applied, {} rejected",
             p.display(),
-            r.values_applied,
-            r.rejected.len(),
-            r.unknown.len()
+            r.lines,
+            r.rejected.len() + r.unknown.len()
         ));
         for e in r.rejected.iter().take(5) {
-            log(format!("  rejected: {e:?}"));
+            log(format!("  line {}: {}: {}", e.line_no, e.error, e.text));
         }
     }
-    let store = Arc::new(store);
     let Some(att) = att else {
-        return Ok((store, None));
+        return Ok(ConsoleState {
+            store,
+            library,
+            server: None,
+            autosaver,
+        });
     };
     let cfg = ServerConfig {
         bind: SocketAddrV4::new(opts.bind, opts.port),
         name: opts.name.clone(),
         advertise_ip: opts.ip,
         service: ServiceConfig {
+            library: Some(library.clone()),
             meters: meter_source(opts, bank),
             ..Default::default()
         },
@@ -149,7 +220,12 @@ pub fn start(
             "engine levels"
         }
     ));
-    Ok((store, Some(h)))
+    Ok(ConsoleState {
+        store,
+        library,
+        server: Some(h),
+        autosaver,
+    })
 }
 
 #[cfg(test)]
