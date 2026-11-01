@@ -29,10 +29,16 @@
 //!   with mirrored parameters (`x32_blocks::assembly::link::LinkMirror`) and opposite pans
 //!   (odd -100, even +100), so the engine needs no "stereo strip": each side is a mono strip with
 //!   its own pan. Only *sends into* a linked bus / matrix pair change (odd send's level + pan).
+//!   For the pair's shared dynamics detection (X037) [`MixLogic::flush`] also mirrors every send
+//!   gain into a bus / matrix to its partner as `param::PAIR_SEND + n` and emits the link flags
+//!   as `param::LINK_PAIR` (`StripNode::with_partner_sum`).
 //! * **Smoothing**: the composer emits target gains; the strip nodes and send sums ramp every
 //!   changed gain linearly across the next block (no steps; `tests/recall.rs`).
+//! * **Automix** ([`automix`], X03B): Dugan-style gain sharing of ch 1-8 in groups X / Y, applied
+//!   by the channel strip node on its post-fader path.
 //! * Not modelled yet: `/config/mono/link` (M/C follows main LR), solo, monitor (X038).
 
+pub mod automix;
 pub mod compose;
 pub mod law;
 pub mod mute;

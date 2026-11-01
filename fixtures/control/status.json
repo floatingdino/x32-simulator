@@ -59,5 +59,25 @@
     "mode": "SCENES",
     "position": 3,
     "item": "Verse"
+  },
+  "midi": {
+    "port": "X32 Simulator MIDI",
+    "available": true,
+    "ioenable": 2041,
+    "enabled": true,
+    "remote": "MC",
+    "received": 12,
+    "sent": 34,
+    "surface": {
+      "protocol": "MC",
+      "connected": true,
+      "layer": "BUS 9-16",
+      "sends_on_fader": false,
+      "faders": [0.75, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+      "select": [true, false, false, false, false, false, false, false],
+      "solo": [false, false, false, false, false, false, false, false],
+      "mute_leds": [false, true, false, false, false, false, false, false],
+      "names": ["Kick", "Snare", "", "", "", "", "", "Vocals"]
+    }
   }
 }

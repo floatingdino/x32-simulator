@@ -25,3 +25,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 coordinator (from X03A, engine.md contract): tests/deadline.rs is load-sensitive (failed once with many agents building); make it robust or #[ignore] in make check with a sampled variant.
 - 2026-11-01 coordinator (from X035, engine.md + assembly/): full-scene (all channel/bus blocks on, FX bypassed) measured: serial 99 µs (7.4%), 5 workers paced p99 47 µs (3.6%); 7 workers worse than 5.
 - 2026-11-01 coordinator (from milestones): make check failed once right after the milestones merge while 3 agents were building and passed twice on rerun: harden load-sensitive timing tests (deadline.rs etc.).
+- 2026-11-01 coordinator: real multitrack available at fixtures/2025-10-13 (GRACE:ELLY)/ (32 x 732 MB WAV 'P&W RECORDING TEMPLATE_N#01.wav', REAPER .RPP; gitignored, never commit). Use read-only via an env var path for integration/soak/render tests; skip if absent.

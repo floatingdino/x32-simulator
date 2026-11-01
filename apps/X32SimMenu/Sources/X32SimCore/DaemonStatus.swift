@@ -19,6 +19,8 @@ public struct DaemonStatus: Codable, Equatable, Sendable {
     public var virtualSoundcheck: Bool
     public var routing: RoutingReport?
     public var show: ShowReport?
+    /// MIDI port and DAW remote (X057; absent with `--no-midi` and from older daemons).
+    public var midi: MidiReport?
 
     /// Decode the JSON document the daemon writes.
     public static func decode(_ data: Data) throws -> DaemonStatus {
@@ -124,6 +126,38 @@ public struct ShowReport: Codable, Equatable, Sendable {
         let idx = String(format: "%03d", position)
         return "\(name): \(kind) \(idx)" + (item.isEmpty ? "" : " \"\(item)\"")
     }
+}
+
+/// Mirror of `midi::MidiReport` (X057).
+public struct MidiReport: Codable, Equatable, Sendable {
+    /// CoreMIDI device name.
+    public var port: String
+    /// The CoreMIDI port exists.
+    public var available: Bool
+    public var error: String?
+    /// `/-prefs/remote/ioenable`.
+    public var ioenable: UInt32
+    /// MIDI In/Out or Card MIDI enabled.
+    public var enabled: Bool
+    /// DAW remote: `OFF`, `MC`, `HUI` or `CC`.
+    public var remote: String
+    public var received: UInt64
+    public var sent: UInt64
+    /// Group section while the DAW remote is on.
+    public var surface: SurfaceReport?
+}
+
+/// Mirror of `midi::daw::SurfaceReport` (X057).
+public struct SurfaceReport: Codable, Equatable, Sendable {
+    public var `protocol`: String
+    public var connected: Bool
+    public var layer: String
+    public var sendsOnFader: Bool
+    public var faders: [Double]
+    public var select: [Bool]
+    public var solo: [Bool]
+    public var muteLeds: [Bool]
+    public var names: [String]
 }
 
 /// Reads the status file.

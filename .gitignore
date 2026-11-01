@@ -15,3 +15,11 @@ fixtures/*.zip
 fixtures/*.update
 fixtures/X32-Edit.app/
 fixtures/extracted/
+# User multitrack sessions / recordings (huge; never commit)
+fixtures/2025-10-13*/
+*.mp3
+*.mp4
+*.mov
+*.RPP
+*.rpp
+*.reapeaks

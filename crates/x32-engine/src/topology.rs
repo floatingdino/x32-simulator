@@ -43,7 +43,10 @@
 //! Send indices of each node's [`SendSum`] are given by the `*_send` helpers below, output-patch
 //! inputs by [`Topology::output_source`]. Changing them is a graph rebuild (control thread).
 
+use std::sync::Arc;
+
 use crate::graph::{Graph, GraphBuilder, GraphError, NodeId, Port};
+use crate::mix::automix::{self, Automix, AutomixShared};
 use crate::routing::addr::Phys;
 use crate::routing::{InputRouter, OutputRouter, RoutingSender, RoutingTable, ROUTED_INPUTS};
 use crate::strip::{tap, Bypass, FxNode, SendSum, Slot, StripBlock, StripChain, StripNode};
@@ -347,6 +350,7 @@ pub fn build_routed(
     #[allow(clippy::too_many_arguments)]
     fn strip_node(
         g: &mut GraphBuilder,
+        amix: &Arc<AutomixShared>,
         factory: &mut dyn BlockFactory,
         name: String,
         s: StripRef,
@@ -359,9 +363,20 @@ pub fn build_routed(
         if matches!(s, StripRef::Ch(_)) && ins.len() == 2 {
             // input 1: the odd/even partner's source (stereo-linked detection, X035)
             node = node.with_partner(1, g.block_size());
+        } else if matches!(s, StripRef::Bus(_) | StripRef::Mtx(_)) {
+            // linked bus / matrix pairs: the partner's send sum over the same inputs (X037)
+            node = node.with_partner_sum(g.block_size());
+        }
+        match s {
+            // channels 1-8: automixer (X03B)
+            StripRef::Ch(k) if (k as usize) < automix::CHANNELS => {
+                node = node.with_automix(Automix::new(amix.clone(), k as usize));
+            }
+            _ => {}
         }
         g.add_node(name, StripNode::outputs(stereo), ins, node)
     }
+    let amix = AutomixShared::new(sample_rate);
 
     // L0: input router (every external -> ch 1-32, aux in 1-8).
     let all_ext: Vec<Port> = (0..NUM_EXTERNAL as u32).map(Port::External).collect();
@@ -395,7 +410,9 @@ pub fn build_routed(
             ),
             _ => (vec![port], vec![(0, 1.0)]),
         };
-        inputs.push(strip_node(&mut g, factory, name, s, &ins, sends, false)?);
+        inputs.push(strip_node(
+            &mut g, &amix, factory, name, s, &ins, sends, false,
+        )?);
     }
     let strip_port = |i: usize, t: u32| Port::node(inputs[i], t);
 
@@ -410,7 +427,7 @@ pub fn build_routed(
         let name = format!("bus{:02}", b + 1);
         let s = StripRef::Bus(b as u8);
         buses.push(strip_node(
-            &mut g, factory, name, s, &bus_ins, sends, false,
+            &mut g, &amix, factory, name, s, &bus_ins, sends, false,
         )?);
     }
     let bus_port = |b: usize, t: u32| Port::node(buses[b], t);
@@ -428,6 +445,7 @@ pub fn build_routed(
     }
     let main = strip_node(
         &mut g,
+        &amix,
         factory,
         "main".into(),
         StripRef::Main,
@@ -442,6 +460,7 @@ pub fn build_routed(
     let sends = vec![(0, 0.0); mc_ins.len()];
     let mc = strip_node(
         &mut g,
+        &amix,
         factory,
         "mc".into(),
         StripRef::Mc,
@@ -473,7 +492,7 @@ pub fn build_routed(
         let name = format!("mtx{}", m + 1);
         let s = StripRef::Mtx(m as u8);
         matrices.push(strip_node(
-            &mut g, factory, name, s, &mtx_ins, sends, false,
+            &mut g, &amix, factory, name, s, &mtx_ins, sends, false,
         )?);
     }
 
@@ -544,7 +563,6 @@ pub fn build_routed(
         NUM_OUTPUTS as u32,
         &out_ins,
         OutputRouter::new(routing.subscribe(), NUM_OUTPUTS).with_delay(
-            OUT_LOCAL,
             LOCAL_OUTS,
             sample_rate,
             block,

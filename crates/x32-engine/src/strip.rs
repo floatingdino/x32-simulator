@@ -529,7 +529,8 @@ pub mod param {
     /// main LR [`crate::mix::law::MAIN_BALANCE_LAW`]); the console's composer sends the legs
     /// ([`PAN_L`], [`PAN_R`]) instead.
     pub const PAN: u16 = 2;
-    /// Input channel: stereo link with its odd/even partner (`/config/chlink`), `>= 0.5` = on.
+    /// Input channel / bus / matrix: stereo link with its odd/even partner (`/config/chlink`,
+    /// `buslink`, `mtxlink`), `>= 0.5` = on.
     pub const LINK_PAIR: u16 = 3;
     /// Input channel: the pair's gate + dynamics are linked (`/config/linkcfg/dyn`).
     pub const LINK_DYN: u16 = 4;
@@ -537,8 +538,18 @@ pub mod param {
     pub const PAN_L: u16 = 5;
     /// Strip: linear gain of the right pan leg (X036).
     pub const PAN_R: u16 = 6;
+    /// Channel 1-8: automix group 0 OFF / 1 X / 2 Y (`/ch/NN/automix/group`, X03B,
+    /// [`crate::mix::automix`]).
+    pub const AUTOMIX_GROUP: u16 = 12;
+    /// Channel 1-8: automix weight, dB (`/ch/NN/automix/weight`).
+    pub const AUTOMIX_WEIGHT: u16 = 13;
+    /// Channel 1-8: automix group X (`+ 0`) / Y (`+ 1`) enabled, 0/1 (`/config/amixenable`).
+    pub const AUTOMIX_ENABLE: u16 = 14;
     /// Strip: linear gain of send-sum input `n` is parameter `SEND + n`.
     pub const SEND: u16 = 16;
+    /// Bus / matrix strip: linear gain of input `n` in its odd/even partner's send sum
+    /// (stereo-linked detection, X037; mirrored by the mix composer) is `PAIR_SEND + n`.
+    pub const PAIR_SEND: u16 = 0x4000;
     /// FX node / output patch: output `n` (FX: 0 = L, 1 = R) takes node input `value`
     /// (`value < 0`: silence) is parameter `ROUTE + n`.
     pub const ROUTE: u16 = 0;
@@ -591,19 +602,35 @@ pub struct StripNode {
     /// `(post gain, pan L, pan R)` applied at the end of the last block (X03A ramps).
     applied: [f32; 3],
     partner: Option<Partner>,
+    /// Automixer of channels 1-8 (X03B).
+    automix: Option<crate::mix::automix::Automix>,
 }
 
-/// Stereo-link partner of an input channel (X035): while the pair and its dynamics are linked,
-/// the chain runs on `[own, partner]` so the gate and dynamics detect on both sides (max of L/R,
-/// exactly as one stereo block) and apply one gain; only the own side is output. The partner
-/// side runs through this strip's own blocks, which mirror the partner's parameters while linked
-/// (the console links the parameters too; `linkcfg` categories that are off are approximated).
+/// Stereo-link partner of a mono strip: while the pair (and, on input channels, its dynamics)
+/// is linked, the chain runs on `[own, partner]` so the gate and dynamics detect on both sides
+/// (max of L/R, exactly as one stereo block) and apply one gain; only the own side is output. The
+/// partner side runs through this strip's own blocks, which mirror the partner's parameters while
+/// linked (the console links the parameters too; `linkcfg` categories that are off are
+/// approximated).
+///
+/// * Input channels (X035): the partner's source is a node input ([`PartnerSrc::Input`]).
+/// * Busses and matrices (X037): every bus (matrix) node reads the same inputs, so the partner's
+///   send sum is recomputed here from those inputs with the partner's send gains, which the mix
+///   composer mirrors to [`param::PAIR_SEND`] ([`PartnerSrc::Sum`]); their dynamics are always
+///   linked with the pair (`buslink` / `mtxlink`, no `linkcfg`).
 struct Partner {
-    /// Node input carrying the partner's source (send-sum gain 0).
-    input: u16,
+    src: PartnerSrc,
     pair: bool,
     dyn_link: bool,
     buf: Box<[f32]>,
+}
+
+/// Where a [`Partner`]'s signal comes from.
+enum PartnerSrc {
+    /// Node input carrying the partner's source (send-sum gain 0).
+    Input(u16),
+    /// The partner's send sum over this node's inputs.
+    Sum(SendSum),
 }
 
 impl StripNode {
@@ -616,6 +643,7 @@ impl StripNode {
             stereo,
             applied: [1.0; 3],
             partner: None,
+            automix: None,
         }
     }
 
@@ -623,12 +651,38 @@ impl StripNode {
     /// source, blocks of up to `block` samples. Allocates (control thread, at build time).
     pub fn with_partner(mut self, input: u16, block: usize) -> Self {
         self.partner = Some(Partner {
-            input,
+            src: PartnerSrc::Input(input),
             pair: false,
             dyn_link: false,
             buf: vec![0.0; block.max(1)].into_boxed_slice(),
         });
         self
+    }
+
+    /// Make this (mono) bus / matrix strip stereo-linkable with a partner whose send sum runs
+    /// over the same inputs (gains [`param::PAIR_SEND`]` + n`, linked by [`param::LINK_PAIR`]).
+    /// Allocates (control thread, at build time).
+    pub fn with_partner_sum(mut self, block: usize) -> Self {
+        let sum = SendSum::new(self.sum.dest.iter().map(|&d| (d, 0.0)));
+        self.partner = Some(Partner {
+            src: PartnerSrc::Sum(sum),
+            pair: false,
+            dyn_link: true,
+            buf: vec![0.0; block.max(1)].into_boxed_slice(),
+        });
+        self
+    }
+
+    /// Make this (mono) strip an automix member channel (X03B): the automix gain multiplies the
+    /// post-fader outputs, detected on `PRE`.
+    pub fn with_automix(mut self, am: crate::mix::automix::Automix) -> Self {
+        self.automix = Some(am);
+        self
+    }
+
+    /// The automixer of this strip, if it has one.
+    pub fn automix(&self) -> Option<&crate::mix::automix::Automix> {
+        self.automix.as_ref()
     }
 
     /// True while the gate/dynamics detect on the linked pair.
@@ -701,14 +755,28 @@ impl Processor for StripNode {
                 let o = t as usize * n;
                 taps[o..o + n].copy_from_slice(a.channel(0));
             };
-            match self.partner.as_mut() {
-                Some(p) if p.pair && p.dyn_link && (p.input as usize) < ins.len() => {
+            let linked = match self.partner.as_mut() {
+                Some(p) if p.pair && p.dyn_link => {
                     let b = &mut p.buf[..n];
-                    b.copy_from_slice(ins.get(p.input as usize));
-                    self.chain
-                        .process_tapped(ctx, &mut StripAudio::stereo(pre, b), tapf);
+                    match &mut p.src {
+                        PartnerSrc::Input(i) if (*i as usize) < ins.len() => {
+                            b.copy_from_slice(ins.get(*i as usize));
+                            Some(b)
+                        }
+                        PartnerSrc::Sum(sum) => {
+                            sum.run_ramped(ins, &mut [&mut *b]);
+                            Some(b)
+                        }
+                        PartnerSrc::Input(_) => None,
+                    }
                 }
-                _ => self
+                _ => None,
+            };
+            match linked {
+                Some(b) => self
+                    .chain
+                    .process_tapped(ctx, &mut StripAudio::stereo(pre, b), tapf),
+                None => self
                     .chain
                     .process_tapped(ctx, &mut StripAudio::mono(pre), tapf),
             }
@@ -727,6 +795,9 @@ impl Processor for StripNode {
                     l[i] = gl * p;
                     r[i] = gr * p;
                 }
+            }
+            if let Some(am) = self.automix.as_mut() {
+                am.process(ctx, pre, self.fader.mute, &mut [post, l, r]);
             }
         }
     }
@@ -760,6 +831,20 @@ impl Processor for StripNode {
                         }
                     }
                 }
+                p if p >= param::PAIR_SEND => {
+                    if let Some(Partner {
+                        src: PartnerSrc::Sum(sum),
+                        ..
+                    }) = self.partner.as_mut()
+                    {
+                        sum.set_gain((p - param::PAIR_SEND) as usize, value);
+                    }
+                }
+                p if crate::mix::automix::Automix::handles(p) => {
+                    if let Some(am) = self.automix.as_mut() {
+                        am.set_param(p, value);
+                    }
+                }
                 p if p >= param::SEND => {
                     self.sum.set_gain((p - param::SEND) as usize, value);
                 }
@@ -791,6 +876,13 @@ impl Processor for StripNode {
     fn telemetry(&mut self, out: &mut TelemetryWriter<'_>) {
         for s in Slot::ALL {
             self.chain.block_mut(s).telemetry(block::slot(s), out);
+        }
+        if let Some(am) = &self.automix {
+            out.push(
+                am.channel() as u8,
+                crate::params::telemetry_kind::AUTOMIX_GR_DB,
+                am.gain_reduction_db(),
+            );
         }
     }
 }

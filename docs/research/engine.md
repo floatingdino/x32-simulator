@@ -151,7 +151,7 @@ bump on the setting thread) and poll `ChangeWatch::take()` from their own loop. 
 
 ### Not bound yet (popped and ignored)
 
-`/config/mono/link`, solo / monitor (X038), `automix` (X03B), routing (`/config/routing`, `/outputs` src/pos,
+`/config/mono/link`, solo / monitor (X038), routing (`/config/routing`, `/outputs` src/pos,
 channel `source`: X023 `RoutingControl`), aux/fx links and the other `linkcfg` fields (parameter mirroring is the
 control-side `x32_blocks::assembly::link::LinkMirror`).
 
@@ -188,7 +188,9 @@ by `console_map`; every mix parameter is a `Kind::Mix` binding into one RT compo
   with only one assign the plain LR law / plain `mlevel` apply [I].
 - **Output delay**: `/outputs/main/NN/delay/{on,time}` -> `OutputRouter` (`DELAY_ON/DELAY_MS + k`), a 500 ms delay
   line per local XLR out after tap and gain; a time change crossfades old -> new read position over one block.
-  Outputs that mirror local outs through `OUT1-8`-style routing blocks are undelayed (follow-up).
+  X037: the delay follows the output signal (`RoutingTable::delay`): the local XLR out it is patched to and
+  every AES50 / card / user-patch copy (`OUT1-8`-style blocks) carry the delayed signal (first one runs the
+  line, the others copy it); a local XLR out carrying something else is undelayed.
 - **Cost** (`cargo bench -p x32-engine --bench params`, M-series): 32 channel pans 7.4 us, bus-link toggle (48 x 16
   sends re-derived) 9.9 us, DCA mute toggle (all 72 strips) 11.8 us, Rivers.scn recall 47 us in one cycle (3.5 %,
   was 50 us with the send groups). Zero allocations: `tests/alloc_mix.rs` (bursts over every mix field, Rivers
@@ -203,6 +205,30 @@ X035 added: `/headamp/NNN/gain` -> the input router (gain on the source external
 `ParamMapBuilder::bind_fanout`). A linked channel runs its chain on `[own, partner source]` (every channel node has its
 partner's source as a gain-0 second input) so gate/dyn detect on both sides.
 
+### Output strips (X037)
+
+Bus 1-16, main LR, M/C and matrix 1-6 run the real Dyn + 6-band EQ + Insert slots in the X32 order
+(`[Insert PRE] -> [Dyn PRE] -> EQ -> [Dyn POST] -> [Insert POST] -> mute / fader`, chosen from `dyn/pos` and
+`insert/pos`), main / M/C / matrix EQs with the crossover types on band 1 / 6 (band 2 / 5 silenced), bus
+dynamics keyed by any input strip or bus (`keysrc` 1-64, one block late). Linked bus / matrix pairs
+(`buslink`, `mtxlink`) detect their dynamics on both sides: every bus (matrix) node reads the same inputs, so
+it recomputes its partner's send sum from the composer-mirrored gains (`param::PAIR_SEND + n`, flag
+`param::LINK_PAIR`) and runs `[own, partner]` through its chain (`StripNode::with_partner_sum`); parameters
+are mirrored by `LinkMirror`. Matrix "input trim" does not exist on the X32 (`/mtx/NN/preamp` = polarity
+only). Tests: `x32-blocks/tests/output_strips.rs`, `no_alloc_output_strips.rs`, `mix::tests`
+`bus_and_matrix_partner_sums_and_link_flags`, `tests/output_delay.rs`.
+
+### Automix (X03B)
+
+`mix::automix` (module docs: evidence, law, tap point). Channels 1-8 each own an `Automix` (attached by `topology` with
+`StripNode::with_automix`, one shared `AutomixShared` per graph). `/ch/01..08/automix/{group,weight}` -> plain
+`param::AUTOMIX_GROUP / AUTOMIX_WEIGHT`, `/config/amixenable/{X,Y}` -> fan-out `param::AUTOMIX_ENABLE + 0/1` to the 8
+channels. Per block the member detects its `PRE` signal, publishes its weighted power into the parity slot
+`cycle & 1` and shares against the other members' previous-block slot (schedule-independent, no barrier), then
+multiplies the ramped gain into `POST` and the pan taps. Telemetry `AUTOMIX_GR_DB` (block = channel) ->
+`meters::automix_cell` -> `/meters/16`. Cost 0.68 us per block for all 8 (`cargo bench -p x32-engine --bench automix`).
+Tests: `mix::automix::tests` (law), `tests/automix.rs` (console + meters), `tests/alloc_automix.rs` (zero alloc).
+
 ### X035 full-scene measurement (`cargo bench -p x32-blocks --bench strip_assembly`)
 
 Real blocks, Rivers.scn + every block active (32 ch: low cut, delay, gate, comp, 4 EQ bands; 16 bus / 6 mtx / main /
@@ -212,6 +238,14 @@ M-C: comp + 6 EQ bands), FX Bypass, M-series, % of the 1333 us period:
 |---|---|---|---|---|
 | unlinked | 98.8 us (7.4 %) | 30.4 us / 57.3 us (4.3 %) | 29.6 us / 47.4 us (3.6 %) | 26.4 us / 62.5 us (4.7 %) |
 | 16 pairs linked | 106.5 us (8.0 %) | 40.2 us / 62.4 us (4.7 %) | 38.5 us / 51.0 us (3.8 %) | 28.3 us / 59.2 us (4.4 %) |
+
+X037 re-run (same scene; "linked" now also links all 8 bus pairs and 3 matrix pairs, each side recomputing its
+partner's send sum and running a stereo chain):
+
+| scene | serial | 3 workers hot p50 / paced p99 | 5 workers hot p50 / paced p99 | 7 workers hot p50 / paced p99 |
+|---|---|---|---|---|
+| unlinked | 92.0 us (6.9 %) | 35.3 us / 57.5 us (4.3 %) | 28.5 us / 47.0 us (3.5 %) | 25.2 us / 59.1 us (4.4 %) |
+| all pairs linked | 112.8 us (8.5 %) | 42.0 us / 63.8 us (4.8 %) | 33.3 us / 53.4 us (4.0 %) | 28.6 us / 57.4 us (4.3 %) |
 
 ## Measurements (M-series Mac, release bench `cargo bench -p x32-engine --bench console`)
 

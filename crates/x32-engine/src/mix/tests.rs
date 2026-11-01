@@ -346,3 +346,40 @@ fn effective_mute_mutes_post_and_every_send() {
         assert_eq!((r.get(ch, param::MUTE), bus1(&r)), (0.0, 1.0), "{off}");
     }
 }
+
+/// X037: every send gain into a bus / matrix is mirrored to its odd/even partner's `PAIR_SEND`
+/// (the partner recomputes this side's sum for linked detection) and the link flags reach the
+/// bus / matrix nodes as `LINK_PAIR`.
+#[test]
+fn bus_and_matrix_partner_sums_and_link_flags() {
+    use crate::topology::StripRef;
+    let mut r = Rig::new();
+    r.set(&[
+        "/ch/03/mix ON 0.0 OFF +0 OFF -oo",
+        "/ch/03/mix/05 ON -6.0 +0 POST 0",
+        "/bus/05/mix ON 0.0 OFF +0 OFF -oo",
+        "/bus/05/mix/04 ON -6.0",
+        "/bus/05/mix/03 ON -oo +0 PRE 0",
+    ]);
+    let (b5, b6) = (r.t.strip(StripRef::Bus(4)), r.t.strip(StripRef::Bus(5)));
+    let i = Topology::bus_send(2, tap::POST);
+    let g = r.send(b5, i);
+    assert!(near(g, 0.5012), "{g}");
+    assert_eq!(r.get(b6, param::PAIR_SEND + i), g);
+    assert_eq!(r.get(b5, param::PAIR_SEND + i), r.send(b6, i));
+    let (m3, m4) = (r.t.strip(StripRef::Mtx(2)), r.t.strip(StripRef::Mtx(3)));
+    let j = Topology::mtx_send_bus(4, tap::PRE);
+    assert!(near(r.send(m4, j), 0.5012));
+    assert_eq!(r.get(m3, param::PAIR_SEND + j), r.send(m4, j));
+    for n in [b5, b6, m3, m4] {
+        assert_eq!(r.get(n, param::LINK_PAIR), 0.0);
+    }
+    r.set(&["/config/buslink/5-6 ON", "/config/mtxlink/3-4 ON"]);
+    for n in [b5, b6, m3, m4] {
+        assert_eq!(r.get(n, param::LINK_PAIR), 1.0);
+    }
+    assert_eq!(r.get(r.t.strip(StripRef::Bus(0)), param::LINK_PAIR), 0.0);
+    // linked: the odd send feeds the pair (pan law), both sides' sums mirrored
+    assert_eq!(r.get(b6, param::PAIR_SEND + i), r.send(b5, i));
+    assert_eq!(r.get(b5, param::PAIR_SEND + i), r.send(b6, i));
+}

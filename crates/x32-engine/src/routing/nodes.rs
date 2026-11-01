@@ -115,12 +115,15 @@ impl Processor for InputRouter {
 /// with an unchanged source (a `+M` tap following a mute, a polarity flip) ramps linearly over
 /// one block instead of stepping.
 ///
-/// **Output delay** (X036, `/outputs/main/NN/delay/{on,time}`, local XLR outs only [O]): outputs
-/// configured with [`OutputRouter::with_delay`] run through a delay line of up to
-/// [`MAX_OUTPUT_DELAY_MS`] after the tap and gain (signal-flow.md 8). A delay change crossfades
-/// linearly from the old to the new read position across one block (no click, no
-/// pitch sweep). Parameters (block `MIX`): [`OutputRouter::DELAY_ON`] `+ k` (0/1),
-/// [`OutputRouter::DELAY_MS`] `+ k` (ms) for delayed output `k`.
+/// **Output delay** (X036, `/outputs/main/NN/delay/{on,time}`, local XLR outs only [O]): the
+/// signal of `/outputs/main/k+1` runs through delay line `k` (up to [`MAX_OUTPUT_DELAY_MS`],
+/// [`OutputRouter::with_delay`]) after the tap and gain (signal-flow.md 8). The table's
+/// [`RoutingTable::delay`] says which physical outputs carry that signal: the local XLR out it is
+/// patched to and every AES50 / card copy of it (`OUT1-8`-style blocks, user patch; X037). The
+/// first such output runs the line, the others copy it. A delay change crossfades linearly from
+/// the old to the new read position across one block (no click, no pitch sweep). Parameters
+/// (block `MIX`): [`OutputRouter::DELAY_ON`] `+ k` (0/1), [`OutputRouter::DELAY_MS`] `+ k` (ms)
+/// for `/outputs/main/k+1`.
 pub struct OutputRouter {
     reader: RoutingReader,
     last: Box<[(u16, f32)]>,
@@ -130,9 +133,10 @@ pub struct OutputRouter {
 /// Longest output delay (`/outputs/main/NN/delay/time` 0.3..500 ms).
 pub const MAX_OUTPUT_DELAY_MS: f32 = 500.0;
 
+/// Most delay lines an [`OutputRouter`] carries (`/outputs/main/01..16`).
+pub const MAX_DELAY_LINES: usize = 16;
+
 struct Delays {
-    /// First delayed output.
-    first: usize,
     sample_rate: f32,
     lines: Box<[DelayLine]>,
 }
@@ -197,15 +201,11 @@ impl OutputRouter {
         }
     }
 
-    /// Give outputs `first..first + count` a delay line (up to [`MAX_OUTPUT_DELAY_MS`] at
-    /// `sample_rate`, blocks of up to `block`). Allocates (control thread, build time).
-    pub fn with_delay(
-        mut self,
-        first: usize,
-        count: usize,
-        sample_rate: f32,
-        block: usize,
-    ) -> Self {
+    /// Give `/outputs/main/01..count` a delay line each (up to [`MAX_OUTPUT_DELAY_MS`] at
+    /// `sample_rate`, blocks of up to `block`; at most [`MAX_DELAY_LINES`]). Allocates (control
+    /// thread, build time).
+    pub fn with_delay(mut self, count: usize, sample_rate: f32, block: usize) -> Self {
+        let count = count.min(MAX_DELAY_LINES);
         let cap = (MAX_OUTPUT_DELAY_MS * sample_rate / 1000.0).ceil() as usize + block.max(1) + 1;
         let lines = (0..count)
             .map(|_| DelayLine {
@@ -217,11 +217,7 @@ impl OutputRouter {
                 cur: 0,
             })
             .collect();
-        self.delay = Some(Delays {
-            first,
-            sample_rate,
-            lines,
-        });
+        self.delay = Some(Delays { sample_rate, lines });
         self
     }
 
@@ -275,10 +271,24 @@ impl Processor for OutputRouter {
             }
         }
         if let Some(d) = self.delay.as_mut() {
-            for (k, line) in d.lines.iter_mut().enumerate() {
-                let j = d.first + k;
-                if j < io.num_outputs() {
-                    line.run(io.output(j));
+            // the first output carrying /outputs/main/k+1 runs line k, later ones copy it
+            let mut first = [usize::MAX; MAX_DELAY_LINES];
+            let outs = io.outputs();
+            for (j, &k) in t.delay.iter().enumerate() {
+                let Some(k) = (k as usize).checked_sub(1) else {
+                    continue;
+                };
+                let (Some(line), Some(f)) = (d.lines.get_mut(k), first.get_mut(k)) else {
+                    continue;
+                };
+                if (j + 1) * n > outs.len() {
+                    break;
+                }
+                if *f == usize::MAX {
+                    line.run(&mut outs[j * n..(j + 1) * n]);
+                    *f = j;
+                } else {
+                    outs.copy_within(*f * n..(*f + 1) * n, j * n);
                 }
             }
         }

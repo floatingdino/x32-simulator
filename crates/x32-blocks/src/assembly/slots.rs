@@ -215,6 +215,11 @@ impl StripBlock for EqSlot {
 
 /// What an insert runs (X040: [`crate::fx::FxInsert`] on the FX rack): process `audio` in place
 /// through insert source `sel` (`/insert/sel` index: 1 = FX1L .. 16 = FX8R, 17.. = AUX1..6).
+///
+/// `audio` is stereo on main LR. On a mono strip (channel, bus, matrix) whose pair is linked with
+/// shared detection, `audio` is `[own, partner]`: channel 1 is only the partner side recomputed
+/// for detection (discarded after the chain), so a rack should process channel 0 through its
+/// own FX half and may leave channel 1 alone (the partner strip runs its own insert).
 pub trait InsertRack: Send {
     /// Process `audio` through `sel` (the insert is on).
     fn process(&mut self, sel: u16, ctx: &ProcessCtx, audio: &mut StripAudio<'_>);
