@@ -93,14 +93,14 @@ mod tests {
         let r = unsafe { Ring::new(seg.base().add(TO_DAEMON_OFFSET)) };
         let src: Vec<f32> = (0..100).map(|i| i as f32).collect();
         let t = RING_FRAMES as i64 * 3 - 40; // crosses the wrap
-        r.write(47, t, &src);
+        r.write(CHANNELS - 1, t, &src);
         let mut dst = vec![0.0; 100];
-        r.read(47, t, &mut dst);
+        r.read(CHANNELS - 1, t, &mut dst);
         assert_eq!(src, dst);
-        assert_eq!(r.get(47, t + 40), 40.0);
-        assert_eq!(r.get(47, (RING_FRAMES * 3) as i64), 40.0);
+        assert_eq!(r.get(CHANNELS - 1, t + 40), 40.0);
+        assert_eq!(r.get(CHANNELS - 1, (RING_FRAMES * 3) as i64), 40.0);
         let mut other = vec![1.0; 100];
-        r.read(46, t, &mut other);
+        r.read(CHANNELS - 2, t, &mut other);
         assert!(other.iter().all(|&v| v == 0.0));
     }
 }
