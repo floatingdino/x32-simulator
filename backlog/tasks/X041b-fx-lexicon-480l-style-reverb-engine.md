@@ -2,10 +2,10 @@
 id: X041b
 title: FX family: Lexicon-480L-style reverb engine
 stage: S4
-status: todo
-owner: -
+status: in_progress
+owner: agent-X041b
 depends: [X030, X040, X007, X006]
-branch: -
+branch: task/X041b
 ---
 
 ## Goal
@@ -24,3 +24,8 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
 ## Log
 - 2026-11-01 coordinator: created from X004 models.md §9 decomposition.
 - 2026-11-01 coordinator (from X040, docs/research/fx-framework.md): follow the 'adding a model' checklist; pass fx::harness::check_type per type; each slot preallocates one instance per offered type — keep model memory modest, or build the per-slot pool described in the doc if your family needs large buffers (reverbs/delays/pitch).
+- 2026-11-01 agent-X041b: started in worktree .claude/worktrees/x041b (branch task/X041b). Plan: fork wing
+  fx_reverb core (@957b406) to models/reverb/core.rs with its large buffers (pre-delay rings, FDN lines, echo
+  lines) in an `ArenaStorage`; add the shared per-slot arena `fx/pool.rs` (FxModel::arena_len /
+  attach_arena, rack attaches one arena per FX slot to every stereo instance) so the 6 reverbs (and later
+  delays/vintage reverbs) cost one model's memory per slot instead of the sum.
