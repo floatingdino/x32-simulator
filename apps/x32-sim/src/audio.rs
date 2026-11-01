@@ -188,7 +188,12 @@ pub fn rt_loop(
         if shared.stop.load(Relaxed) {
             break Exit::Stopped;
         }
-        link.heartbeat();
+        // alive for the driver only once this epoch's output exists (X067): a heartbeat
+        // before the first next_block of an epoch made the driver count its reads until then
+        // as underruns (the 2 at every session start)
+        if link.in_current_epoch() {
+            link.heartbeat();
+        }
         link.wait(WAIT_TIMEOUT);
         let h = link.header();
         let rate = h.sample_rate.load(Relaxed);
@@ -347,7 +352,9 @@ impl DriverService {
                 }
                 let name = self.opts.shm_name.clone();
                 let opened = Segment::open(&name, &OpenOptions::default()).and_then(|w| {
-                    DaemonLink::attach(&name, &OpenOptions::default(), WakeMode::Auto)
+                    // quiet: the driver stays in loopback while the console is built; the
+                    // RT loop's first heartbeat comes with its first output (X067)
+                    DaemonLink::attach_quiet(&name, &OpenOptions::default(), WakeMode::Auto)
                         .map(|l| (w, l))
                 });
                 match opened {
