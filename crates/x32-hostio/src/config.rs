@@ -484,6 +484,33 @@ mod tests {
         TapChannel { tap, lane }
     }
 
+    /// The TOML X32SimMenu writes (X054; the Swift test `writes the TOML x32-sim accepts`
+    /// produces exactly this file).
+    #[test]
+    fn parses_x32simmenu_output() {
+        let c =
+            HostIoConfig::from_toml_str(include_str!("../../../fixtures/hostio/x32simmenu.toml"))
+                .unwrap();
+        assert_eq!(c.latency, Duration::from_millis(5));
+        assert_eq!(c.buffer_frames, Some(256));
+        assert_eq!(c.routes.len(), 4);
+        assert_eq!(
+            c.routes[0].sources,
+            vec![tc(Tap::CardOut, 31), tc(Tap::CardOut, 32)]
+        );
+        assert_eq!(c.routes[1].sources, vec![tc(Tap::ControlRoom, LEFT)]);
+        assert_eq!(c.routes[1].device_channels, vec![2]);
+        assert_eq!(c.routes[1].latency, Some(Duration::from_micros(8500)));
+        assert_eq!(
+            c.routes[2].sources,
+            vec![tc(Tap::Phones, LEFT), tc(Tap::Phones, RIGHT)]
+        );
+        let lanes: Vec<u16> = c.routes[3].sources.iter().map(|s| s.lane).collect();
+        assert_eq!(lanes, vec![1, 2, 3, 5]);
+        assert_eq!(c.routes[3].device_channels, vec![1, 2, 3, 4]);
+        assert_eq!(c.devices().unwrap().len(), 3);
+    }
+
     #[test]
     fn parses_every_x32_output_tap() {
         assert_eq!(

@@ -5,6 +5,7 @@
   "updated_unix": 1793000000.5,
   "uptime_s": 12.25,
   "state_dir": "/Users/x/Library/Application Support/X32Simulator",
+  "scene_file": "/Users/x/Scenes/Rivers.scn",
   "hostio_path": "/Users/x/Library/Application Support/X32Simulator/hostio.toml",
   "hostio": "host outputs: card/31+card/32 -> \"Scarlett 2i4 USB\" 1/2",
   "audio": {
@@ -17,6 +18,7 @@
     "peak_load_pct": 12.0,
     "avg_cycle_us": 100.0,
     "max_cycle_us": 160.0,
+    "xruns": 2,
     "bridges": [
       {
         "device": "Scarlett 2i4 USB",
@@ -35,6 +37,14 @@
     ],
     "message": "audio: attached /x32sim.audio.v1 (48000 Hz)"
   },
+  "osc": {
+    "addr": "0.0.0.0:10023",
+    "name": "X32 Simulator",
+    "ip": "192.168.1.20",
+    "xremote_clients": 1,
+    "subscriptions": 3,
+    "requests": 1234
+  },
   "virtual_soundcheck": true,
   "routing": {
     "virtual_soundcheck": true,
@@ -43,5 +53,11 @@
     "card_strips": 32,
     "soundcheck_strips": 32,
     "published": 1
+  },
+  "show": {
+    "name": "Rivers",
+    "mode": "SCENES",
+    "position": 3,
+    "item": "Verse"
   }
 }

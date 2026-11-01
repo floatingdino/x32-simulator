@@ -65,6 +65,11 @@ fn daemon_virtual_soundcheck_status_and_command() {
         "{r}"
     );
     assert!(r.contains("0 strips from card in"), "{r}");
+    // persisted for the next start (X054)
+    assert_eq!(
+        std::fs::read_to_string(state.join("virtual-soundcheck")).unwrap(),
+        "off\n"
+    );
     let r = ctl(&state, "soundcheck");
     assert!(r.starts_with("virtual soundcheck off"), "{r}");
     let r = ctl(&state, "soundcheck on");
@@ -74,6 +79,12 @@ fn daemon_virtual_soundcheck_status_and_command() {
     );
     let st: serde_json::Value = serde_json::from_str(&ctl(&state, "status")).unwrap();
     assert_eq!(st["routing"]["switch"], "REC", "the scene keeps REC");
+    // X054: the start scene and the show are reported
+    assert!(
+        st["scene_file"].as_str().unwrap().ends_with("Rivers.scn"),
+        "{st}"
+    );
+    assert_eq!(st["show"]["position"], -1, "{st}");
     ctl(&state, "quit");
     let t0 = Instant::now();
     while sim.try_wait().unwrap().is_none() {

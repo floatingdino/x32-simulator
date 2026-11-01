@@ -499,6 +499,8 @@ impl DriverService {
             r.peak_load_pct = st.peak_load_pct();
             r.avg_cycle_us = st.avg_cycle_ns as f64 / 1e3;
             r.max_cycle_us = st.max_cycle_ns as f64 / 1e3;
+            let ring = s.watch.status();
+            r.xruns = u64::from(ring.from_daemon.underruns) + u64::from(ring.to_daemon.overruns);
             r.bridges = hostio.reports();
         }
         r
@@ -595,6 +597,7 @@ impl DummyService {
             peak_load_pct: st.peak_load_pct(),
             avg_cycle_us: st.avg_cycle_ns as f64 / 1e3,
             max_cycle_us: st.max_cycle_ns as f64 / 1e3,
+            xruns: 0,
             bridges: hostio.reports(),
             message: format!("audio: dummy clock {} Hz, block {}", self.rate, self.block),
         }
@@ -1285,13 +1288,22 @@ mod tests {
                 }
             }
         });
-        let end = Instant::now() + Duration::from_millis(1500);
-        while Instant::now() < end {
+        // at least 1.5 s of audio, then until every bridge runs (slow on a loaded machine)
+        let t0 = Instant::now();
+        let rep = loop {
             svc.poll(&mut hostio, &mut log);
             hostio.tick();
             std::thread::sleep(Duration::from_millis(10));
-        }
-        let rep = svc.report(&hostio);
+            if t0.elapsed() < Duration::from_millis(1500) {
+                continue;
+            }
+            let rep = svc.report(&hostio);
+            if t0.elapsed() > Duration::from_secs(8)
+                || rep.bridges.iter().all(|b| b.latency_ms.is_some())
+            {
+                break rep;
+            }
+        };
         let routing = host.report();
         stop.store(true, Relaxed);
         daw.join().unwrap();
