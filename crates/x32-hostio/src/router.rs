@@ -18,8 +18,8 @@
 //! syscalls on the RT side (tested in `tests/router_alloc.rs`).
 //!
 //! [`resolve`] maps an X32 output tap lane to the engine port that carries it: card, local, aux,
-//! P16 and AES50 A/B outs come from X023's output router node; the control-room/phones outputs
-//! are not produced by the engine yet and read silence.
+//! P16 and AES50 A/B outs come from X023's output router node; the control-room and phones
+//! outputs are the monitor node's L/R (X038: solo bus or monitor source after dim / level).
 
 use std::ptr;
 use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering::*};
@@ -48,7 +48,7 @@ pub fn resolve(topo: &Topology, t: TapChannel) -> Option<Port> {
         Tap::P16 => out(OUT_P16),
         Tap::Aes50A => out(OUT_AES50A),
         Tap::Aes50B => out(OUT_AES50B),
-        Tap::ControlRoom | Tap::Phones => None,
+        Tap::ControlRoom | Tap::Phones => Some(Port::node(topo.monitor, lane as u32)),
     }
 }
 

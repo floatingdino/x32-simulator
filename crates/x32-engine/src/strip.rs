@@ -184,6 +184,13 @@ pub trait StripBlock: Send {
     fn scale_state(&mut self, k: f32) {
         let _ = k;
     }
+
+    /// The side-chain key this block detected on in its last [`StripBlock::process`] (the gate's
+    /// filtered key, X032), for key solo (X038: the strip's [`tap::KEY`] output). `None`: the
+    /// block has no key.
+    fn key_signal(&self) -> Option<&[f32]> {
+        None
+    }
 }
 
 /// Unity placeholder block: leaves the audio untouched.
@@ -231,6 +238,11 @@ impl StripChain {
         }
         self.order = order;
         true
+    }
+
+    /// The block in slot `s` (shared).
+    pub fn block(&self, s: Slot) -> &dyn StripBlock {
+        self.blocks[s.index()].as_ref()
     }
 
     /// The block in slot `s`.
@@ -565,6 +577,9 @@ pub mod tap {
     pub const R: u32 = 6;
     /// Outputs of a mono strip.
     pub const MONO_COUNT: u32 = 7;
+    /// Input strips only (X038): the gate's side-chain key ([`super::StripBlock::key_signal`],
+    /// silence without one), read by the monitor for key solo. Not a send / output-patch tap.
+    pub const KEY: u32 = MONO_COUNT;
     /// Taps per channel of the stereo strip (`IN..=POST`).
     pub const STEREO_TAPS: u32 = 5;
     /// Outputs of the stereo strip.
@@ -591,6 +606,7 @@ pub struct StripNode {
     /// `(post gain, pan L, pan R)` applied at the end of the last block (X03A ramps).
     applied: [f32; 3],
     partner: Option<Partner>,
+    key_out: bool,
 }
 
 /// Stereo-link partner of an input channel (X035): while the pair and its dynamics are linked,
@@ -616,7 +632,19 @@ impl StripNode {
             stereo,
             applied: [1.0; 3],
             partner: None,
+            key_out: false,
         }
+    }
+
+    /// Also output the [`Slot::Gate`] block's key at [`tap::KEY`] (mono strips; X038 key solo).
+    pub fn with_key_tap(mut self) -> Self {
+        self.key_out = !self.stereo;
+        self
+    }
+
+    /// Number of output channels of this node ([`StripNode::outputs`], plus [`tap::KEY`]).
+    pub fn num_outputs(&self) -> u32 {
+        Self::outputs(self.stereo) + self.key_out as u32
     }
 
     /// Make this (mono) strip stereo-linkable: node input `input` is its odd/even partner's
@@ -695,7 +723,8 @@ impl Processor for StripNode {
             let (taps, rest) = all.split_at_mut(3 * n);
             let (pre, rest) = rest.split_at_mut(n);
             let (post, rest) = rest.split_at_mut(n);
-            let (l, r) = rest.split_at_mut(n);
+            let (l, rest) = rest.split_at_mut(n);
+            let (r, key) = rest.split_at_mut(n);
             self.sum.run_ramped(ins, &mut [&mut *pre]);
             let tapf = |t: u32, a: &mut StripAudio<'_>| {
                 let o = t as usize * n;
@@ -711,6 +740,12 @@ impl Processor for StripNode {
                 _ => self
                     .chain
                     .process_tapped(ctx, &mut StripAudio::mono(pre), tapf),
+            }
+            if !key.is_empty() {
+                match self.chain.block(Slot::Gate).key_signal() {
+                    Some(k) if k.len() >= n => key.copy_from_slice(&k[..n]),
+                    _ => key.fill(0.0),
+                }
             }
             if ramp {
                 for i in 0..n {

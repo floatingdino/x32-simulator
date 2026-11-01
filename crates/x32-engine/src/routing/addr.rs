@@ -89,7 +89,7 @@ pub enum Sig {
     Phys(Phys),
     /// An output-patch signal.
     Out(OutSlot),
-    /// Monitor (control room) `0` = L, `1` = R (silence until the monitor section, X038).
+    /// Monitor (control room) `0` = L, `1` = R (the monitor node, X038).
     Monitor(u8),
     /// User-in patch entry `0..32` (`/config/userrout/in`).
     UserIn(u8),

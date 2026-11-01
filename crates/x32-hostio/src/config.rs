@@ -11,8 +11,8 @@
 //! | `aes50a/1-48` | 48 | AES50 A outs | silence (X023) |
 //! | `aes50b/1-48` | 48 | AES50 B outs | silence (X023) |
 //! | `p16/1-16`    | 16 | P16 (Ultranet) outs (`/outputs/p16/01..16`) | silence (X023) |
-//! | `cr` (`.L`/`.R`) | 2 | control-room (monitor) out L/R | silence (monitor section) |
-//! | `phones` (`.L`/`.R`) | 2 | phones out L/R | silence (monitor section) |
+//! | `cr` (`.L`/`.R`) | 2 | control-room (monitor) out L/R | monitor node (X038) |
+//! | `phones` (`.L`/`.R`) | 2 | phones out L/R | monitor node (same signal, X038) |
 //!
 //! Taps the engine does not produce yet read silence (see [`crate::router::resolve`]), so a
 //! config written today keeps working once they exist.
