@@ -1,21 +1,26 @@
-//! `GEQ` (Stereo Graphic EQ) and `GEQ2` (Dual Graphic EQ): the X040 reference models that prove
-//! the FX framework (a stereo type and a dual type through the generic Dual wrapper). X041a owns
-//! the family: `TEQ` / `TEQ2`, the response verification against hardware and any change of the
-//! band law below.
+//! Graphic EQ family (F1, X041a): `GEQ` (Stereo Graphic EQ), `GEQ2` (Dual Graphic EQ), `TEQ`
+//! (Stereo TruEQ), `TEQ2` (Dual TruEQ). Forked from wing-simulator wing-blocks
+//! `models/fx_eqdyn/geq.rs` @ 957b406 (WING `fx_parchg_geq` STD / TRU); GEQ / GEQ2 were the X040
+//! reference models. TruEQ's solver and its off-RT plumbing live in [`truq`].
 //!
 //! Parameters (schema): `GEQ` positions 0..31 = the 31 ISO 1/3-octave band gains 20 Hz..20 kHz
 //! (-15..+15 dB, 0.5 dB steps), 31 = `Lvl` (-15..+15 dB). `GEQ2` = the same 32 for A, then for B
-//! (`HalfMap::Split(32)`; each half is a one-channel [`Geq`]).
+//! (`HalfMap::Split(32)`; each half is a one-channel [`Geq`]). `TEQ` / `TEQ2`: identical layout.
 //!
 //! DSP: 31 peaking sections in series (f64 TDF-II, `x32_dsp::design::peak_orfanidis`, exact gain at
 //! the centre), constant Q = 4.32 (exactly 1/3 octave between the dB-midpoint frequencies at every
 //! gain; see [`Q_BASE`] for why WING's `4.32 * 10^(|g|/40)` is constant-Q) with WING's HF Q scaling
 //! ([`hf_q`]). WING `fx_parchg_geq` STD lineage [H]: no X32 GEQ oracle exists (reference-curves.md
 //! section 4); D. Brashler's WING Smaart measurement (a 5-band +9 dB plateau reads ~+15 dB at 1 kHz)
-//! agrees with constant-Q 1/3-octave bands (+14.5 dB), not with bands narrowing with gain (+11.3). A 0 dB
-//! band is the identity and is skipped, so all bands and `Lvl` at 0 dB pass audio bit-exact. A
+//! agrees with constant-Q 1/3-octave bands (+14.5 dB), not with bands narrowing with gain (+11.3).
+//! A 0 dB band is the identity and is skipped, so all bands and `Lvl` at 0 dB pass audio bit-exact. A
 //! commit ramps every changed section's coefficients linearly over [`RAMP`] samples and the level
 //! over the same time (no zipper noise).
+//!
+//! TruEQ ([`Law::Tru`]): the same filter bank with WING's wider TRU bells, driven by internal gains
+//! solved so the response at the 31 centres equals the faders ([`truq`]; the solve runs on a
+//! background thread, the WING closed form plays until it lands, ~2-5 ms). The RTA feed of the
+//! slot is the rack's (model input / output), so it is the same for all four types.
 
 use std::sync::Arc;
 
