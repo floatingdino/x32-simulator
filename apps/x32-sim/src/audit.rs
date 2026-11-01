@@ -2027,3 +2027,168 @@ fn fx_rack_send_return_and_insert() {
     r.i("/ch/01/insert/on", 0);
     near(r.measure(EQ_SETTLE).db(out(6), a), 0.0, 0.05, "insert off");
 }
+
+// --------------------------------------------------------------------------------------------
+// X065: M/C depends on main LR, Use Master Fader, monitor mute, USB recorder trim
+
+#[test]
+fn mono_link_mc_follows_main_lr() {
+    // ch 1 on LR and M/C (mlevel 0 dB); Out 3 = M/C POST, Out 7 = M/C PRE+M
+    let mut r = ch1_rig(
+        "POST",
+        &["/ch/01/mix/mono ON", "/outputs/main/07 3 PRE+M OFF"],
+    );
+    r.f("/ch/01/mix/mlevel", 0.75);
+    let a = 0.1;
+    let mc0 = r.measure(4).db(out(3), a);
+    near(mc0, 3.0 * FADER0_DB, 0.1, "M/C at mlevel");
+    // link OFF: the main fader leaves M/C alone
+    r.f("/main/st/mix/fader", 0.5); // -10 dB
+    near(r.measure(4).db(out(3), a), mc0, 0.05, "unlinked M/C");
+    // link ON: main LR acts as a DCA on M/C (M/C's own fader unchanged)
+    r.i("/config/mono/link", 1);
+    let m = r.measure(4);
+    near(
+        m.db(out(3), a),
+        mc0 - 10.0 - FADER0_DB,
+        0.1,
+        "M/C x main fader",
+    );
+    assert_eq!(r.raw("/main/m/mix/fader"), 767, "M/C fader not moved");
+    r.f("/main/m/mix/fader", 0.5);
+    near(
+        r.measure(4).db(out(3), a),
+        mc0 - 20.0 - 2.0 * FADER0_DB,
+        0.1,
+        "both faders",
+    );
+    r.f("/main/m/mix/fader", 0.75);
+    // main mute mutes M/C: POST and the +M output tap (routing refresh)
+    near(r.measure(4).db(out(7), a), 0.0, 0.05, "M/C PRE+M open");
+    r.routed(|r| r.i("/main/st/mix/on", 0));
+    let m = r.measure(4);
+    assert!(m.db(out(1), a) < -150.0, "main muted");
+    assert!(m.db(out(3), a) < -150.0, "M/C follows the main mute");
+    assert!(m.db(out(7), a) < -150.0, "M/C PRE+M follows the main mute");
+    // unlinked: M/C plays again although main LR is still muted
+    r.routed(|r| r.i("/config/mono/link", 0));
+    let m = r.measure(4);
+    near(m.db(out(3), a), mc0, 0.05, "unlinked: M/C back");
+    near(m.db(out(7), a), 0.0, 0.05, "unlinked: PRE+M back");
+}
+
+#[test]
+fn solo_use_master_fader_and_monitor_mute() {
+    let mut r = ch1_rig(
+        "PRE",
+        &["/config/solo 0.0 LR 0.0 PFL PFL PFL OFF OFF OFF -20 OFF OFF OFF 0.3 OFF OFF OFF"],
+    );
+    let a = 0.1;
+    let lr = CENTRE_DB + 2.0 * FADER0_DB;
+    let m = r.measure(4);
+    near(m.db(out(1), a), lr, 0.05, "main L");
+    near(m.db(out(4), a), lr, 0.05, "monitor = LR");
+    // monitor mute silences the monitor only
+    r.i("/config/solo/mute", 1);
+    let m = r.measure(4);
+    assert!(
+        m.db(out(4), a) < -150.0 && m.db(out(5), a) < -150.0,
+        "mon mute"
+    );
+    near(m.db(out(1), a), lr, 0.05, "main unaffected by mon mute");
+    r.i("/config/solo/mute", 0);
+    near(r.measure(4).db(out(4), a), lr, 0.05, "mon unmuted");
+
+    // Use Master Fader without a solo: nothing changes, the main fader is the main fader
+    r.i("/config/solo/masterctrl", 1);
+    r.f("/main/st/mix/fader", 0.5);
+    let m = r.measure(4);
+    near(
+        m.db(out(1), a),
+        lr - 10.0 - FADER0_DB,
+        0.1,
+        "no solo: main fader",
+    );
+    near(
+        m.db(out(4), a),
+        lr - 10.0 - FADER0_DB,
+        0.1,
+        "no solo: mon = LR",
+    );
+    r.f("/main/st/mix/fader", 0.75);
+
+    // solo ch 1 (PFL, unity): the main fader / mute now drive the monitor, main LR holds
+    r.i("/-stat/solosw/01", 1);
+    let m = r.measure(4);
+    near(m.db(out(4), a), FADER0_DB, 0.05, "solo x main fader 0 dB");
+    r.f("/main/st/mix/fader", 0.5);
+    let m = r.measure(4);
+    near(m.db(out(4), a), -10.0, 0.1, "main fader -> monitor level");
+    near(m.db(out(1), a), lr, 0.05, "main output held");
+    r.i("/main/st/mix/on", 0);
+    let m = r.measure(4);
+    assert!(m.db(out(4), a) < -150.0, "main mute button -> monitor mute");
+    near(m.db(out(1), a), lr, 0.05, "main output not muted");
+    r.i("/main/st/mix/on", 1);
+    // solo released: main LR takes its live fader again, the monitor its source
+    r.i("/-stat/solosw/01", 0);
+    let m = r.measure(4);
+    near(
+        m.db(out(1), a),
+        lr - 10.0 - FADER0_DB,
+        0.1,
+        "released: main fader",
+    );
+    near(
+        m.db(out(4), a),
+        lr - 10.0 - FADER0_DB,
+        0.1,
+        "released: mon = LR",
+    );
+    // masterctrl OFF: the solo is independent of the main fader
+    r.i("/config/solo/masterctrl", 0);
+    r.i("/-stat/solosw/01", 1);
+    let m = r.measure(4);
+    near(m.db(out(4), a), 0.0, 0.05, "OFF: solo at monitor level");
+    near(
+        m.db(out(1), a),
+        lr - 10.0 - FADER0_DB,
+        0.1,
+        "OFF: main live",
+    );
+}
+
+#[test]
+fn usb_recorder_trim() {
+    // USB recorder L/R = main L/R POST
+    let mut r = ch1_rig(
+        "POST",
+        &["/outputs/rec/01 1 POST", "/outputs/rec/02 2 POST"],
+    );
+    let cell = |c: usize| meters::output_cell(meters::out::REC + c);
+    let peaks = |r: &mut Rig| {
+        r.run(4);
+        r.bank.take(cell(0));
+        r.bank.take(cell(1));
+        let m = r.capture_n(WINDOW);
+        let pk = |k: usize| m.out[k].iter().fold(0f32, |p, v| p.max(v.abs())) as f64;
+        let db = |a: f64, b: f64| 20.0 * (a / b).log10();
+        (
+            db(r.bank.take(cell(0)) as f64, pk(out(1))),
+            db(r.bank.take(cell(1)) as f64, pk(out(2))),
+        )
+    };
+    let (l, rr) = peaks(&mut r);
+    near(l, 0.0, 0.01, "rec L = main L");
+    near(rr, 0.0, 0.01, "rec R = main R");
+    r.t("/config/tape/gainL 6.0");
+    r.t("/config/tape/gainR -6.0");
+    let (l, rr) = peaks(&mut r);
+    near(l, 6.0, 0.01, "rec L trim +6");
+    near(rr, -6.0, 0.01, "rec R trim -6");
+    r.f("/config/tape/gainL", 1.0); // +24 dB
+    near(peaks(&mut r).0, 24.0, 0.01, "rec L trim +24");
+    // autoplay switches the player's track sequencing only
+    r.i("/config/tape/autoplay", 0);
+    assert_eq!(r.raw("/config/tape/autoplay"), 0);
+}

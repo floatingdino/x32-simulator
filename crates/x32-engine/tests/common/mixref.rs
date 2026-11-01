@@ -63,7 +63,15 @@ impl MixRef<'_> {
         }
     }
 
+    /// `/config/mono/link` ON ("M/C depends on Main LR").
+    fn mc_link(&self) -> bool {
+        self.raw("/config/mono/link") == 1
+    }
+
     pub fn muted(&self, pre: &str) -> bool {
+        if pre == "/main/m" && self.mc_link() && self.muted("/main/st") {
+            return true;
+        }
         let groups = (1..=6).fold(0, |m, k| {
             m | (self.on(&format!("/config/mute/{k}")) as i32) << (k - 1)
         });
@@ -88,8 +96,18 @@ impl MixRef<'_> {
         if self.muted(pre) {
             0.0
         } else {
-            self.gain(&format!("{pre}/mix/fader")) * self.dca_gain(pre)
+            self.fader(pre)
         }
+    }
+
+    /// Fader-section gain: fader x DCAs (M/C with `/config/mono/link`: x main LR's).
+    pub fn fader(&self, pre: &str) -> f32 {
+        let follow = if pre == "/main/m" && self.mc_link() {
+            self.fader("/main/st")
+        } else {
+            1.0
+        };
+        self.gain(&format!("{pre}/mix/fader")) * self.dca_gain(pre) * follow
     }
 
     fn lcr(&self) -> bool {

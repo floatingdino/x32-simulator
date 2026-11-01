@@ -386,12 +386,19 @@ fn reset_is_constant_time_and_silent() {
     let noise = |i: usize| ((i * 7919 % 1000) as f32 / 500.0) - 1.0;
     render(&mut d, 3 * 48_000, noise, noise);
     assert_eq!(count_allocs(|| d.reset()), 0);
-    let t0 = std::time::Instant::now();
-    for _ in 0..1000 {
-        d.reset();
-    }
-    // 1000 full clears of two 2 MB lines would take far longer than this
-    assert!(t0.elapsed().as_millis() < 50, "{:?}", t0.elapsed());
+    // best of 5 batches of 200 (preemption under machine load only adds time, X064): 200 full
+    // clears of two 2 MB lines would take far longer than this
+    let best = (0..5)
+        .map(|_| {
+            let t0 = std::time::Instant::now();
+            for _ in 0..200 {
+                d.reset();
+            }
+            t0.elapsed()
+        })
+        .min()
+        .unwrap();
+    assert!(best.as_millis() < 10, "{best:?}");
     let (yl, yr) = render(&mut d, 10 * 48_000, zero, zero);
     assert!(yl.iter().chain(&yr).all(|&v| v == 0.0));
 }
