@@ -58,7 +58,11 @@ levels above shift by one. See `docs/research/routing.md`.)
 - `strip::StripBlock` (`process` in place on 1-2 channels, `set_param`, `set_model`, `commit`, `telemetry`,
   `latency`, `reset`): implemented by X031 (Input slot), X032 (Gate), X033/X037 (Eq), X034/X037 (Dyn), X040 (Insert,
   FX effects). Blocks are created by a `topology::BlockFactory` at build time (no RT allocation).
-- `StripChain::set_order`: X035's dyn/insert PRE/POST variants. Default order Input, Gate, EQ, Dyn, Insert.
+- `StripChain::set_order` / `sync_order` (X035): after every commit the chain re-derives its order from the Dyn
+  and Insert slots' `StripBlock::post_eq` (`x32_order`: Input, Gate, [Insert PRE], [Dyn PRE], EQ, [Dyn POST],
+  [Insert POST]); a block moving across the EQ rescales the EQ's filter state by its `current_gain` (step-free).
+  The real blocks are assembled by `x32_blocks::assembly::ConsoleBlocks` (slot adapters translate the
+  `console_map::layout` numbering; see that module's docs).
 - `strip::FaderPan` / `SendSum`: placeholder linear laws for X036 (taper, pan law, smoothing, LCR).
 - Parameters: `Processor::set_param(&ParamMsg)` / `Processor::telemetry` (Wing signatures restored), block numbers
   in `strip::block` (0 = node mix params, 1 + slot = slot block), parameter numbers in `strip::param` and
@@ -147,8 +151,24 @@ bump on the setting thread) and poll `ChangeWatch::take()` from their own loop.
 
 Send `pan` / `panFollow` and bus linking (X036), `/config/mono` LCR (X036), `grp` DCA / mute-group bits, `/dca`,
 `/config/mute` (X038; they need a per-strip composer like the send groups), `automix` (X03B), routing
-(`/config/routing`, `/outputs`, `/headamp`, channel `source`: X023/X031), `dyn/pos` and `insert/pos` reach the slot
-blocks but the chain order is X035's. Main LR -> matrix sends sum L + R at 0.5 each (placeholder law, X036).
+(`/config/routing`, `/outputs`, channel `source`: X023 `RoutingControl`), aux/fx/bus/mtx links and the other
+`linkcfg` fields (X036/X037; parameter mirroring is the control-side `x32_blocks::assembly::link::LinkMirror`).
+Main LR -> matrix sends sum L + R at 0.5 each (placeholder law, X036).
+
+X035 added: `/headamp/NNN/gain` -> the input router (gain on the source external, ramped), `/config/chlink/<pair>` ->
+`param::LINK_PAIR` of both channels and `/config/linkcfg/dyn` -> `param::LINK_DYN` of all 32 (fan-out bindings,
+`ParamMapBuilder::bind_fanout`). A linked channel runs its chain on `[own, partner source]` (every channel node has its
+partner's source as a gain-0 second input) so gate/dyn detect on both sides.
+
+### X035 full-scene measurement (`cargo bench -p x32-blocks --bench strip_assembly`)
+
+Real blocks, Rivers.scn + every block active (32 ch: low cut, delay, gate, comp, 4 EQ bands; 16 bus / 6 mtx / main /
+M-C: comp + 6 EQ bands), FX Bypass, M-series, % of the 1333 us period:
+
+| scene | serial | 3 workers hot p50 / paced p99 | 5 workers hot p50 / paced p99 | 7 workers hot p50 / paced p99 |
+|---|---|---|---|---|
+| unlinked | 98.8 us (7.4 %) | 30.4 us / 57.3 us (4.3 %) | 29.6 us / 47.4 us (3.6 %) | 26.4 us / 62.5 us (4.7 %) |
+| 16 pairs linked | 106.5 us (8.0 %) | 40.2 us / 62.4 us (4.7 %) | 38.5 us / 51.0 us (3.8 %) | 28.3 us / 59.2 us (4.4 %) |
 
 ## Measurements (M-series Mac, release bench `cargo bench -p x32-engine --bench console`)
 
