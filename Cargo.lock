@@ -486,6 +486,7 @@ dependencies = [
  "serde_json",
  "x32-dsp",
  "x32-engine",
+ "x32-model",
 ]
 
 [[package]]
