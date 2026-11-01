@@ -133,8 +133,8 @@ silicon, `cargo bench -p x32-dsp`, 64-sample block at 48 kHz unless noted (indic
 ## 5. Open items / follow-ups
 
 1. ~~VEQ prototype~~: done in X033 (`design::proto::vintage_peak`, `AnalogSection`, `Discretisation`).
-2. **LR2 (12 dB/oct) split** for CMB's 12 dB/oct slope: LR2 bands need the HP polarity inverted to sum flat; add
-   `LrCrossover` order 2 when X041h confirms the slope semantics.
+2. ~~LR2 (12 dB/oct) split~~: done in X041h (`LrCrossover`/`BandSplitter` order 2: first-order Butterworth squared,
+   HP polarity inverted, first-order all-pass compensation; flat sum tested). Used by CMB `Slope 12`.
 3. `bessel` with `BesselNorm::Db3` costs ~32 us per design (Durand-Kerner + bisection): fine at control rate; if a
    per-block automation path ever needs it, tabulate the normalised poles for orders 1-8.
 4. `TruePeakMeter` runs 128 MACs per channel-sample (2.3 us per stereo 64-sample block); vectorise with

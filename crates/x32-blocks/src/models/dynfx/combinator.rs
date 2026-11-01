@@ -328,6 +328,7 @@ impl Combinator {
             for b in &mut self.bands {
                 b.gain += b.step;
             }
+            #[allow(clippy::needless_range_loop)] // ch indexes the splitters, detectors and outputs
             for ch in 0..nch {
                 let x = if ch == 0 {
                     l[i]
@@ -369,8 +370,8 @@ impl Combinator {
             p.block(bp[b], n);
             self.bands[b].peak = p.value();
         }
-        for ch in 0..nch {
-            self.out_peak[ch].block(out_pk[ch], n);
+        for (p, &v) in self.out_peak.iter_mut().zip(&out_pk).take(nch) {
+            p.block(v, n);
         }
     }
 

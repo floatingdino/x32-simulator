@@ -216,8 +216,8 @@ impl<const C: usize> RampSection<C> {
             self.cur = t;
             self.left = 0;
         } else {
-            for k in 0..5 {
-                self.step[k] = (t[k] - self.cur[k]) / n as f64;
+            for ((st, &tk), &ck) in self.step.iter_mut().zip(&t).zip(&self.cur) {
+                *st = (tk - ck) / n as f64;
             }
             self.left = n;
         }
