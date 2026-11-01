@@ -65,7 +65,11 @@ impl Slot {
 }
 
 /// Default (placeholder) processing order; X035 sets the X32 order and its variants.
-pub const DEFAULT_ORDER: [Slot; SLOTS] = Slot::ALL;
+/// X32 factory order: input, gate, EQ, dynamics (`dyn/pos` POST), insert (`insert/pos` POST)
+/// (signal-flow.md 3.1). X035 switches the dyn / insert PRE variants with
+/// [`StripChain::set_order`].
+pub const DEFAULT_ORDER: [Slot; SLOTS] =
+    [Slot::Input, Slot::Gate, Slot::Eq, Slot::Dyn, Slot::Insert];
 
 /// The audio a [`StripBlock`] processes in place: one (mono strips) or two (main LR, stereo
 /// FX) channels of `block_size` samples.
@@ -220,8 +224,30 @@ impl StripChain {
     /// Run every slot in order, in place.
     #[inline]
     pub fn process(&mut self, ctx: &ProcessCtx, audio: &mut StripAudio<'_>) {
+        self.process_tapped(ctx, audio, |_, _| {});
+    }
+
+    /// As [`StripChain::process`], calling `tap(t, audio)` at the X32 tap points
+    /// (signal-flow.md 3.2), wherever the order puts the slots: [`tap::IN`] after
+    /// [`Slot::Input`], [`tap::PRE_EQ`] immediately before [`Slot::Eq`], [`tap::POST_EQ`]
+    /// immediately after it.
+    #[inline]
+    pub fn process_tapped(
+        &mut self,
+        ctx: &ProcessCtx,
+        audio: &mut StripAudio<'_>,
+        mut tap: impl FnMut(u32, &mut StripAudio<'_>),
+    ) {
         for s in self.order {
+            if s == Slot::Eq {
+                tap(tap::PRE_EQ, audio);
+            }
             self.blocks[s.index()].process(ctx, audio);
+            match s {
+                Slot::Input => tap(tap::IN, audio),
+                Slot::Eq => tap(tap::POST_EQ, audio),
+                _ => {}
+            }
         }
     }
 }
@@ -377,38 +403,42 @@ pub mod param {
     pub const ROUTE: u16 = 0;
 }
 
-/// Output taps of a mono [`StripNode`].
+/// Output taps of a [`StripNode`], named as on the console (signal-flow.md 3.2). Mono strips
+/// output the taps in this order; the stereo main LR outputs channel `c` of tap `t` (`t <=
+/// POST`) at [`tap::stereo`]`(t, c)`. The `+M` (mute-following) output variants are derived by
+/// the output patch (X023).
 pub mod tap {
-    /// After the chain, before the fader (direct out, PRE sends).
-    pub const PRE: u32 = 0;
-    /// After fader and mute (POST sends, M/C).
-    pub const POST: u32 = 1;
-    /// POST through the pan, left (main LR).
-    pub const L: u32 = 2;
-    /// POST through the pan, right.
-    pub const R: u32 = 3;
-    /// Number of taps.
-    pub const COUNT: u32 = 4;
-}
+    /// `IN/LC`: after the input stage (trim, polarity, low cut); for bus/main/matrix the sum.
+    pub const IN: u32 = 0;
+    /// `<-EQ`: immediately before the EQ (after gate, PRE insert, PRE dyn).
+    pub const PRE_EQ: u32 = 1;
+    /// `EQ->`: immediately after the EQ.
+    pub const POST_EQ: u32 = 2;
+    /// `PRE`: after the whole chain, pre-mute, pre-fader.
+    pub const PRE: u32 = 3;
+    /// `POST`: post mute and fader (M/C send source).
+    pub const POST: u32 = 4;
+    /// POST through the pan, left (LR assign, `GRP` sends). Mono strips only.
+    pub const L: u32 = 5;
+    /// POST through the pan, right. Mono strips only.
+    pub const R: u32 = 6;
+    /// Outputs of a mono strip.
+    pub const MONO_COUNT: u32 = 7;
+    /// Taps per channel of the stereo strip (`IN..=POST`).
+    pub const STEREO_TAPS: u32 = 5;
+    /// Outputs of the stereo strip.
+    pub const STEREO_COUNT: u32 = 2 * STEREO_TAPS;
 
-/// Output taps of a stereo [`StripNode`] (main LR).
-pub mod stereo_tap {
-    /// Pre-fader left.
-    pub const PRE_L: u32 = 0;
-    /// Pre-fader right.
-    pub const PRE_R: u32 = 1;
-    /// Post fader + balance, left.
-    pub const POST_L: u32 = 2;
-    /// Post fader + balance, right.
-    pub const POST_R: u32 = 3;
-    /// Number of taps.
-    pub const COUNT: u32 = 4;
+    /// Output index of channel `ch` (0 = L, 1 = R) of tap `t` (`IN..=POST`) on the stereo strip.
+    pub const fn stereo(t: u32, ch: u32) -> u32 {
+        2 * t + ch
+    }
 }
 
 /// Graph processor for one strip: [`SendSum`] -> [`StripChain`] -> [`FaderPan`] -> taps.
 ///
-/// Mono strips (input channels, busses, M/C, matrices) produce [`tap`]; stereo strips (main
-/// LR) produce [`stereo_tap`]. Parameters: see [`block`] / [`param`].
+/// Mono strips (input channels, busses, M/C, matrices) and the stereo main LR output the
+/// [`tap`]s. Parameters: see [`block`] / [`param`].
 pub struct StripNode {
     /// Input sum (sources / sends).
     pub sum: SendSum,
@@ -430,8 +460,14 @@ impl StripNode {
         }
     }
 
-    /// Number of output channels (always 4 taps).
-    pub const OUTPUTS: u32 = tap::COUNT;
+    /// Number of output channels for the mono or stereo layout.
+    pub const fn outputs(stereo: bool) -> u32 {
+        if stereo {
+            tap::STEREO_COUNT
+        } else {
+            tap::MONO_COUNT
+        }
+    }
 
     /// True for the main-LR layout.
     pub fn is_stereo(&self) -> bool {
@@ -445,29 +481,42 @@ impl Processor for StripNode {
         let n = io.block_size();
         let ins = io.inputs();
         let all = io.outputs();
-        let (a, rest) = all.split_at_mut(n);
-        let (b, rest) = rest.split_at_mut(n);
-        let (c, d) = rest.split_at_mut(n);
         let (gl, gr) = self.fader.pan_gains();
         let g = self.fader.post_gain();
         if self.stereo {
-            // a, b = PRE L/R; c, d = POST L/R
-            self.sum.run(ins, &mut [&mut *a, &mut *b]);
-            self.chain.process(ctx, &mut StripAudio::stereo(a, b));
+            let (taps, rest) = all.split_at_mut(6 * n);
+            let (pre_l, rest) = rest.split_at_mut(n);
+            let (pre_r, rest) = rest.split_at_mut(n);
+            let (post_l, post_r) = rest.split_at_mut(n);
+            self.sum.run(ins, &mut [&mut *pre_l, &mut *pre_r]);
+            self.chain
+                .process_tapped(ctx, &mut StripAudio::stereo(pre_l, pre_r), |t, a| {
+                    for c in 0..2 {
+                        let o = tap::stereo(t, c) as usize * n;
+                        taps[o..o + n].copy_from_slice(a.channel(c as usize));
+                    }
+                });
             let (gl, gr) = (g * gl, g * gr);
             for i in 0..n {
-                c[i] = gl * a[i];
-                d[i] = gr * b[i];
+                post_l[i] = gl * pre_l[i];
+                post_r[i] = gr * pre_r[i];
             }
         } else {
-            // a = PRE, b = POST, c/d = L/R
-            self.sum.run(ins, &mut [&mut *a]);
-            self.chain.process(ctx, &mut StripAudio::mono(a));
+            let (taps, rest) = all.split_at_mut(3 * n);
+            let (pre, rest) = rest.split_at_mut(n);
+            let (post, rest) = rest.split_at_mut(n);
+            let (l, r) = rest.split_at_mut(n);
+            self.sum.run(ins, &mut [&mut *pre]);
+            self.chain
+                .process_tapped(ctx, &mut StripAudio::mono(pre), |t, a| {
+                    let o = t as usize * n;
+                    taps[o..o + n].copy_from_slice(a.channel(0));
+                });
             for i in 0..n {
-                let p = g * a[i];
-                b[i] = p;
-                c[i] = gl * p;
-                d[i] = gr * p;
+                let p = g * pre[i];
+                post[i] = p;
+                l[i] = gl * p;
+                r[i] = gr * p;
             }
         }
     }
@@ -677,7 +726,9 @@ mod tests {
     fn run(node: StripNode, ext: &[f32], n_in: usize) -> (crate::Engine, crate::NodeId) {
         let mut g = GraphBuilder::new(4, 48_000.0, n_in as u32);
         let ins: Vec<Port> = (0..n_in).map(|i| Port::External(i as u32)).collect();
-        let id = g.add_node("s", StripNode::OUTPUTS, &ins, node).unwrap();
+        let id = g
+            .add_node("s", StripNode::outputs(node.is_stereo()), &ins, node)
+            .unwrap();
         let mut e = crate::Engine::new(
             g.build().unwrap(),
             crate::EngineConfig {
@@ -702,6 +753,9 @@ mod tests {
         let node = StripNode::new(SendSum::new([(0, 1.0), (0, 0.5)]), chain, false);
         let (mut e, id) = run(node, &[1.0, 4.0], 2);
         // (1 + 0.5*4) * 2 (gate) + 1 (eq) = 7
+        assert_eq!(e.port(Port::node(id, tap::IN)), &[3.0; 4]);
+        assert_eq!(e.port(Port::node(id, tap::PRE_EQ)), &[6.0; 4]);
+        assert_eq!(e.port(Port::node(id, tap::POST_EQ)), &[7.0; 4]);
         assert_eq!(e.port(Port::node(id, tap::PRE)), &[7.0; 4]);
         assert_eq!(e.port(Port::node(id, tap::POST)), &[7.0; 4]);
         assert_eq!(e.port(Port::node(id, tap::L)), &[7.0; 4]);
@@ -742,9 +796,9 @@ mod tests {
             true,
         );
         let (e, id) = run(node, &[1.0, 2.0, 2.0, 9.0], 4);
-        assert_eq!(e.port(Port::node(id, stereo_tap::PRE_L)), &[2.0; 4]);
-        assert_eq!(e.port(Port::node(id, stereo_tap::PRE_R)), &[2.0; 4]);
-        assert_eq!(e.port(Port::node(id, stereo_tap::POST_R)), &[2.0; 4]);
+        assert_eq!(e.port(Port::node(id, tap::stereo(tap::PRE, 0))), &[2.0; 4]);
+        assert_eq!(e.port(Port::node(id, tap::stereo(tap::PRE, 1))), &[2.0; 4]);
+        assert_eq!(e.port(Port::node(id, tap::stereo(tap::POST, 1))), &[2.0; 4]);
         // no active input -> silence
         let node = StripNode::new(SendSum::new([(0, 0.0)]), StripChain::bypass(), false);
         let (e, id) = run(node, &[5.0], 1);

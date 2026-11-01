@@ -36,7 +36,7 @@ pub const RETRY: Duration = Duration::from_secs(1);
 pub const WARM_UP_CYCLES: usize = 32;
 
 /// Audio options.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct AudioOptions {
     /// shm name.
     pub shm_name: String,
@@ -223,7 +223,11 @@ fn start_session(
         t0.elapsed().as_secs_f64() * 1e3,
         console.block(),
         console.engine().num_workers(),
-        if wi.is_some() { " in the work interval" } else { "" }
+        if wi.is_some() {
+            " in the work interval"
+        } else {
+            ""
+        }
     ));
     let stats = console.stats();
     let shared = Arc::new(RtShared::default());
@@ -375,8 +379,8 @@ pub fn run_dummy(opts: &AudioOptions, cycles: Option<u64>, stop: Arc<AtomicBool>
         None
     };
     let rate = opts.dummy_rate;
-    let mut console = Console::placeholder(opts.console_config(rate, wi.as_deref()))
-        .expect("console builds");
+    let mut console =
+        Console::placeholder(opts.console_config(rate, wi.as_deref())).expect("console builds");
     console.warm_up(WARM_UP_CYCLES);
     let rt = opts.rt;
     std::thread::Builder::new()
@@ -407,9 +411,9 @@ pub fn run_dummy(opts: &AudioOptions, cycles: Option<u64>, stop: Arc<AtomicBool>
             let mut phase = 0u64;
             while !stop.load(Relaxed) && cycles.is_none_or(|n| r.cycles < n) {
                 let interval = membership.is_some()
-                    && wi.as_ref().is_some_and(|w| {
-                        w.start(x32_shm::clock::now_ticks(), next)
-                    });
+                    && wi
+                        .as_ref()
+                        .is_some_and(|w| w.start(x32_shm::clock::now_ticks(), next));
                 let mut peak = r.card_out_peak;
                 let dt = console.cycle(
                     |ch, b| {
@@ -528,8 +532,7 @@ mod tests {
                     continue;
                 }
                 checked += 1;
-                bad += (0..CHANNELS)
-                    .any(|c| (io[f * CHANNELS + c] - sig(c, src)).abs() > 1e-6)
+                bad += (0..CHANNELS).any(|c| (io[f * CHANNELS + c] - sig(c, src)).abs() > 1e-6)
                     as usize;
             }
             let to = now + BUF as i64;

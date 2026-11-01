@@ -55,16 +55,31 @@ fn console(loaded: bool, workers: usize, rt_workers: bool) -> Console {
     let tx = c.param_sender();
     for &b in &t.buses {
         for s in 0..INPUT_STRIPS {
-            let _ = tx.set(b, block::MIX, param::SEND + Topology::bus_send(s, true), 0.01);
+            let _ = tx.set(
+                b,
+                block::MIX,
+                param::SEND + Topology::bus_send(s, x32_engine::strip::tap::POST),
+                0.01,
+            );
         }
     }
     for b in 0..BUSES {
         let (l, r) = Topology::main_send_bus(b);
         let _ = tx.set(t.main, block::MIX, param::SEND + l, 0.1);
         let _ = tx.set(t.main, block::MIX, param::SEND + r, 0.1);
-        let _ = tx.set(t.mc, block::MIX, param::SEND + Topology::mc_send_bus(b), 0.1);
+        let _ = tx.set(
+            t.mc,
+            block::MIX,
+            param::SEND + Topology::mc_send_bus(b),
+            0.1,
+        );
         for m in 0..MATRICES {
-            let _ = tx.set(t.matrices[m], block::MIX, param::SEND + Topology::mtx_send_bus(b), 0.1);
+            let _ = tx.set(
+                t.matrices[m],
+                block::MIX,
+                param::SEND + Topology::mtx_send_bus(b, x32_engine::strip::tap::POST),
+                0.1,
+            );
         }
     }
     c.warm_up(4);
@@ -136,7 +151,11 @@ fn summary() {
             0.5,
         );
         drop(c);
-        println!("{name}: serial graph work {:.1} us ({:.1}%)", serial / 1e3, serial / per * 100.0);
+        println!(
+            "{name}: serial graph work {:.1} us ({:.1}%)",
+            serial / 1e3,
+            serial / per * 100.0
+        );
         for &w in &WORKERS {
             let mut c = console(loaded, w, false);
             for _ in 0..1000 {

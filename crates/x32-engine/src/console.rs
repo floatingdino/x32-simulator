@@ -194,7 +194,7 @@ impl Console {
 mod tests {
     use super::*;
     use crate::params::ParamMsg;
-    use crate::strip::{block, param, stereo_tap, tap};
+    use crate::strip::{block, param, tap};
     use crate::topology::{Source, StripRef, Topology, NUM_OUTPUTS, OUT_LOCAL};
 
     fn cfg(workers: usize) -> ConsoleConfig {
@@ -236,7 +236,9 @@ mod tests {
         }
         // main LR = sum of all channels (placeholder LR assign at unity); local out 1 = main L
         let t = c.topology().clone();
-        let main_l = c.port(Port::node(t.main, stereo_tap::POST_L)).to_vec();
+        let main_l = c
+            .port(Port::node(t.main, tap::stereo(tap::POST, 0)))
+            .to_vec();
         let want: f32 = (0..CARD_CHANNELS).map(|ch| sig(ch, 19, 5)).sum();
         assert!((main_l[5] - want).abs() < 1e-4);
         assert_eq!(c.port(Port::node(t.output, OUT_LOCAL as u32)), &main_l[..]);
@@ -253,16 +255,13 @@ mod tests {
         tx.set(
             t.buses[12],
             block::MIX,
-            param::SEND + Topology::bus_send(0, true),
+            param::SEND + Topology::bus_send(0, tap::POST),
             1.0,
         )
         .unwrap();
         tx.set(t.inputs[0], block::MIX, param::FADER, 0.5).unwrap();
         let src = t
-            .output_source(Source::Strip {
-                strip: StripRef::FxRtn(0).input_index().unwrap() as u8,
-                post: true,
-            })
+            .output_source(Source::tap(StripRef::FxRtn(0), tap::POST))
             .unwrap();
         tx.set(t.output, block::MIX, param::ROUTE, src as f32)
             .unwrap();
@@ -296,7 +295,11 @@ mod tests {
                     tx.set(
                         t.buses[b],
                         block::MIX,
-                        param::SEND + Topology::bus_send(s, b % 2 == 0),
+                        param::SEND
+                            + Topology::bus_send(
+                                s,
+                                if b % 2 == 0 { tap::POST } else { tap::PRE_EQ },
+                            ),
                         g,
                     )
                     .unwrap();

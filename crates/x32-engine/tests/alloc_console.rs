@@ -103,7 +103,12 @@ fn zero_allocations_per_console_cycle() {
         for k in 0..32 {
             let b = (cy + k) % 16;
             let g = ((cy * 7 + k) % 10) as f32 * 0.01;
-            let _ = tx.set(t.buses[b], block::MIX, param::SEND + Topology::bus_send(k, true), g);
+            let _ = tx.set(
+                t.buses[b],
+                block::MIX,
+                param::SEND + Topology::bus_send(k, x32_engine::strip::tap::POST),
+                g,
+            );
             let _ = tx.set(t.inputs[k], block::slot(Slot::Dyn), 0, 0.5 + g);
         }
         let _ = tx.set(t.main, block::MIX, param::FADER, 0.8);

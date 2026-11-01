@@ -1,38 +1,46 @@
 //! The X32 processing graph (skeleton, X021): which nodes exist, what each reads, and the
-//! dependency levels the scheduler runs in parallel.
+//! dependency levels the scheduler runs in parallel. Follows the engine DAG and tap points of
+//! `docs/research/signal-flow.md` (X004) sections 3, 7, 8, 9 and 15.
 //!
 //! ```text
 //! externals: card in 1-32 | aux in 1-8 sources | FX 1-4 L/R returns (previous block)
 //!     |                        |                     |
 //! L0  ch 1-32 strips       aux 1-8 strips        fxrtn 1L..4R strips        48 x StripNode (mono)
-//!     PRE, POST -> 16 bus sends; L/R -> main LR; POST -> M/C
+//!     taps IN/LC, <-EQ, EQ->, PRE, POST, L, R -> 16 bus sends; L/R -> main LR; POST -> M/C
 //! L1  bus 1-16                                                               16 x StripNode (mono)
-//! L2  main LR (stereo)  |  M/C (mono)  |  FX 1-8 (source: bus POST)          2 + 8 nodes
-//! L3  matrix 1-6 (busses, main LR, M/C)                                      6 x StripNode (mono)
+//! L2  main LR (stereo) | M/C (mono)                                          2 x StripNode
+//! L3  matrix 1-6 (bus, main LR, M/C taps IN/LC..POST) | FX 1-4 (source MIX1-16 / M/C)  6 + 4
+//!     (FX 5-8: insert-only, no inputs, level 0)
 //! L4  output patch: card out 1-32, local out 1-16, aux out 1-6                1 node
 //! ```
 //!
 //! * **Sum + strip in one node.** Every mix bus, main, M/C and matrix is a single
 //!   [`StripNode`]: its [`SendSum`] (the "bus sum") feeds its own [`StripChain`] (the "bus
 //!   strip"). The two are 1:1, so splitting them would add three level barriers per cycle for
-//!   no extra parallelism.
-//! * **FX returns are one block late.** FX return strips can send to mix busses that feed FX
-//!   slots, so the console has a real feedback loop. The FX 1-4 outputs of cycle `n` are copied
-//!   into the FX-return externals for cycle `n + 1` ([`crate::console::Console::cycle`]), which
-//!   keeps the graph acyclic and the 48 input strips together in level 0. (Wing does the same.)
-//! * **Inserts** run inline in a strip's [`Slot::Insert`] block (X040 hands it an FX-rack
-//!   handle); FX 5-8 nodes exist for send-mode use and as the slots' home.
+//!   no extra parallelism. Bus -> main LR / M/C and bus/main -> matrix sends stay separate
+//!   levels as in signal-flow.md 15.
+//! * **Taps.** Every strip exposes the console's tap points ([`tap`]); every send sum has one
+//!   input per (source strip, tap) with its own gain, so a send's tap type (`IN/LC`..`POST`,
+//!   `GRP` = post-pan L/R) is just which of its inputs has the non-zero gain (X036). Zero gains
+//!   cost nothing.
+//! * **FX returns are one block late** (signal-flow.md 15). FX 1-4 outputs of cycle `n` are
+//!   copied into the FX-return externals for cycle `n + 1` ([`crate::console::Console::cycle`]),
+//!   which keeps the graph acyclic and the 48 input strips together in level 0. Other back edges
+//!   (bus as channel source, X023) use the same mechanism.
+//! * **Inserts** run inline in the owning strip's [`Slot::Insert`] block (same block; X040 hands
+//!   it an FX-rack handle, either half of a dual FX can go to different strips). FX 5-8 are
+//!   insert-only: their nodes have no inputs and stay silent until X040 decides their role.
 //! * **Placeholders** (replaced by X023/X036/X040): every block is [`Bypass`]; input strips read
 //!   their default source at unity; all bus, M/C and matrix sends are off; input strips are
-//!   assigned to main LR at unity, busses are not; FX 1-4 read bus 13-16 (mono to both sides),
-//!   FX 5-8 nothing; card out *n* = channel *n* POST, local out 1/2 = main L/R, local out 3 = M/C.
+//!   assigned to main LR at unity, busses are not; FX 1-4 read bus 13-16 (mono to both sides);
+//!   card out *n* = channel *n* POST, local out 1/2 = main L/R POST, local out 3 = M/C POST.
 //!
 //! Send indices of each node's [`SendSum`] are given by the `*_send` helpers below, output-patch
 //! inputs by [`Topology::output_source`]. Changing them is a graph rebuild (control thread).
 
 use crate::graph::{Graph, GraphBuilder, GraphError, NodeId, Port};
 use crate::strip::{
-    stereo_tap, tap, Bypass, FxNode, OutputPatch, SendSum, Slot, StripBlock, StripChain, StripNode,
+    tap, Bypass, FxNode, OutputPatch, SendSum, Slot, StripBlock, StripChain, StripNode,
 };
 
 /// Input channels.
@@ -49,7 +57,9 @@ pub const BUSES: usize = 16;
 pub const MATRICES: usize = 6;
 /// FX slots.
 pub const FX_SLOTS: usize = 8;
-/// FX slots with return strips.
+/// Taps a matrix send can use (`IN/LC..POST`).
+const MTX_TAPS: usize = tap::STEREO_TAPS as usize;
+/// FX slots with return strips (send/return capable; FX 5-8 are insert-only).
 pub const FX_WITH_RETURNS: usize = FX_RETURNS / 2;
 
 /// Card (X-USB) channels each way.
@@ -118,30 +128,22 @@ impl StripRef {
     }
 }
 
-/// An output-patch source.
+/// An output-patch source (signal-flow.md 8: `src` + `pos`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Source {
     /// Card in `0..32` (raw DAW playback).
     CardIn(u8),
     /// Aux in source `0..8`.
     AuxIn(u8),
-    /// Input strip `0..48`, pre-fader (direct out) or post-fader.
-    Strip {
-        /// Input strip index.
-        strip: u8,
-        /// POST (true) or PRE (false).
-        post: bool,
+    /// Tap `tap` ([`tap::IN`]`..=`[`tap::POST`]) of a strip; `ch` is 1 only for main LR right.
+    Tap {
+        /// The strip.
+        strip: StripRef,
+        /// [`tap`] index `IN..=POST`.
+        tap: u32,
+        /// Channel (main LR only).
+        ch: u8,
     },
-    /// Mix bus `0..16` POST.
-    Bus(u8),
-    /// Main left POST.
-    MainL,
-    /// Main right POST.
-    MainR,
-    /// M/C POST.
-    Mc,
-    /// Matrix `0..6` POST.
-    Mtx(u8),
     /// FX slot `0..8` output, left or right.
     Fx {
         /// Slot.
@@ -149,6 +151,13 @@ pub enum Source {
         /// Right side.
         right: bool,
     },
+}
+
+impl Source {
+    /// Mono-strip tap shorthand.
+    pub fn tap(strip: StripRef, tap: u32) -> Self {
+        Source::Tap { strip, tap, ch: 0 }
+    }
 }
 
 /// Creates the processing blocks of every strip slot and FX slot when the graph is built (off
@@ -211,9 +220,10 @@ impl Topology {
         }
     }
 
-    /// Send index, in a bus node, of input strip `strip`'s PRE (`post == false`) or POST tap.
-    pub fn bus_send(strip: usize, post: bool) -> u16 {
-        (strip * 2 + post as usize) as u16
+    /// Send index, in a bus node, of input strip `strip`'s tap `t` (any [`tap`] of a mono
+    /// strip, `IN..=R`).
+    pub fn bus_send(strip: usize, t: u32) -> u16 {
+        (strip * tap::MONO_COUNT as usize + t as usize) as u16
     }
 
     /// Send indices `(left, right)`, in the main node, of input strip `strip`'s pan L/R taps.
@@ -237,24 +247,30 @@ impl Topology {
         (INPUT_STRIPS + bus) as u16
     }
 
-    /// Send index, in a matrix node, of bus `bus` (POST).
-    pub fn mtx_send_bus(bus: usize) -> u16 {
-        bus as u16
+    /// Send index, in a matrix node, of bus `bus`'s tap `t` (`IN..=POST`).
+    pub fn mtx_send_bus(bus: usize, t: u32) -> u16 {
+        (bus * MTX_TAPS + t as usize) as u16
     }
 
-    /// Send indices `(left, right)`, in a matrix node, of main L/R (POST).
-    pub fn mtx_send_main() -> (u16, u16) {
-        (BUSES as u16, BUSES as u16 + 1)
+    /// Send index, in a matrix node, of main LR channel `ch` tap `t` (`IN..=POST`).
+    pub fn mtx_send_main(t: u32, ch: u32) -> u16 {
+        (BUSES * MTX_TAPS) as u16 + tap::stereo(t, ch) as u16
     }
 
-    /// Send index, in a matrix node, of M/C (POST).
-    pub fn mtx_send_mc() -> u16 {
-        BUSES as u16 + 2
+    /// Send index, in a matrix node, of M/C tap `t` (`IN..=POST`).
+    pub fn mtx_send_mc(t: u32) -> u16 {
+        (BUSES * MTX_TAPS + 2 * MTX_TAPS) as u16 + t as u16
     }
 
-    /// Input index, in an FX node, of bus `bus` (for [`crate::strip::param::ROUTE`]).
+    /// Input index, in an FX 1-4 node, of bus `bus` (POST) (value for
+    /// [`crate::strip::param::ROUTE`]).
     pub fn fx_source_bus(bus: usize) -> u16 {
         bus as u16
+    }
+
+    /// Input index, in an FX 1-4 node, of M/C (POST).
+    pub fn fx_source_mc() -> u16 {
+        BUSES as u16
     }
 
     /// Output-patch input index of `s` (the value for [`crate::strip::param::ROUTE`]).
@@ -287,7 +303,7 @@ pub fn build(
     ) -> Result<NodeId, GraphError> {
         let chain = StripChain::new(|slot| factory.strip_block(s, slot));
         let node = StripNode::new(SendSum::new(sends), chain, stereo);
-        g.add_node(name, StripNode::OUTPUTS, ins, node)
+        g.add_node(name, StripNode::outputs(stereo), ins, node)
     }
 
     // L0: input strips.
@@ -316,27 +332,23 @@ pub fn build(
     }
     let strip_port = |i: usize, t: u32| Port::node(inputs[i], t);
 
-    // L1: mix busses (PRE + POST of every input strip, sends off).
+    // L1: mix busses (every tap of every input strip, sends off).
     let bus_ins: Vec<Port> = (0..INPUT_STRIPS)
-        .flat_map(|i| [strip_port(i, tap::PRE), strip_port(i, tap::POST)])
+        .flat_map(|i| (0..tap::MONO_COUNT).map(move |t| (i, t)))
+        .map(|(i, t)| strip_port(i, t))
         .collect();
     let mut buses = Vec::with_capacity(BUSES);
     for b in 0..BUSES {
         let sends = vec![(0, 0.0); bus_ins.len()];
         let name = format!("bus{:02}", b + 1);
+        let s = StripRef::Bus(b as u8);
         buses.push(strip_node(
-            &mut g,
-            factory,
-            name,
-            StripRef::Bus(b as u8),
-            &bus_ins,
-            sends,
-            false,
+            &mut g, factory, name, s, &bus_ins, sends, false,
         )?);
     }
     let bus_port = |b: usize, t: u32| Port::node(buses[b], t);
 
-    // L2: main LR, M/C, FX slots.
+    // L2: main LR, M/C; FX slots (L3: they may read M/C).
     let mut main_ins = Vec::new();
     let mut main_sends = Vec::new();
     for i in 0..INPUT_STRIPS {
@@ -370,36 +382,34 @@ pub fn build(
         sends,
         false,
     )?;
-    let fx_ins: Vec<Port> = (0..BUSES).map(|b| bus_port(b, tap::POST)).collect();
+    let mut fx_ins: Vec<Port> = (0..BUSES).map(|b| bus_port(b, tap::POST)).collect();
+    fx_ins.push(Port::node(mc, tap::POST));
     let mut fx = Vec::with_capacity(FX_SLOTS);
     for k in 0..FX_SLOTS {
-        let src = (k < FX_WITH_RETURNS).then(|| Topology::fx_source_bus(12 + k));
+        let send = k < FX_WITH_RETURNS;
+        let src = send.then(|| Topology::fx_source_bus(12 + k));
         let node = FxNode {
             source: [src, src],
             effect: factory.fx_block(k),
         };
-        fx.push(g.add_node(format!("fx{}", k + 1), 2, &fx_ins, node)?);
+        let ins: &[Port] = if send { &fx_ins } else { &[] };
+        fx.push(g.add_node(format!("fx{}", k + 1), 2, ins, node)?);
     }
 
-    // L3: matrices.
-    let mut mtx_ins: Vec<Port> = (0..BUSES).map(|b| bus_port(b, tap::POST)).collect();
-    mtx_ins.extend([
-        Port::node(main, stereo_tap::POST_L),
-        Port::node(main, stereo_tap::POST_R),
-        Port::node(mc, tap::POST),
-    ]);
+    // L3: matrices (taps IN..POST of busses, main LR, M/C).
+    let mut mtx_ins: Vec<Port> = Vec::new();
+    for b in 0..BUSES {
+        mtx_ins.extend((0..MTX_TAPS as u32).map(|t| bus_port(b, t)));
+    }
+    mtx_ins.extend((0..tap::STEREO_COUNT).map(|o| Port::node(main, o)));
+    mtx_ins.extend((0..MTX_TAPS as u32).map(|t| Port::node(mc, t)));
     let mut matrices = Vec::with_capacity(MATRICES);
     for m in 0..MATRICES {
         let sends = vec![(0, 0.0); mtx_ins.len()];
         let name = format!("mtx{}", m + 1);
+        let s = StripRef::Mtx(m as u8);
         matrices.push(strip_node(
-            &mut g,
-            factory,
-            name,
-            StripRef::Mtx(m as u8),
-            &mtx_ins,
-            sends,
-            false,
+            &mut g, factory, name, s, &mtx_ins, sends, false,
         )?);
     }
 
@@ -422,25 +432,35 @@ pub fn build(
             Port::External((EXT_AUX_IN + k) as u32),
         );
     }
-    for i in 0..INPUT_STRIPS {
-        let strip = i as u8;
-        src(
-            Source::Strip { strip, post: false },
-            strip_port(i, tap::PRE),
+    let mono_strips = (0..INPUT_STRIPS)
+        .map(|i| (StripRef::input(i), inputs[i]))
+        .chain(
+            buses
+                .iter()
+                .enumerate()
+                .map(|(b, &n)| (StripRef::Bus(b as u8), n)),
+        )
+        .chain([(StripRef::Mc, mc)])
+        .chain(
+            matrices
+                .iter()
+                .enumerate()
+                .map(|(m, &n)| (StripRef::Mtx(m as u8), n)),
         );
-        src(
-            Source::Strip { strip, post: true },
-            strip_port(i, tap::POST),
-        );
+    for (s, n) in mono_strips {
+        for t in tap::IN..=tap::POST {
+            src(Source::tap(s, t), Port::node(n, t));
+        }
     }
-    for b in 0..BUSES {
-        src(Source::Bus(b as u8), bus_port(b, tap::POST));
-    }
-    src(Source::MainL, Port::node(main, stereo_tap::POST_L));
-    src(Source::MainR, Port::node(main, stereo_tap::POST_R));
-    src(Source::Mc, Port::node(mc, tap::POST));
-    for (m, &n) in matrices.iter().enumerate() {
-        src(Source::Mtx(m as u8), Port::node(n, tap::POST));
+    for t in tap::IN..=tap::POST {
+        for ch in 0..2 {
+            let s = Source::Tap {
+                strip: StripRef::Main,
+                tap: t,
+                ch: ch as u8,
+            };
+            src(s, Port::node(main, tap::stereo(t, ch)));
+        }
     }
     for (k, &n) in fx.iter().enumerate() {
         let slot = k as u8;
@@ -453,14 +473,16 @@ pub fn build(
         .iter_mut()
         .enumerate()
     {
-        *r = find(Source::Strip {
-            strip: k as u8,
-            post: true,
-        });
+        *r = find(Source::tap(StripRef::Ch(k as u8), tap::POST));
     }
-    routes[OUT_LOCAL] = find(Source::MainL);
-    routes[OUT_LOCAL + 1] = find(Source::MainR);
-    routes[OUT_LOCAL + 2] = find(Source::Mc);
+    let main_post = |ch| Source::Tap {
+        strip: StripRef::Main,
+        tap: tap::POST,
+        ch,
+    };
+    routes[OUT_LOCAL] = find(main_post(0));
+    routes[OUT_LOCAL + 1] = find(main_post(1));
+    routes[OUT_LOCAL + 2] = find(Source::tap(StripRef::Mc, tap::POST));
     let output = g.add_node(
         "out",
         NUM_OUTPUTS as u32,
@@ -494,34 +516,44 @@ mod tests {
             INPUT_STRIPS + BUSES + 2 + FX_SLOTS + MATRICES + 1
         );
         assert_eq!(g.num_levels(), 5);
-        assert_eq!(g.level_range(0).len(), INPUT_STRIPS);
+        assert_eq!(
+            g.level_range(0).len(),
+            INPUT_STRIPS + FX_SLOTS - FX_WITH_RETURNS
+        );
         assert_eq!(g.level_range(1).len(), BUSES);
-        assert_eq!(g.level_range(2).len(), 2 + FX_SLOTS);
-        assert_eq!(g.level_range(3).len(), MATRICES);
+        assert_eq!(g.level_range(2).len(), 2);
+        assert_eq!(g.level_range(3).len(), MATRICES + FX_WITH_RETURNS);
         assert_eq!(g.level_range(4).len(), 1);
         for &n in &t.inputs {
             assert_eq!(g.level_of(n), 0);
         }
         assert_eq!(g.level_of(t.main), 2);
-        assert_eq!(g.level_of(t.fx[7]), 2);
+        assert_eq!(g.level_of(t.fx[3]), 3); // reads M/C
+        assert_eq!(g.level_of(t.fx[7]), 0); // insert-only: no inputs
         assert_eq!(g.level_of(t.matrices[0]), 3);
         assert_eq!(g.level_of(t.output), 4);
         assert_eq!(g.name_of(t.inputs[0]), "ch01");
         assert_eq!(g.name_of(t.inputs[32]), "auxin1");
         assert_eq!(g.name_of(t.inputs[47]), "fxrtn4R");
         assert_eq!(g.num_outputs_of(t.output), NUM_OUTPUTS);
+        assert_eq!(g.num_outputs_of(t.main), tap::STEREO_COUNT as usize);
+        assert_eq!(g.num_outputs_of(t.buses[0]), tap::MONO_COUNT as usize);
         assert_eq!(
             g.inputs_of(t.inputs[40]),
             &[Port::External(EXT_FX_RETURN as u32)]
         );
-        assert_eq!(g.inputs_of(t.buses[0]).len(), INPUT_STRIPS * 2);
+        assert_eq!(g.inputs_of(t.buses[0]).len(), INPUT_STRIPS * 7);
         assert_eq!(g.inputs_of(t.main).len(), (INPUT_STRIPS + BUSES) * 2);
 
         // helpers agree with the wiring
         let bus = g.inputs_of(t.buses[3]);
         assert_eq!(
-            bus[Topology::bus_send(5, true) as usize],
-            Port::node(t.inputs[5], tap::POST)
+            bus[Topology::bus_send(5, tap::PRE_EQ) as usize],
+            Port::node(t.inputs[5], tap::PRE_EQ)
+        );
+        assert_eq!(
+            bus[Topology::bus_send(47, tap::R) as usize],
+            Port::node(t.inputs[47], tap::R)
         );
         let main = g.inputs_of(t.main);
         assert_eq!(
@@ -542,17 +574,23 @@ mod tests {
             Port::node(t.inputs[9], tap::POST)
         );
         let mtx = g.inputs_of(t.matrices[5]);
+        assert_eq!(mtx.len(), (BUSES + 3) * MTX_TAPS);
         assert_eq!(
-            mtx[Topology::mtx_send_main().1 as usize],
-            Port::node(t.main, stereo_tap::POST_R)
+            mtx[Topology::mtx_send_main(tap::POST, 1) as usize],
+            Port::node(t.main, tap::stereo(tap::POST, 1))
         );
         assert_eq!(
-            mtx[Topology::mtx_send_mc() as usize],
+            mtx[Topology::mtx_send_mc(tap::IN) as usize],
+            Port::node(t.mc, tap::IN)
+        );
+        assert_eq!(
+            mtx[Topology::mtx_send_bus(4, tap::PRE) as usize],
+            Port::node(t.buses[4], tap::PRE)
+        );
+        let fx = g.inputs_of(t.fx[0]);
+        assert_eq!(
+            fx[Topology::fx_source_mc() as usize],
             Port::node(t.mc, tap::POST)
-        );
-        assert_eq!(
-            mtx[Topology::mtx_send_bus(4) as usize],
-            Port::node(t.buses[4], tap::POST)
         );
         let out = g.inputs_of(t.output);
         assert_eq!(out.len(), t.sources().len());
@@ -565,6 +603,10 @@ mod tests {
         assert_eq!(out[i as usize], Port::node(t.fx[7], 1));
         let i = t.output_source(Source::CardIn(31)).unwrap();
         assert_eq!(out[i as usize], Port::External(31));
+        let i = t
+            .output_source(Source::tap(StripRef::Mtx(5), tap::PRE_EQ))
+            .unwrap();
+        assert_eq!(out[i as usize], Port::node(t.matrices[5], tap::PRE_EQ));
         assert_eq!(t.strip(StripRef::FxRtn(0)), t.inputs[40]);
         assert_eq!(t.strip(StripRef::Mtx(2)), t.matrices[2]);
         for i in 0..INPUT_STRIPS {
