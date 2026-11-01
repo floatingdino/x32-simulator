@@ -37,6 +37,9 @@ Claim order is re-sorted every 64 cycles longest-measured-first (LPT). No alloca
 | 3 | 6 matrices; FX 1-4 | bus/main/M-C taps IN/LC..POST; bus 1-16 POST + M/C POST |
 | 4 | output patch | card/aux in + every strip tap + FX outs -> card out 1-32, local 1-16, aux 1-6 |
 
+(X023 adds an input router at level 0 and turns the output patch into the table-driven output router; the
+levels above shift by one. See `docs/research/routing.md`.)
+
 81 nodes, 48 externals. Decisions:
 
 - **Sum and strip in one node.** Each bus/main/M-C/matrix is one `StripNode` (send sum -> chain -> fader/pan ->
@@ -61,7 +64,8 @@ Claim order is re-sorted every 64 cycles longest-measured-first (LPT). No alloca
   in `strip::block` (0 = node mix params, 1 + slot = slot block), parameter numbers in `strip::param`.
   `params::ParamQueue` is the stand-in pipeline (lock-free MPMC queue, bounded drain, one `Commit` per touched
   node, telemetry ring) that X03A replaces with the store-driven pipeline.
-- `swap.rs` (forked) is ready for X023's routing tables; `OutputPatch` routes are the placeholder.
+- Routing (X023, `docs/research/routing.md`): `routing::InputRouter` (new level 0, ch/aux strips move to level 1)
+  and `routing::OutputRouter` (replaces the placeholder `OutputPatch`) run tables handed over with `swap.rs`.
 
 ## Measurements (M-series Mac, release bench `cargo bench -p x32-engine --bench console`)
 
