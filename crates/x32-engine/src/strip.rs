@@ -1,0 +1,882 @@
+//! Strip processing skeleton: the [`StripBlock`] trait that the DSP tasks implement, the
+//! [`StripChain`] that runs them in X32 processing order, and the [`StripNode`] graph processor
+//! (send sum -> chain -> fader/mute -> pan) used for every input, bus, main, M/C and matrix
+//! strip.
+//!
+//! # Where later tasks slot in
+//!
+//! | slot | input strips (ch / aux / fxrtn) | bus / main / M/C / matrix | task |
+//! |---|---|---|---|
+//! | [`Slot::Input`] | preamp/trim, polarity, low cut, delay | (trim, if any) | X031 |
+//! | [`Slot::Gate`] | gate / expander / ducker | unused (bypass) | X032 |
+//! | [`Slot::Dyn`] | compressor / expander | compressor / expander | X034, X037 |
+//! | [`Slot::Eq`] | 4-band EQ | 6-band EQ | X033, X037 |
+//! | [`Slot::Insert`] | insert FX handle | insert FX handle | X040 |
+//!
+//! The chain order is a permutation ([`StripChain::set_order`]) so X035 can model the dynamics
+//! pre/post-EQ and insert pre/post positions. Fader, mute and pan ([`FaderPan`]) and the send
+//! sum ([`SendSum`]) are placeholders for X036 (taper, pan law, smoothing, send taps); the
+//! node's output taps ([`tap`], [`stereo_tap`]) are what busses, matrices and the output patch
+//! read.
+//!
+//! # Parameter addressing ([`ParamMsg`] `block` / `param`)
+//!
+//! See [`block`] and [`param`]: block [`block::MIX`] holds the node's own parameters (fader,
+//! mute, pan, send gains, routes); block `block::slot(s)` is forwarded to the [`StripBlock`] in
+//! slot `s` (`Set` -> [`StripBlock::set_param`], `Model` -> [`StripBlock::set_model`], `Commit`
+//! -> [`StripBlock::commit`] on every slot). Telemetry from slot `s` is tagged
+//! `block::slot(s)`.
+//!
+//! Everything a strip needs is allocated when it is built; [`StripBlock::process`] and
+//! [`StripBlock::set_param`] run on RT threads (no allocation, locks, syscalls or logging).
+//! Replacing a block ([`StripChain::replace`]) is a control-thread operation between cycles.
+
+use crate::graph::{InputList, NodeIo, ProcessCtx, Processor};
+use crate::params::{ParamMsg, TelemetryWriter};
+
+/// Number of [`Slot`]s per strip.
+pub const SLOTS: usize = 5;
+
+/// A processing slot of a strip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum Slot {
+    /// Input stage: preamp/trim, polarity, low cut, channel delay (X031).
+    Input = 0,
+    /// Gate (X032).
+    Gate = 1,
+    /// Dynamics (X034 / X037).
+    Dyn = 2,
+    /// EQ (X033 / X037).
+    Eq = 3,
+    /// Insert FX (X040).
+    Insert = 4,
+}
+
+impl Slot {
+    /// All slots in index order.
+    pub const ALL: [Slot; SLOTS] = [Slot::Input, Slot::Gate, Slot::Dyn, Slot::Eq, Slot::Insert];
+
+    /// Index `0..SLOTS`.
+    #[inline]
+    pub fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// Default (placeholder) processing order; X035 sets the X32 order and its variants.
+/// X32 factory order: input, gate, EQ, dynamics (`dyn/pos` POST), insert (`insert/pos` POST)
+/// (signal-flow.md 3.1). X035 switches the dyn / insert PRE variants with
+/// [`StripChain::set_order`].
+pub const DEFAULT_ORDER: [Slot; SLOTS] =
+    [Slot::Input, Slot::Gate, Slot::Eq, Slot::Dyn, Slot::Insert];
+
+/// The audio a [`StripBlock`] processes in place: one (mono strips) or two (main LR, stereo
+/// FX) channels of `block_size` samples.
+pub struct StripAudio<'a> {
+    left: &'a mut [f32],
+    right: Option<&'a mut [f32]>,
+}
+
+impl<'a> StripAudio<'a> {
+    /// Mono audio.
+    pub fn mono(x: &'a mut [f32]) -> Self {
+        Self {
+            left: x,
+            right: None,
+        }
+    }
+
+    /// Stereo audio (equal lengths).
+    pub fn stereo(l: &'a mut [f32], r: &'a mut [f32]) -> Self {
+        debug_assert_eq!(l.len(), r.len());
+        Self {
+            left: l,
+            right: Some(r),
+        }
+    }
+
+    /// 1 or 2.
+    #[inline]
+    pub fn channels(&self) -> usize {
+        1 + self.right.is_some() as usize
+    }
+
+    /// Samples per channel.
+    #[inline]
+    pub fn frames(&self) -> usize {
+        self.left.len()
+    }
+
+    /// Channel `i` (`0`, or `1` for stereo; panics otherwise).
+    #[inline]
+    pub fn channel(&mut self, i: usize) -> &mut [f32] {
+        match (i, &mut self.right) {
+            (0, _) => self.left,
+            (1, Some(r)) => r,
+            _ => panic!("strip channel out of range"),
+        }
+    }
+
+    /// Both channels at once (`right` is `None` for mono).
+    #[inline]
+    pub fn split(&mut self) -> (&mut [f32], Option<&mut [f32]>) {
+        (self.left, self.right.as_deref_mut())
+    }
+}
+
+/// A DSP block in a strip slot (or an FX slot). Runs on RT threads.
+pub trait StripBlock: Send {
+    /// Process one block in place.
+    fn process(&mut self, ctx: &ProcessCtx, audio: &mut StripAudio<'_>);
+
+    /// Set block parameter `param` to an engineering value (between cycles, RT thread; unknown
+    /// parameters are ignored). Typed parameter sets may be deferred to [`StripBlock::commit`].
+    fn set_param(&mut self, param: u16, value: f32) {
+        let _ = (param, value);
+    }
+
+    /// The block's model / type selector changed (precedes the new model's parameters).
+    fn set_model(&mut self, model: u16) {
+        let _ = model;
+    }
+
+    /// End of this cycle's parameter messages for the node.
+    fn commit(&mut self) {}
+
+    /// Publish telemetry; `block` is the tag to push records with (`block::slot(s)`).
+    fn telemetry(&mut self, block: u8, out: &mut TelemetryWriter<'_>) {
+        let _ = (block, out);
+    }
+
+    /// Processing latency in samples (for alignment, X03x).
+    fn latency(&self) -> usize {
+        0
+    }
+
+    /// Clear internal state (filters, envelopes, delay lines).
+    fn reset(&mut self) {}
+}
+
+/// Unity placeholder block: leaves the audio untouched.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Bypass;
+
+impl StripBlock for Bypass {
+    #[inline]
+    fn process(&mut self, _ctx: &ProcessCtx, _audio: &mut StripAudio<'_>) {}
+}
+
+/// The ordered blocks of one strip.
+pub struct StripChain {
+    blocks: [Box<dyn StripBlock>; SLOTS],
+    order: [Slot; SLOTS],
+}
+
+impl StripChain {
+    /// A chain whose slot `s` holds `make(s)`, in [`DEFAULT_ORDER`].
+    pub fn new(mut make: impl FnMut(Slot) -> Box<dyn StripBlock>) -> Self {
+        Self {
+            blocks: Slot::ALL.map(&mut make),
+            order: DEFAULT_ORDER,
+        }
+    }
+
+    /// All slots [`Bypass`].
+    pub fn bypass() -> Self {
+        Self::new(|_| Box::new(Bypass))
+    }
+
+    /// Current processing order.
+    pub fn order(&self) -> [Slot; SLOTS] {
+        self.order
+    }
+
+    /// Set the processing order; rejected (false) unless it is a permutation of all slots.
+    /// RT-safe.
+    pub fn set_order(&mut self, order: [Slot; SLOTS]) -> bool {
+        let mut seen = [false; SLOTS];
+        for s in order {
+            if std::mem::replace(&mut seen[s.index()], true) {
+                return false;
+            }
+        }
+        self.order = order;
+        true
+    }
+
+    /// The block in slot `s`.
+    pub fn block_mut(&mut self, s: Slot) -> &mut dyn StripBlock {
+        self.blocks[s.index()].as_mut()
+    }
+
+    /// Swap in a new block for slot `s`, returning the old one. Control thread only (the
+    /// caller drops the old block off the RT thread).
+    pub fn replace(&mut self, s: Slot, b: Box<dyn StripBlock>) -> Box<dyn StripBlock> {
+        std::mem::replace(&mut self.blocks[s.index()], b)
+    }
+
+    /// Sum of the blocks' latencies.
+    pub fn latency(&self) -> usize {
+        self.blocks.iter().map(|b| b.latency()).sum()
+    }
+
+    /// Run every slot in order, in place.
+    #[inline]
+    pub fn process(&mut self, ctx: &ProcessCtx, audio: &mut StripAudio<'_>) {
+        self.process_tapped(ctx, audio, |_, _| {});
+    }
+
+    /// As [`StripChain::process`], calling `tap(t, audio)` at the X32 tap points
+    /// (signal-flow.md 3.2), wherever the order puts the slots: [`tap::IN`] after
+    /// [`Slot::Input`], [`tap::PRE_EQ`] immediately before [`Slot::Eq`], [`tap::POST_EQ`]
+    /// immediately after it.
+    #[inline]
+    pub fn process_tapped(
+        &mut self,
+        ctx: &ProcessCtx,
+        audio: &mut StripAudio<'_>,
+        mut tap: impl FnMut(u32, &mut StripAudio<'_>),
+    ) {
+        for s in self.order {
+            if s == Slot::Eq {
+                tap(tap::PRE_EQ, audio);
+            }
+            self.blocks[s.index()].process(ctx, audio);
+            match s {
+                Slot::Input => tap(tap::IN, audio),
+                Slot::Eq => tap(tap::POST_EQ, audio),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Fader / mute / pan placeholder (X036 replaces the laws and adds smoothing): linear fader
+/// gain, hard mute, and a linear balance (centre = unity on both sides).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FaderPan {
+    /// Linear fader gain.
+    pub gain: f32,
+    /// Muted.
+    pub mute: bool,
+    /// `-1.0..=1.0`.
+    pub pan: f32,
+}
+
+impl Default for FaderPan {
+    fn default() -> Self {
+        Self {
+            gain: 1.0,
+            mute: false,
+            pan: 0.0,
+        }
+    }
+}
+
+impl FaderPan {
+    /// Effective post-fader gain.
+    #[inline]
+    pub fn post_gain(&self) -> f32 {
+        if self.mute {
+            0.0
+        } else {
+            self.gain
+        }
+    }
+
+    /// `(left, right)` pan gains (placeholder balance law).
+    #[inline]
+    pub fn pan_gains(&self) -> (f32, f32) {
+        let p = self.pan.clamp(-1.0, 1.0);
+        ((1.0 - p).min(1.0), (1.0 + p).min(1.0))
+    }
+}
+
+/// Gain-weighted sum of a node's inputs into its 1 or 2 channels: input `i` goes to channel
+/// `dest[i]` with linear gain `gain[i]`. Zero-gain inputs cost nothing (sends that are off).
+#[derive(Debug, Clone)]
+pub struct SendSum {
+    gain: Box<[f32]>,
+    dest: Box<[u8]>,
+}
+
+impl SendSum {
+    /// `inputs` entries of `(dest channel, initial gain)`.
+    pub fn new(inputs: impl IntoIterator<Item = (u8, f32)>) -> Self {
+        let (dest, gain): (Vec<u8>, Vec<f32>) = inputs.into_iter().unzip();
+        Self {
+            gain: gain.into(),
+            dest: dest.into(),
+        }
+    }
+
+    /// Number of inputs.
+    pub fn len(&self) -> usize {
+        self.gain.len()
+    }
+
+    /// True if there are no inputs.
+    pub fn is_empty(&self) -> bool {
+        self.gain.is_empty()
+    }
+
+    /// Gain of input `i`.
+    pub fn gain(&self, i: usize) -> f32 {
+        self.gain[i]
+    }
+
+    /// Set the gain of input `i` (false if out of range or not finite).
+    pub fn set_gain(&mut self, i: usize, g: f32) -> bool {
+        match self.gain.get_mut(i) {
+            Some(x) if g.is_finite() => {
+                *x = g;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Sum `ins` into `outs[dest]`, overwriting them.
+    #[inline]
+    pub fn run(&self, ins: InputList<'_>, outs: &mut [&mut [f32]]) {
+        let mut written = [false; 2];
+        for (i, (&g, &d)) in self.gain.iter().zip(self.dest.iter()).enumerate() {
+            if g == 0.0 {
+                continue;
+            }
+            let (d, x) = (d as usize, ins.get(i));
+            let o = &mut *outs[d];
+            if written[d] {
+                for (o, &x) in o.iter_mut().zip(x) {
+                    *o += g * x;
+                }
+            } else if g == 1.0 {
+                o.copy_from_slice(x);
+            } else {
+                for (o, &x) in o.iter_mut().zip(x) {
+                    *o = g * x;
+                }
+            }
+            written[d] = true;
+        }
+        for (o, w) in outs.iter_mut().zip(written) {
+            if !w {
+                o.fill(0.0);
+            }
+        }
+    }
+}
+
+/// [`ParamMsg`] block numbers in strip, FX and output-patch nodes.
+pub mod block {
+    use super::Slot;
+
+    /// The node's own parameters ([`super::param`]).
+    pub const MIX: u8 = 0;
+    /// FX node: the effect block.
+    pub const FX_EFFECT: u8 = 1;
+
+    /// Block number of strip slot `s`.
+    pub const fn slot(s: Slot) -> u8 {
+        1 + s as u8
+    }
+
+    /// Strip slot of block number `b`, if it is one.
+    pub fn to_slot(b: u8) -> Option<Slot> {
+        Slot::ALL.get((b as usize).checked_sub(1)?).copied()
+    }
+}
+
+/// Parameter numbers in block [`block::MIX`].
+pub mod param {
+    /// Strip: fader, linear gain.
+    pub const FADER: u16 = 0;
+    /// Strip: mute (`>= 0.5` mutes).
+    pub const MUTE: u16 = 1;
+    /// Strip: pan / balance `-1..=1`.
+    pub const PAN: u16 = 2;
+    /// Strip: linear gain of send-sum input `n` is parameter `SEND + n`.
+    pub const SEND: u16 = 16;
+    /// FX node / output patch: output `n` (FX: 0 = L, 1 = R) takes node input `value`
+    /// (`value < 0`: silence) is parameter `ROUTE + n`.
+    pub const ROUTE: u16 = 0;
+}
+
+/// Output taps of a [`StripNode`], named as on the console (signal-flow.md 3.2). Mono strips
+/// output the taps in this order; the stereo main LR outputs channel `c` of tap `t` (`t <=
+/// POST`) at [`tap::stereo`]`(t, c)`. The `+M` (mute-following) output variants are derived by
+/// the output patch (X023).
+pub mod tap {
+    /// `IN/LC`: after the input stage (trim, polarity, low cut); for bus/main/matrix the sum.
+    pub const IN: u32 = 0;
+    /// `<-EQ`: immediately before the EQ (after gate, PRE insert, PRE dyn).
+    pub const PRE_EQ: u32 = 1;
+    /// `EQ->`: immediately after the EQ.
+    pub const POST_EQ: u32 = 2;
+    /// `PRE`: after the whole chain, pre-mute, pre-fader.
+    pub const PRE: u32 = 3;
+    /// `POST`: post mute and fader (M/C send source).
+    pub const POST: u32 = 4;
+    /// POST through the pan, left (LR assign, `GRP` sends). Mono strips only.
+    pub const L: u32 = 5;
+    /// POST through the pan, right. Mono strips only.
+    pub const R: u32 = 6;
+    /// Outputs of a mono strip.
+    pub const MONO_COUNT: u32 = 7;
+    /// Taps per channel of the stereo strip (`IN..=POST`).
+    pub const STEREO_TAPS: u32 = 5;
+    /// Outputs of the stereo strip.
+    pub const STEREO_COUNT: u32 = 2 * STEREO_TAPS;
+
+    /// Output index of channel `ch` (0 = L, 1 = R) of tap `t` (`IN..=POST`) on the stereo strip.
+    pub const fn stereo(t: u32, ch: u32) -> u32 {
+        2 * t + ch
+    }
+}
+
+/// Graph processor for one strip: [`SendSum`] -> [`StripChain`] -> [`FaderPan`] -> taps.
+///
+/// Mono strips (input channels, busses, M/C, matrices) and the stereo main LR output the
+/// [`tap`]s. Parameters: see [`block`] / [`param`].
+pub struct StripNode {
+    /// Input sum (sources / sends).
+    pub sum: SendSum,
+    /// Processing blocks.
+    pub chain: StripChain,
+    /// Fader, mute, pan.
+    pub fader: FaderPan,
+    stereo: bool,
+}
+
+impl StripNode {
+    /// A strip with `sum` feeding `chain`; `stereo` selects the main-LR tap layout.
+    pub fn new(sum: SendSum, chain: StripChain, stereo: bool) -> Self {
+        Self {
+            sum,
+            chain,
+            fader: FaderPan::default(),
+            stereo,
+        }
+    }
+
+    /// Number of output channels for the mono or stereo layout.
+    pub const fn outputs(stereo: bool) -> u32 {
+        if stereo {
+            tap::STEREO_COUNT
+        } else {
+            tap::MONO_COUNT
+        }
+    }
+
+    /// True for the main-LR layout.
+    pub fn is_stereo(&self) -> bool {
+        self.stereo
+    }
+}
+
+impl Processor for StripNode {
+    #[inline]
+    fn process(&mut self, ctx: &ProcessCtx, io: &mut NodeIo<'_>) {
+        let n = io.block_size();
+        let ins = io.inputs();
+        let all = io.outputs();
+        let (gl, gr) = self.fader.pan_gains();
+        let g = self.fader.post_gain();
+        if self.stereo {
+            let (taps, rest) = all.split_at_mut(6 * n);
+            let (pre_l, rest) = rest.split_at_mut(n);
+            let (pre_r, rest) = rest.split_at_mut(n);
+            let (post_l, post_r) = rest.split_at_mut(n);
+            self.sum.run(ins, &mut [&mut *pre_l, &mut *pre_r]);
+            self.chain
+                .process_tapped(ctx, &mut StripAudio::stereo(pre_l, pre_r), |t, a| {
+                    for c in 0..2 {
+                        let o = tap::stereo(t, c) as usize * n;
+                        taps[o..o + n].copy_from_slice(a.channel(c as usize));
+                    }
+                });
+            let (gl, gr) = (g * gl, g * gr);
+            for i in 0..n {
+                post_l[i] = gl * pre_l[i];
+                post_r[i] = gr * pre_r[i];
+            }
+        } else {
+            let (taps, rest) = all.split_at_mut(3 * n);
+            let (pre, rest) = rest.split_at_mut(n);
+            let (post, rest) = rest.split_at_mut(n);
+            let (l, r) = rest.split_at_mut(n);
+            self.sum.run(ins, &mut [&mut *pre]);
+            self.chain
+                .process_tapped(ctx, &mut StripAudio::mono(pre), |t, a| {
+                    let o = t as usize * n;
+                    taps[o..o + n].copy_from_slice(a.channel(0));
+                });
+            for i in 0..n {
+                let p = g * pre[i];
+                post[i] = p;
+                l[i] = gl * p;
+                r[i] = gr * p;
+            }
+        }
+    }
+
+    fn set_param(&mut self, msg: &ParamMsg) {
+        match *msg {
+            ParamMsg::Set {
+                block: block::MIX,
+                param: p,
+                value,
+            } => match p {
+                param::FADER if value.is_finite() => self.fader.gain = value,
+                param::MUTE => self.fader.mute = value >= 0.5,
+                param::PAN if value.is_finite() => self.fader.pan = value.clamp(-1.0, 1.0),
+                p if p >= param::SEND => {
+                    self.sum.set_gain((p - param::SEND) as usize, value);
+                }
+                _ => {}
+            },
+            ParamMsg::Set {
+                block,
+                param,
+                value,
+            } => {
+                if let Some(s) = block::to_slot(block) {
+                    self.chain.block_mut(s).set_param(param, value);
+                }
+            }
+            ParamMsg::Model { block, model } => {
+                if let Some(s) = block::to_slot(block) {
+                    self.chain.block_mut(s).set_model(model);
+                }
+            }
+            ParamMsg::Commit => {
+                for s in Slot::ALL {
+                    self.chain.block_mut(s).commit();
+                }
+            }
+        }
+    }
+
+    fn telemetry(&mut self, out: &mut TelemetryWriter<'_>) {
+        for s in Slot::ALL {
+            self.chain.block_mut(s).telemetry(block::slot(s), out);
+        }
+    }
+}
+
+/// Graph processor for an FX slot: selects a stereo source among its inputs
+/// ([`param::ROUTE`] `+ 0` = left, `+ 1` = right in block [`block::MIX`]) and runs the slot's
+/// effect block (X040; block [`block::FX_EFFECT`]) in place. Outputs: L, R.
+pub struct FxNode {
+    /// Input index per side (`None`: silence).
+    pub source: [Option<u16>; 2],
+    /// The effect.
+    pub effect: Box<dyn StripBlock>,
+}
+
+impl Processor for FxNode {
+    #[inline]
+    fn process(&mut self, ctx: &ProcessCtx, io: &mut NodeIo<'_>) {
+        let n = io.block_size();
+        let ins = io.inputs();
+        let (l, r) = io.outputs().split_at_mut(n);
+        for (o, src) in [&mut *l, &mut *r].into_iter().zip(self.source) {
+            match src {
+                Some(i) if (i as usize) < ins.len() => o.copy_from_slice(ins.get(i as usize)),
+                _ => o.fill(0.0),
+            }
+        }
+        self.effect.process(ctx, &mut StripAudio::stereo(l, r));
+    }
+
+    fn set_param(&mut self, msg: &ParamMsg) {
+        match *msg {
+            ParamMsg::Set {
+                block: block::MIX,
+                param,
+                value,
+            } => {
+                if let Some(s) = self
+                    .source
+                    .get_mut(param.wrapping_sub(param::ROUTE) as usize)
+                {
+                    *s = route_value(value);
+                }
+            }
+            ParamMsg::Set {
+                block: block::FX_EFFECT,
+                param,
+                value,
+            } => self.effect.set_param(param, value),
+            ParamMsg::Model {
+                block: block::FX_EFFECT,
+                model,
+            } => self.effect.set_model(model),
+            ParamMsg::Commit => self.effect.commit(),
+            _ => {}
+        }
+    }
+
+    fn telemetry(&mut self, out: &mut TelemetryWriter<'_>) {
+        self.effect.telemetry(block::FX_EFFECT, out);
+    }
+}
+
+/// `value < 0` (or not finite) = silence, else the input index.
+fn route_value(v: f32) -> Option<u16> {
+    (v.is_finite() && v >= 0.0 && v <= u16::MAX as f32).then_some(v as u16)
+}
+
+/// Graph processor for the output patch: output `j` copies input `routes[j]` (or silence).
+/// Placeholder for X023's routing tables; [`param::ROUTE`] `+ j` re-patches output `j`.
+pub struct OutputPatch {
+    routes: Box<[Option<u16>]>,
+}
+
+impl OutputPatch {
+    /// A patch with these routes (one per output).
+    pub fn new(routes: impl Into<Box<[Option<u16>]>>) -> Self {
+        Self {
+            routes: routes.into(),
+        }
+    }
+
+    /// Route of output `j`.
+    pub fn route(&self, j: usize) -> Option<u16> {
+        self.routes.get(j).copied().flatten()
+    }
+}
+
+impl Processor for OutputPatch {
+    #[inline]
+    fn process(&mut self, _ctx: &ProcessCtx, io: &mut NodeIo<'_>) {
+        let ins = io.inputs();
+        for j in 0..io.num_outputs() {
+            let o = io.output(j);
+            match self.routes.get(j).copied().flatten() {
+                Some(i) if (i as usize) < ins.len() => o.copy_from_slice(ins.get(i as usize)),
+                _ => o.fill(0.0),
+            }
+        }
+    }
+
+    fn set_param(&mut self, msg: &ParamMsg) {
+        if let ParamMsg::Set {
+            block: block::MIX,
+            param,
+            value,
+        } = *msg
+        {
+            if let Some(r) = self
+                .routes
+                .get_mut(param.wrapping_sub(param::ROUTE) as usize)
+            {
+                *r = route_value(value);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{GraphBuilder, Port};
+
+    /// Multiplies by a gain set through parameter 0.
+    struct Gain(f32);
+    impl StripBlock for Gain {
+        fn process(&mut self, _: &ProcessCtx, a: &mut StripAudio<'_>) {
+            for c in 0..a.channels() {
+                a.channel(c).iter_mut().for_each(|x| *x *= self.0);
+            }
+        }
+        fn set_param(&mut self, i: u16, v: f32) {
+            if i == 0 {
+                self.0 = v;
+            }
+        }
+    }
+
+    /// Adds a constant set at build time (to observe slot order).
+    struct Add(f32);
+    impl StripBlock for Add {
+        fn process(&mut self, _: &ProcessCtx, a: &mut StripAudio<'_>) {
+            a.channel(0).iter_mut().for_each(|x| *x += self.0);
+        }
+    }
+
+    fn mix(p: u16, value: f32) -> ParamMsg {
+        ParamMsg::Set {
+            block: block::MIX,
+            param: p,
+            value,
+        }
+    }
+
+    #[test]
+    fn block_numbers_round_trip() {
+        for s in Slot::ALL {
+            assert_eq!(block::to_slot(block::slot(s)), Some(s));
+        }
+        assert_eq!(block::to_slot(block::MIX), None);
+        assert_eq!(block::to_slot(6), None);
+    }
+
+    fn run(node: StripNode, ext: &[f32], n_in: usize) -> (crate::Engine, crate::NodeId) {
+        let mut g = GraphBuilder::new(4, 48_000.0, n_in as u32);
+        let ins: Vec<Port> = (0..n_in).map(|i| Port::External(i as u32)).collect();
+        let id = g
+            .add_node("s", StripNode::outputs(node.is_stereo()), &ins, node)
+            .unwrap();
+        let mut e = crate::Engine::new(
+            g.build().unwrap(),
+            crate::EngineConfig {
+                workers: 0,
+                ..Default::default()
+            },
+        );
+        for (i, &v) in ext.iter().enumerate() {
+            e.external_mut(i).fill(v);
+        }
+        e.process_cycle();
+        (e, id)
+    }
+
+    #[test]
+    fn mono_strip_taps_and_params() {
+        let chain = StripChain::new(|s| match s {
+            Slot::Gate => Box::new(Gain(2.0)),
+            Slot::Eq => Box::new(Add(1.0)),
+            _ => Box::new(Bypass),
+        });
+        let node = StripNode::new(SendSum::new([(0, 1.0), (0, 0.5)]), chain, false);
+        let (mut e, id) = run(node, &[1.0, 4.0], 2);
+        // (1 + 0.5*4) * 2 (gate) + 1 (eq) = 7
+        assert_eq!(e.port(Port::node(id, tap::IN)), &[3.0; 4]);
+        assert_eq!(e.port(Port::node(id, tap::PRE_EQ)), &[6.0; 4]);
+        assert_eq!(e.port(Port::node(id, tap::POST_EQ)), &[7.0; 4]);
+        assert_eq!(e.port(Port::node(id, tap::PRE)), &[7.0; 4]);
+        assert_eq!(e.port(Port::node(id, tap::POST)), &[7.0; 4]);
+        assert_eq!(e.port(Port::node(id, tap::L)), &[7.0; 4]);
+
+        let p = e.processor_mut(id);
+        p.set_param(&mix(param::FADER, 0.5));
+        p.set_param(&mix(param::PAN, 1.0));
+        p.set_param(&mix(param::SEND + 1, 0.0));
+        p.set_param(&mix(param::SEND + 2, 9.0)); // out of range: ignored
+        p.set_param(&ParamMsg::Set {
+            block: block::slot(Slot::Gate),
+            param: 0,
+            value: 3.0,
+        });
+        p.set_param(&ParamMsg::Set {
+            block: 99,
+            param: 0,
+            value: 3.0,
+        });
+        p.set_param(&ParamMsg::Commit);
+        e.process_cycle();
+        // 1 * 3 + 1 = 4 pre; post 2; pan hard right: L 0, R 2
+        assert_eq!(e.port(Port::node(id, tap::PRE)), &[4.0; 4]);
+        assert_eq!(e.port(Port::node(id, tap::POST)), &[2.0; 4]);
+        assert_eq!(e.port(Port::node(id, tap::L)), &[0.0; 4]);
+        assert_eq!(e.port(Port::node(id, tap::R)), &[2.0; 4]);
+        e.processor_mut(id).set_param(&mix(param::MUTE, 1.0));
+        e.process_cycle();
+        assert_eq!(e.port(Port::node(id, tap::POST)), &[0.0; 4]);
+        assert_eq!(e.port(Port::node(id, tap::PRE)), &[4.0; 4]);
+    }
+
+    #[test]
+    fn stereo_strip_sums_by_destination() {
+        let node = StripNode::new(
+            SendSum::new([(0, 1.0), (1, 1.0), (0, 0.5), (1, 0.0)]),
+            StripChain::bypass(),
+            true,
+        );
+        let (e, id) = run(node, &[1.0, 2.0, 2.0, 9.0], 4);
+        assert_eq!(e.port(Port::node(id, tap::stereo(tap::PRE, 0))), &[2.0; 4]);
+        assert_eq!(e.port(Port::node(id, tap::stereo(tap::PRE, 1))), &[2.0; 4]);
+        assert_eq!(e.port(Port::node(id, tap::stereo(tap::POST, 1))), &[2.0; 4]);
+        // no active input -> silence
+        let node = StripNode::new(SendSum::new([(0, 0.0)]), StripChain::bypass(), false);
+        let (e, id) = run(node, &[5.0], 1);
+        assert_eq!(e.port(Port::node(id, tap::PRE)), &[0.0; 4]);
+    }
+
+    #[test]
+    fn chain_order_is_a_permutation() {
+        let mut c = StripChain::new(|s| match s {
+            Slot::Gate => Box::new(Gain(2.0)),
+            Slot::Eq => Box::new(Add(1.0)),
+            _ => Box::new(Bypass),
+        });
+        let ctx = ProcessCtx {
+            cycle: 1,
+            block_size: 2,
+            sample_rate: 48_000.0,
+        };
+        let mut x = [1.0f32; 2];
+        c.process(&ctx, &mut StripAudio::mono(&mut x));
+        assert_eq!(x, [3.0; 2]); // gate then eq
+        assert!(!c.set_order([Slot::Eq; SLOTS]));
+        assert!(c.set_order([Slot::Eq, Slot::Input, Slot::Gate, Slot::Dyn, Slot::Insert]));
+        let mut x = [1.0f32; 2];
+        c.process(&ctx, &mut StripAudio::mono(&mut x));
+        assert_eq!(x, [4.0; 2]); // eq then gate
+        let old = c.replace(Slot::Eq, Box::new(Bypass));
+        drop(old);
+        assert_eq!(c.latency(), 0);
+    }
+
+    #[test]
+    fn fx_and_output_patch_route() {
+        let mut g = GraphBuilder::new(4, 48_000.0, 3);
+        let ins = [Port::External(0), Port::External(1), Port::External(2)];
+        let fx = g
+            .add_node(
+                "fx",
+                2,
+                &ins,
+                FxNode {
+                    source: [Some(0), None],
+                    effect: Box::new(Gain(2.0)),
+                },
+            )
+            .unwrap();
+        let out = g
+            .add_node(
+                "out",
+                3,
+                &[Port::node(fx, 0), Port::node(fx, 1), Port::External(2)],
+                OutputPatch::new(vec![Some(2), Some(0), None]),
+            )
+            .unwrap();
+        let mut e = crate::Engine::new(
+            g.build().unwrap(),
+            crate::EngineConfig {
+                workers: 1,
+                ..Default::default()
+            },
+        );
+        for (i, v) in [1.0, 2.0, 3.0].into_iter().enumerate() {
+            e.external_mut(i).fill(v);
+        }
+        e.process_cycle();
+        assert_eq!(e.port(Port::node(fx, 0)), &[2.0; 4]);
+        assert_eq!(e.port(Port::node(fx, 1)), &[0.0; 4]);
+        assert_eq!(e.port(Port::node(out, 0)), &[3.0; 4]);
+        assert_eq!(e.port(Port::node(out, 1)), &[2.0; 4]);
+        assert_eq!(e.port(Port::node(out, 2)), &[0.0; 4]);
+        e.processor_mut(fx).set_param(&mix(param::ROUTE + 1, 2.0));
+        e.processor_mut(fx).set_param(&mix(param::ROUTE + 2, 0.0)); // ignored
+        e.processor_mut(out).set_param(&mix(param::ROUTE + 2, 1.0));
+        e.processor_mut(out).set_param(&mix(param::ROUTE, -1.0));
+        e.processor_mut(out).set_param(&mix(param::ROUTE + 3, 0.0)); // ignored
+        e.process_cycle();
+        assert_eq!(e.port(Port::node(fx, 1)), &[6.0; 4]);
+        assert_eq!(e.port(Port::node(out, 0)), &[0.0; 4]);
+        assert_eq!(e.port(Port::node(out, 2)), &[6.0; 4]);
+    }
+}

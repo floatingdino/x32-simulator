@@ -1,33 +1,57 @@
-//! Realtime engine host: processing graph, scheduler, clocks, RT threading and statistics.
+//! Realtime engine host and the X32 processing graph: graph, parallel scheduler, clocks, RT
+//! threading, statistics, strip/bus skeleton, parameter + telemetry plumbing.
 //!
-//! Forked from wing-simulator wing-engine @ 957b406 (console-agnostic RT parts only: the Wing
-//! mix graph, routing, parameter pipeline, FX rack, metering, RTA and model-slot probe were not
-//! forked; the X32 equivalents are built in later tasks).
+//! Forked from wing-simulator wing-engine @ 957b406 (console-agnostic RT parts: graph, sched,
+//! rt, clock, stats, latency, dummy; X021 restored the `Processor::set_param` / `telemetry`
+//! hooks and forked `params` (ParamMsg, telemetry), wing-model `queue.rs` and
+//! `routing/swap.rs`). The X32 topology, strip skeleton and console are new (X021). Design
+//! notes and measurements: `docs/research/engine.md`.
+//!
+//! # Layers
 //!
 //! * [`graph`]: block-processing graph of [`Processor`] nodes with fixed, preallocated planar
-//!   `f32` buffers, organised into dependency levels.
+//!   `f32` buffers, organised into dependency levels (a node's level is one more than its
+//!   deepest input).
 //! * [`sched`]: the [`Engine`]: one driver thread (the caller) plus `N` workers that claim nodes
-//!   per level with epoch-tagged atomic counters and meet at spin-then-park level barriers. No
-//!   rayon, locks or allocation on the audio path.
-//! * [`latency`]: RT-safe delay lines and latency-alignment pads ([`latency::TapLine`],
-//!   [`latency::LatencyPad`], [`latency::StripAlign`]).
-//! * [`dummy`]: synthetic workloads and a dummy scene for tests and benches.
-//! * [`rt`]: macOS time-constraint policy and `os_workgroup` membership.
-//! * [`clock`]: [`LiveClock`] (external callback) and [`OfflineClock`] (free-running).
-//! * [`stats`]: per-cycle duration, load and xrun counters, readable lock-free.
+//!   per level with epoch-tagged atomic counters (CAS) and meet at spin-then-park level
+//!   barriers (`os_sync_wait_on_address`). Workers optionally run with the time-constraint
+//!   policy and join an `os_workgroup` ([`EngineConfig::workgroup`]). Level claim order is
+//!   longest-measured-first. No rayon, locks or allocation on the audio path.
+//! * [`topology`]: the X32 DAG: 48 input strips (L0) -> 16 busses (L1) -> main LR, M/C, 8 FX
+//!   (L2) -> 6 matrices (L3) -> output patch (L4); FX 1-4 return one block late.
+//! * [`strip`]: [`strip::StripBlock`] (the trait DSP tasks X031-X037 / X040 implement),
+//!   [`strip::StripChain`] (slots in a settable order), [`strip::StripNode`] (send sum -> chain
+//!   -> fader/pan -> taps), FX and output-patch nodes. Blocks are created by a
+//!   [`topology::BlockFactory`] at build time.
+//! * [`params`]: [`params::ParamMsg`] (`Set` / `Model` / `Commit`) delivered through
+//!   [`Processor::set_param`], telemetry through [`Processor::telemetry`], and
+//!   [`params::ParamQueue`], a minimal lock-free stand-in pipeline until X03A.
+//! * [`console`]: [`console::Console`]: graph + engine + per-cycle card I/O contract (used by the
+//!   `x32-sim` daemon's driver and dummy-clock loops).
+//! * [`latency`], [`dummy`] (synthetic loads), [`rt`] (time-constraint policy, workgroups),
+//!   [`clock`] ([`LiveClock`], [`OfflineClock`]), [`stats`], [`queue`] (bounded MPMC ring),
+//!   [`swap`] (lock-free table hand-over for routing tables).
 
 pub mod clock;
+pub mod console;
 pub mod dummy;
 pub mod graph;
 pub mod latency;
+pub mod params;
+pub mod queue;
 pub mod rt;
 pub mod sched;
 pub mod stats;
+pub mod strip;
+pub mod swap;
+pub mod topology;
 
 pub use clock::{Clock, CycleIo, Inputs, LiveClock, OfflineClock, Outputs};
+pub use console::{Console, ConsoleConfig};
 pub use graph::{
     Graph, GraphBuilder, GraphError, InputList, NodeId, NodeIo, Port, ProcessCtx, Processor,
 };
+pub use params::{ParamMsg, TelemetryWriter};
 pub use rt::{RawWorkgroup, RtError, TimeConstraint, WorkgroupMembership};
 pub use sched::{Engine, EngineConfig};
 pub use stats::{StatsHandle, StatsSnapshot};

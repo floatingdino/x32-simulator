@@ -515,6 +515,11 @@ dependencies = [
 [[package]]
 name = "x32-sim"
 version = "0.1.0"
+dependencies = [
+ "libc",
+ "x32-engine",
+ "x32-shm",
+]
 
 [[package]]
 name = "zerocopy"

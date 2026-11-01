@@ -68,6 +68,14 @@ pub struct ProcessCtx {
 pub trait Processor: Send {
     /// Process one block: read `io.input(i)`, write every `io.output(j)`.
     fn process(&mut self, ctx: &ProcessCtx, io: &mut NodeIo<'_>);
+
+    /// Apply a parameter message from the control->RT pipeline ([`crate::params`]). Called on
+    /// the driver thread between cycles; must be RT-safe. Default: ignore.
+    fn set_param(&mut self, _msg: &crate::params::ParamMsg) {}
+
+    /// Publish RT->control telemetry (gain reduction, ...). Called on the driver thread between
+    /// cycles for nodes registered as telemetry sources; must be RT-safe. Default: nothing.
+    fn telemetry(&mut self, _out: &mut crate::params::TelemetryWriter<'_>) {}
 }
 
 impl<F: FnMut(&ProcessCtx, &mut NodeIo<'_>) + Send> Processor for F {
@@ -75,7 +83,6 @@ impl<F: FnMut(&ProcessCtx, &mut NodeIo<'_>) + Send> Processor for F {
         self(ctx, io)
     }
 }
-
 /// Borrowed view of one node's input and output channels for one block.
 pub struct NodeIo<'a> {
     inputs: &'a [*const f32],
@@ -459,7 +466,7 @@ impl Graph {
         inv.into_iter()
     }
 
-    fn port_ptr(&self, p: Port) -> *mut f32 {
+    pub(crate) fn port_ptr(&self, p: Port) -> *mut f32 {
         let base = self.base;
         let off = match p {
             Port::External(ch) => {
