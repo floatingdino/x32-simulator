@@ -62,3 +62,19 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
   memory matters, MODD could run one mono line (both sides share Time x Factor) to bring the slot arena to 1.55 MB;
   (3) docs/research/fx-framework.md section 6 memory note could list the combos (left unedited to keep merges small).
 - 2026-11-01 coordinator: merged a598ac4; debug make check fails drv_generic/modd_generic click bound -> sent back for fix (in progress).
+- 2026-11-01 agent-X041g: fix for main red after the X041g merge (~20 harness click failures across fx_combo, fx_delay,
+  fx_filtpitch, fx_modulation, fx_reverb, fx_vintage; debug and release alike). Cause: not the shared-module
+  changes but `harness::switch_partner`, which prefers an unimplemented (pass-through stub) partner type. The six
+  combos were the last stubs, so with X041g every type's click check switches from a real type instead (FX 1-4:
+  HALL). An inserted slot passes the **dry** input between the old type's fade-out and the new type's fade-in
+  (fx-framework.md section 6), and with a wet-only or mostly-wet partner that dry passage is louder than both steady
+  states, which `click_excess` did not allow (D/RV: max step 0.0030 = the dry sine's own slope, in the dry
+  window; identical with and without any model change). Fix: `harness::click_excess_via_dry` (the dry input is
+  a third steady state: bound = largest step of before / after / dry + the steeper of the before->dry and
+  dry->after crossfade slopes + CLICK; never below the old bound) used by `click_free_switch`; unit test shows it
+  accepts silence -> dry -> quarter fades and still flags a hard cut. Also a real model fix found on the way:
+  `Combo` now fades its effects' input in over `INPUT_ONSET_S` (10 ms) after a reset (dry path untouched), so a
+  switch onto a running signal is not repeated as a step by the delay seconds later
+  (`a_reset_onto_a_running_signal_echoes_no_step`: 0.25 step without, < 2x sine slope with); test `render` adds a
+  silent pre-roll. `cargo test --workspace` (debug) and `--release -- --include-ignored`, `--no-fail-fast`: all
+  pass; fmt and clippy clean.

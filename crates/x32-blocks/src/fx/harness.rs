@@ -544,7 +544,9 @@ pub fn drive(
 }
 
 /// (f) Switch an inserted slot from another type to `t` and back on a 100 Hz sine (-12 dBFS),
-/// every parameter at its [`busy_value`]: [`click_excess`] <= 0 at both switches.
+/// every parameter at its [`busy_value`]: [`click_excess_via_dry`] <= 0 at both switches (an
+/// inserted slot passes the dry signal between the two types' fades, docs/research/fx-framework.md
+/// section 6, so the dry signal is a third steady state of the switch).
 pub fn click_free_switch(t: u16) {
     let spec = TypeSpec::by_number(t).unwrap();
     let (slot, other) = switch_partner(t);
@@ -553,6 +555,7 @@ pub fn click_free_switch(t: u16) {
     let sel = 1 + 2 * slot as u16;
     let sig = |i: usize| 0.25 * (2.0 * std::f32::consts::PI * 100.0 * i as f32 / FS as f32).sin();
     let mut y = Vec::new();
+    let dry: Vec<f32> = (0..280 * BLOCK).map(sig).collect();
     // other until block 40, t at 40, other again at 160
     let plan = [(0, other), (40, t), (160, other)];
     drive(
@@ -570,13 +573,47 @@ pub fn click_free_switch(t: u16) {
     // fade out, one service block, fade in (+ margin)
     let window = 2 * (super::rack::XFADE_S * FS) as usize + 4 * BLOCK;
     for sw in [40usize, 160] {
-        let excess = click_excess(&y, sw * BLOCK, 30 * BLOCK, fade, window);
+        let excess = click_excess_via_dry(&y, &dry, sw * BLOCK, 30 * BLOCK, fade, window);
         assert!(
             excess <= 0.0,
             "{}: click at the switch (block {sw}): step exceeds the bound by {excess}",
             spec.token
         );
     }
+}
+
+/// [`click_excess`] for a switch that passes through `dry` (the insert's input) between the two
+/// steady states, as a rack type switch on an insert does: the bound takes the largest step of
+/// the steady windows and of `dry` over the switch window, plus the slope of the steeper of the two
+/// crossfades (before -> dry, dry -> after), plus [`CLICK`]. Before X041l every type had a
+/// pass-through stub partner, so the dry passage was never louder than both sides; switching
+/// from a wet-only reverb to a mostly-wet combination it is (X041g). `<= 0`: no click.
+pub fn click_excess_via_dry(
+    y: &[f32],
+    dry: &[f32],
+    at: usize,
+    steady: usize,
+    fade: usize,
+    window: usize,
+) -> f32 {
+    let step = |s: &[f32], a: usize, b: usize| {
+        let b = b.min(s.len());
+        (a.max(1)..b)
+            .map(|i| (s[i] - s[i - 1]).abs())
+            .fold(0.0f32, f32::max)
+    };
+    let peak = |s: &[f32], a: usize, b: usize| {
+        s[a.min(s.len())..b.min(s.len())]
+            .iter()
+            .fold(0.0f32, |m, v| m.max(v.abs()))
+    };
+    let end = at + window;
+    let (b0, b1) = (at.saturating_sub(steady), at);
+    let (a0, a1) = (end, end + steady);
+    let steps = step(y, b0, b1).max(step(y, a0, a1)).max(step(dry, at, end));
+    let pd = peak(dry, at, end);
+    let slope = (peak(y, b0, b1).max(peak(y, a0, a1)) + pd) / fade as f32;
+    step(y, at, end) - (steps + slope + CLICK)
 }
 
 /// How far the largest sample-to-sample step of `y` in the `window` samples after `at` exceeds
@@ -766,5 +803,28 @@ mod tests {
         let at2 = 8_120; // near a sine peak
         z[at2 + 10..].iter_mut().for_each(|v| *v *= 0.5);
         assert!(click_excess(&z, at2, 1920, fade, 4 * fade) > 0.0);
+        // through dry: silence -> fade to dry -> fade to a quarter of it is no click, a hard cut
+        // from dry to the quarter still is
+        let dry: Vec<f32> = (0..n).map(sine).collect();
+        let w = |i: usize, a: usize| ((i as f32 - a as f32) / fade as f32).clamp(0.0, 1.0);
+        let y: Vec<f32> = (0..n)
+            .map(|i| {
+                let up = w(i, at);
+                let down = w(i, at + 2 * fade);
+                sine(i) * up * (1.0 - 0.75 * down)
+            })
+            .collect();
+        assert!(
+            click_excess(&y, at, 1920, fade, 4 * fade) > 0.0,
+            "dry louder than both"
+        );
+        assert!(click_excess_via_dry(&y, &dry, at, 1920, fade, 4 * fade) <= 0.0);
+        let mut h = y.clone();
+        h[at2 + 10..]
+            .iter_mut()
+            .zip(&dry[at2 + 10..])
+            .for_each(|(v, d)| *v = 0.25 * d);
+        h[at..at2 + 10].copy_from_slice(&dry[at..at2 + 10]);
+        assert!(click_excess_via_dry(&h, &dry, at, 1920, fade, 4 * fade) > 0.0);
     }
 }
