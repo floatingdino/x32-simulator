@@ -7,6 +7,7 @@
 
 use crate::fx::ModelEntry;
 
+pub mod combo; // X041g (family F7: D/RV CR/R FL/R D/CR D/FL MODD)
 pub mod delay; // X041d (family F4: DLY, 3TAP, 4TAP)
 pub mod dynfx; // X041h (family F8: DES DES2 WAVD LIM CMB CMB2)
 pub mod filtpitch; // X041f (family F6: FILT ROTA PAN SUB PIT PIT2)
@@ -63,4 +64,10 @@ pub static MODELS: &[ModelEntry] = &[
     filtpitch::SUB,   // X041f
     filtpitch::PIT,   // X041f
     filtpitch::PIT2,  // X041f
+    combo::DRV,       // X041g
+    combo::CRR,       // X041g
+    combo::FLR,       // X041g
+    combo::DCR,       // X041g
+    combo::DFL,       // X041g
+    combo::MODD,      // X041g
 ];

@@ -2,10 +2,10 @@
 id: X041g
 title: FX family: Combination effects
 stage: S4
-status: todo
-owner: -
+status: in_progress
+owner: agent-X041g
 depends: [X030, X040, X007, X041b, X041d, X041e]
-branch: -
+branch: task/X041g
 ---
 
 ## Goal
@@ -27,3 +27,4 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
 - 2026-11-01 coordinator (from X041d): reuse models/delay.rs delay line + crossfading read head (make crate-public).
 - 2026-11-01 coordinator: reuse models::reverb::core for the chamber in combos and models/delay.rs; use ArenaStorage.
 - 2026-11-01 coordinator (from X041e): build combos on public models::modulation::ModDelayCore (+ reverb::core, delay.rs).
+- 2026-11-01 agent-X041g: started. Plan: `models/combo.rs` one `Combo` model (A effect, B effect fed by `x + xf (A - x)`, balance, mix) over delay.rs `Head`/`Cut`/`Smooth` (now `pub(crate)`, `Head` generic over a `Ring` trait), `ModDelayCore`, `ReverbCore<8>` (WING DEL/REV geometry). Delay lines live in an `ArenaStorage` side by side with the reverb core's (new additive API: `ArenaStorage::attach_at` / `share_owner`, `ReverbCore::attach_arena_at`).
