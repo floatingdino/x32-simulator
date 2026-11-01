@@ -358,6 +358,17 @@ impl Engine {
         self.shared.graph.port(p)
     }
 
+    /// Copy `src` (a port of the last cycle) into external input `ch` for the next cycle
+    /// (one-block feedback, e.g. FX returns). RT-safe.
+    pub fn copy_to_external(&mut self, src: Port, ch: usize) {
+        let g = &self.shared.graph;
+        let s = g.port_ptr(src);
+        let d = g.port_ptr(Port::External(ch as u32));
+        // SAFETY: `&mut self` excludes a running cycle; both pointers address `block_size`
+        // samples inside the arena; `copy` tolerates `src == dst`.
+        unsafe { std::ptr::copy(s, d, g.block_size()) };
+    }
+
     /// Mutable access to a node's processor between cycles.
     pub fn processor_mut(&mut self, id: NodeId) -> &mut dyn Processor {
         // SAFETY: as for `external_mut`.

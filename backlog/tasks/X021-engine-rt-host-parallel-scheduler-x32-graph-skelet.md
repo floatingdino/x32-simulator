@@ -24,3 +24,12 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 agent-X021: started on task/X021 (worktree .claude/worktrees/x021). Plan: `topology` (X32 DAG of
   strip/mix/FX/output-patch nodes), `strip` (StripBlock trait + chain, placeholder unity blocks), `param` (stub
   ParamId + SPSC queue for X03A), `console` (engine + cycle I/O), daemon driver/dummy-clock loops in apps/x32-sim.
+- 2026-11-01 agent-X021: coordinator scope addition (X006 audit) done: restored `Processor::set_param(&ParamMsg)` and
+  `Processor::telemetry(&mut TelemetryWriter)` default hooks (graph.rs, Wing signatures); forked Wing @ 957b406
+  `params/mod.rs` ParamMsg/ProcessorAccess + `params/telemetry.rs` -> x32-engine `params/`, wing-model `queue.rs` ->
+  x32-engine `queue.rs` (x32-model is still a stub; X010 may re-home it), `routing/swap.rs` -> x32-engine `swap.rs`
+  (for X023). `probe.rs` NOT forked: it depends on Wing's `params::strip::ModelSlot`; fork it with X035 as the audit
+  says. Stand-in pipeline `params::ParamQueue` (bounded drain, one Commit per touched node, telemetry poll) until X03A.
+- 2026-11-01 agent-X021: topology.rs (X32 DAG, 81 nodes, 5 levels), strip.rs (StripBlock/StripChain/StripNode/FxNode/
+  OutputPatch, block/param numbering), console.rs (Console::cycle, FX-return one-block feedback), dummy SpinLoad/
+  BiquadLoad. Tests pass. Next: deadline + zero-alloc tests, bench, daemon, docs.

@@ -123,3 +123,65 @@ pub fn scene(
     let main = g.add_node("main", 2, &fx_ports, Sum { gain: 1.0 }).unwrap();
     (g.build().unwrap(), main)
 }
+
+/// Synthetic strip-slot load: busy-waits `ns` nanoseconds per block (deterministic *time*,
+/// independent of optimisation level and CPU frequency; for scheduler deadline tests). Reads
+/// the monotonic clock only (user-space on macOS/Linux, no syscall).
+#[derive(Debug, Clone, Copy)]
+pub struct SpinLoad {
+    /// Busy time per block.
+    pub ns: u64,
+}
+
+impl crate::strip::StripBlock for SpinLoad {
+    fn process(&mut self, _ctx: &ProcessCtx, audio: &mut crate::strip::StripAudio<'_>) {
+        let t = std::time::Instant::now();
+        let mut acc = 0.0f32;
+        while (t.elapsed().as_nanos() as u64) < self.ns {
+            acc += std::hint::black_box(1e-9);
+        }
+        audio.channel(0)[0] += acc * 0.0;
+    }
+}
+
+/// Synthetic strip-slot load: `stages` cascaded biquads per channel, in place (realistic
+/// arithmetic load for benches; ~0.25 µs per stage per 64-sample channel on an M-series P-core
+/// in release).
+pub struct BiquadLoad {
+    stages: usize,
+    state: Vec<[f32; 2]>,
+}
+
+impl BiquadLoad {
+    /// `stages` biquads on each of up to two channels.
+    pub fn new(stages: usize) -> Self {
+        Self {
+            stages,
+            state: vec![[0.0; 2]; stages * 2],
+        }
+    }
+}
+
+impl crate::strip::StripBlock for BiquadLoad {
+    fn process(&mut self, _ctx: &ProcessCtx, audio: &mut crate::strip::StripAudio<'_>) {
+        let (b0, b1, b2, a1, a2) = (0.2f32, 0.4f32, 0.2f32, -0.5f32, 0.3f32);
+        for ch in 0..audio.channels() {
+            let x = audio.channel(ch);
+            for st in &mut self.state[ch * self.stages..(ch + 1) * self.stages] {
+                let [mut s1, mut s2] = *st;
+                for v in x.iter_mut() {
+                    let i = *v;
+                    let y = b0 * i + s1;
+                    s1 = b1 * i - a1 * y + s2;
+                    s2 = b2 * i - a2 * y;
+                    *v = y;
+                }
+                *st = [s1, s2];
+            }
+        }
+    }
+
+    fn reset(&mut self) {
+        self.state.fill([0.0; 2]);
+    }
+}
