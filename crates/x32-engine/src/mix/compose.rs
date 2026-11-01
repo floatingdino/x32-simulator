@@ -119,6 +119,11 @@ pub struct MixLogic {
     dirty: [bool; STRIPS],
     any_dirty: bool,
     shadow: Box<[f32]>,
+    /// Bus / matrix partner node by node id (`u32::MAX`: none): send gains into a bus / matrix
+    /// are mirrored to its odd/even partner's `PAIR_SEND` (linked detection, X037).
+    pair: Box<[u32]>,
+    /// `(buslink, mtxlink)` last emitted as `LINK_PAIR` (`None`: never).
+    links_sent: Option<(u8, u8)>,
 }
 
 impl MixLogic {
@@ -139,7 +144,21 @@ impl MixLogic {
             ty: 0,
             follow: false,
         };
+        let max = nodes
+            .strip
+            .iter()
+            .map(|&n| n as usize + 1)
+            .max()
+            .unwrap_or(0);
+        let mut pair = vec![u32::MAX; max];
+        for (first, count) in [(BUS0, BUSES), (MTX0, MATRICES)] {
+            for k in 0..count {
+                pair[nodes.strip[first + k] as usize] = nodes.strip[first + (k ^ 1)];
+            }
+        }
         Self {
+            pair: pair.into(),
+            links_sent: None,
             nodes,
             strips: Box::new([strip; STRIPS]),
             sends: Box::new([[send; MAX_SENDS]; STRIPS]),
@@ -274,15 +293,40 @@ impl MixLogic {
 
     /// Recompute every dirty strip and call `out(node, param, value)` (block `MIX`) for each gain
     /// that changed since it was last emitted (`force`: every gain of every strip). RT-safe.
+    ///
+    /// Every send gain into a bus / matrix is also emitted to its odd/even partner as
+    /// `PAIR_SEND + n`, and the bus / matrix link flags as `LINK_PAIR` (X037: linked pairs detect
+    /// their dynamics on both sides, `StripNode::with_partner_sum`).
     pub fn flush(&mut self, force: bool, mut out: impl FnMut(u32, u16, f32)) {
         if !self.any_dirty && !force {
             return;
         }
+        // taken out for the duration (an empty boxed slice does not allocate)
+        let pair = std::mem::take(&mut self.pair);
+        let mut out = |node: u32, p: u16, v: f32| {
+            out(node, p, v);
+            if p >= param::SEND {
+                if let Some(&pn) = pair.get(node as usize).filter(|&&n| n != u32::MAX) {
+                    out(pn, param::PAIR_SEND + (p - param::SEND), v);
+                }
+            }
+        };
         for s in 0..STRIPS {
             if force || std::mem::replace(&mut self.dirty[s], false) {
                 self.emit_strip(s, force, &mut out);
             }
         }
+        let links = (self.buslink, self.mtxlink);
+        if force || self.links_sent != Some(links) {
+            for (first, count, bits) in [(BUS0, BUSES, links.0), (MTX0, MATRICES, links.1)] {
+                for k in 0..count {
+                    let on = bits >> (k / 2) & 1;
+                    out(self.nodes.strip[first + k], param::LINK_PAIR, on as f32);
+                }
+            }
+            self.links_sent = Some(links);
+        }
+        self.pair = pair;
         self.dirty = [false; STRIPS];
         self.any_dirty = false;
     }

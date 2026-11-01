@@ -5,8 +5,9 @@
 //! bands). FX are still Bypass (X040).
 //!
 //! * `full`: unlinked channels.
-//! * `full_linked`: all 16 channel pairs stereo-linked (each channel also runs its partner side
-//!   for the shared gate/dyn detection).
+//! * `full_linked`: all 16 channel pairs, 8 bus pairs and 3 matrix pairs stereo-linked (each
+//!   channel / bus / matrix also runs its partner side for the shared gate/dyn detection; busses
+//!   and matrices recompute the partner's send sum, X037).
 //!
 //! The summary prints serial graph work and, per worker count, hot (back to back) and paced (one
 //! cycle per period, RT policy) cycle times as % of the 1.333 ms period.
@@ -78,6 +79,8 @@ fn store(linked: bool) -> Arc<ParamStore> {
     six("/main/m", &mut extra);
     let link = if linked { "ON" } else { "OFF" };
     extra.push(format!("/config/chlink {}", [link; 16].join(" ")));
+    extra.push(format!("/config/buslink {}", [link; 8].join(" ")));
+    extra.push(format!("/config/mtxlink {}", [link; 3].join(" ")));
     extra.push("/config/linkcfg ON ON ON ON".into());
     for l in &extra {
         st.apply_line(l, 0).unwrap_or_else(|e| panic!("{l}: {e}"));
@@ -154,7 +157,7 @@ fn pctl(v: &[f64], p: f64) -> f64 {
 fn summary() {
     let per = PERIOD.as_nanos() as f64;
     println!(
-        "\n== X035 assembled console, full scene (48 kHz / 64, period 1333 us; % of period) =="
+        "\n== X035/X037 assembled console, full scene (48 kHz / 64, period 1333 us; % of period) =="
     );
     for (name, linked) in [("full", false), ("full_linked", true)] {
         let (mut c, _st) = console(linked, 0, false);
