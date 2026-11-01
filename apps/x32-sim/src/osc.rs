@@ -1,16 +1,22 @@
-//! OSC side of the daemon: the parameter store, the initial scene and the OSC server (X012).
-//! (The daemon's front-end control socket is [`crate::control`], X022.)
+//! OSC side of the daemon: the parameter store, its persistence, the show library and the OSC
+//! server (X012, X015). (The daemon's front-end control socket is [`crate::control`], X022.)
 //!
-//! The scene is applied line by line with `x32-model`'s `apply_line` until X011's scene loader
-//! lands; lines that are not `/...` (the `#4.0#` header) are skipped.
+//! Start-up order ([`start`]): the store at the X32 power-on state ([`x32_model::power_on`]);
+//! `<state-dir>/state.scn` restored on top (unless `--fresh`); the show library reconciled with
+//! its files; `--scene FILE.scn` recalled on top (full scope, so it overrides the restored mix);
+//! then the debounced autosaver and the OSC server with the library behind `/save /load ...`.
 
 use std::io;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
-use x32_model::{ParamStore, ORIGIN_LOCAL};
-use x32_proto::{Attachment, Server, ServerConfig, ServerHandle, X32_OSC_PORT};
+use x32_model::{load_scene, power_on, LoadReport, ParamStore, RecallScope, ORIGIN_LOCAL};
+use x32_proto::{Attachment, Server, ServerConfig, ServerHandle, ServiceConfig, X32_OSC_PORT};
+
+use crate::library::ShowLibrary;
+use crate::persist::{self, Autosaver, ChangeCounter, LogFn, STATE_FILE};
 
 /// OSC server options.
 #[derive(Debug, Clone, PartialEq)]
@@ -25,8 +31,12 @@ pub struct OscOptions {
     pub name: String,
     /// IP reported by `/xinfo` (default: detected).
     pub ip: Option<Ipv4Addr>,
-    /// Scene applied at start.
+    /// Scene applied at start (over the restored state).
     pub scene: Option<PathBuf>,
+    /// Do not restore `<state-dir>/state.scn` (start from power-on).
+    pub fresh: bool,
+    /// Autosave debounce (`None`: no autosave).
+    pub autosave: Option<Duration>,
 }
 
 impl Default for OscOptions {
@@ -38,6 +48,8 @@ impl Default for OscOptions {
             name: "X32-SIM".into(),
             ip: None,
             scene: None,
+            fresh: false,
+            autosave: Some(persist::AUTOSAVE_DEBOUNCE),
         }
     }
 }
@@ -56,65 +68,100 @@ pub fn report(h: &ServerHandle) -> crate::control::OscReport {
     }
 }
 
-/// Result of applying a scene file.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct SceneReport {
-    pub applied: usize,
-    /// First few failing lines with their error.
-    pub errors: Vec<String>,
-    pub error_count: usize,
+/// Load a scene file over the store (full scope).
+pub fn apply_scene_file(store: &ParamStore, path: &Path) -> io::Result<LoadReport> {
+    let bytes = std::fs::read(path)?;
+    let text = String::from_utf8_lossy(&bytes);
+    load_scene(store, &text, &RecallScope::full(), ORIGIN_LOCAL)
+        .map(|(_, r)| r)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))
 }
 
-/// Apply every `/...` line of `text` to `store`.
-pub fn apply_scene_text(store: &ParamStore, text: &str) -> SceneReport {
-    let mut r = SceneReport::default();
-    for line in text.lines().map(str::trim).filter(|l| l.starts_with('/')) {
-        match store.apply_line(line, ORIGIN_LOCAL) {
-            Ok(_) => r.applied += 1,
-            Err(e) => {
-                r.error_count += 1;
-                if r.errors.len() < 5 {
-                    r.errors.push(format!("{line}: {e}"));
-                }
-            }
+/// The console the daemon runs: store, show library, autosaver, OSC server.
+pub struct ConsoleState {
+    pub library: Arc<ShowLibrary>,
+    pub server: Option<ServerHandle>,
+    autosaver: Option<Autosaver>,
+}
+
+impl ConsoleState {
+    /// Stop the OSC server, then flush the autosave.
+    pub fn stop(mut self) {
+        if let Some(h) = self.server.take() {
+            h.stop();
+        }
+        if let Some(a) = self.autosaver.take() {
+            a.stop();
         }
     }
-    r
 }
 
-pub fn apply_scene_file(store: &ParamStore, path: &Path) -> io::Result<SceneReport> {
-    let bytes = std::fs::read(path)?;
-    Ok(apply_scene_text(store, &String::from_utf8_lossy(&bytes)))
-}
-
-/// Build the store, apply the scene, start the OSC server (if enabled).
+/// Build the store (power-on, restored state, `--scene`), the show library under `state_dir`,
+/// the autosaver and the OSC server (if enabled).
 pub fn start(
     opts: &OscOptions,
+    state_dir: &Path,
     log: &mut dyn FnMut(String),
-) -> io::Result<(Arc<ParamStore>, Option<ServerHandle>)> {
-    let mut store = ParamStore::new();
+) -> io::Result<ConsoleState> {
+    let mut store = power_on();
     let att = opts.enabled.then(|| Attachment::attach(&mut store));
+    let changes = ChangeCounter::attach(&mut store);
+    let state_file = state_dir.join(STATE_FILE);
+    if !opts.fresh && state_file.exists() {
+        match persist::restore_state(&store, &state_file, ORIGIN_LOCAL) {
+            Ok(r) => log(format!(
+                "state {}: {} lines restored, {} rejected",
+                state_file.display(),
+                r.lines,
+                r.rejected.len() + r.unknown.len()
+            )),
+            Err(e) => log(format!("state {} not restored: {e}", state_file.display())),
+        }
+    }
+    let store = Arc::new(store);
+    std::fs::create_dir_all(state_dir)?;
+    let bg_log: LogFn = Arc::new(|m: &str| eprintln!("{m}"));
+    let library = Arc::new(ShowLibrary::open(store.clone(), state_dir, bg_log.clone())?);
+    library.reconcile();
+    // spawned before --scene so the scene's changes are autosaved
+    let autosaver = match opts.autosave {
+        Some(d) => Some(Autosaver::spawn(
+            store.clone(),
+            changes,
+            state_file,
+            d,
+            bg_log,
+        )?),
+        None => None,
+    };
     if let Some(p) = &opts.scene {
         let r = apply_scene_file(&store, p)
             .map_err(|e| io::Error::new(e.kind(), format!("scene {}: {e}", p.display())))?;
         log(format!(
             "scene {}: {} lines applied, {} rejected",
             p.display(),
-            r.applied,
-            r.error_count
+            r.lines,
+            r.rejected.len() + r.unknown.len()
         ));
-        for e in &r.errors {
-            log(format!("  {e}"));
+        for e in r.rejected.iter().take(5) {
+            log(format!("  line {}: {}: {}", e.line_no, e.error, e.text));
         }
     }
-    let store = Arc::new(store);
     let Some(att) = att else {
-        return Ok((store, None));
+        return Ok(ConsoleState {
+            library,
+            server: None,
+            autosaver,
+        });
     };
     let cfg = ServerConfig {
         bind: SocketAddrV4::new(opts.bind, opts.port),
         name: opts.name.clone(),
         advertise_ip: opts.ip,
+        service: ServiceConfig {
+            library: Some(library.clone()),
+            ..Default::default()
+        },
         ..Default::default()
     };
     let srv = Server::bind(store.clone(), att, cfg).map_err(|e| {
@@ -133,7 +180,11 @@ pub fn start(
         id.model,
         id.firmware
     ));
-    Ok((store, Some(h)))
+    Ok(ConsoleState {
+        library,
+        server: Some(h),
+        autosaver,
+    })
 }
 
 #[cfg(test)]
@@ -145,9 +196,7 @@ mod tests {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/Rivers.scn");
         let st = ParamStore::new();
         let r = apply_scene_file(&st, &path).unwrap();
-        assert!(r.applied > 2000, "{r:?}");
-        assert_eq!(r.error_count, 0, "{r:?}");
-        let r = apply_scene_text(&st, "#4.0#\n/ch/01/mix ON -10.0\n/bogus 1\n");
-        assert_eq!((r.applied, r.error_count), (1, 1));
+        assert!(r.lines > 2000, "{r}");
+        assert!(r.is_clean(), "{r}");
     }
 }

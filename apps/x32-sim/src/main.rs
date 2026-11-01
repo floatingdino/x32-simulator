@@ -5,14 +5,22 @@
 //! x32-sim [--dummy-clock] [--seconds S] [--shm NAME] [--block N] [--workers N] [--rate HZ]
 //!         [--no-rt] [--status-every S] [--hostio PATH | --no-hostio] [--state-dir DIR]
 //!         [--no-control] [--osc-port P] [--osc-bind IP] [--name NAME] [--ip IP] [--no-osc]
-//!         [--scene FILE.scn] [--version]
+//!         [--scene FILE.scn] [--fresh] [--version]
 //! x32-sim [--state-dir DIR] --ctl "<command>"     (send one control command, print the reply)
 //! ```
 //!
 //! * OSC (X012, [`osc`]): UDP `--osc-port` (default 10023; 0 = ephemeral, the port is printed)
 //!   on `--osc-bind` (default 0.0.0.0, needed for X32-Edit's broadcast discovery);
-//!   `--name`/`--ip` are what `/xinfo` reports. `--scene` applies a `.scn` to the parameter
-//!   store at start. `status.json` carries an `osc` block (port, name, clients).
+//!   `--name`/`--ip` are what `/xinfo` reports. `status.json` carries an `osc` block (port, name,
+//!   clients).
+//!
+//! * Console state and show (X015, [`persist`], [`library`]): the store starts at the X32
+//!   power-on state, then `<state-dir>/state.scn` (autosaved 2 s after the last change and on
+//!   exit) is restored unless `--fresh`; `--scene FILE.scn` is recalled on top. Scenes, snippets,
+//!   cues and the channel/effect/routing libraries are served to X32-Edit (`/save /load /copy
+//!   /add /rename /delete`, `/-action/goscene|gocue|gosnippet`) and kept under
+//!   `<state-dir>/shows` and `<state-dir>/libs`; shows are saved/loaded with the control
+//!   commands `show-save`, `show-load`, `show-new`, `shows`.
 //!
 //! * default: driver mode. Attach to the HAL driver's ring (`/x32sim.audio.v1`, retrying while
 //!   the driver is absent) and process card in 1-32 -> X32 graph -> card out 1-32, clocked by
@@ -29,13 +37,16 @@
 //!
 //! Front ends ([`control`], forked from wing-sim T064): `<state-dir>/status.json` is rewritten
 //! every second (audio load, bridges) and `<state-dir>/control.sock` takes line commands
-//! (`ping`, `status`, `devices`, `reload-hostio [path]`, `hostio-off`, `quit`). The state dir
+//! (`ping`, `status`, `devices`, `reload-hostio [path]`, `hostio-off`, `shows`, `show-save`,
+//! `show-load`, `show-new`, `strip-safes`, `quit`). The state dir
 //! defaults to `~/Library/Application Support/X32Simulator` (macOS).
 
 mod audio;
 mod control;
 mod hostio;
+mod library;
 mod osc;
+mod persist;
 mod workgroup;
 
 use std::path::{Path, PathBuf};
@@ -56,7 +67,7 @@ fn version_line() -> String {
 const USAGE: &str = "usage: x32-sim [--dummy-clock] [--seconds S] [--shm NAME] [--block N] \
 [--workers N] [--rate HZ] [--no-rt] [--status-every S] [--hostio PATH | --no-hostio] \
 [--state-dir DIR] [--no-control] [--osc-port P] [--osc-bind IP] [--name NAME] [--ip IP] [--no-osc] \
-[--scene FILE.scn] [--version] | [--state-dir DIR] --ctl \"<command>\"";
+[--scene FILE.scn] [--fresh] [--version] | [--state-dir DIR] --ctl \"<command>\"";
 
 #[derive(Debug, Clone, PartialEq)]
 struct Args {
@@ -113,6 +124,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--name" => a.osc.name = it.next().ok_or("--name needs a name")?,
             "--no-osc" => a.osc.enabled = false,
             "--scene" => a.osc.scene = Some(it.next().ok_or("--scene needs a path")?.into()),
+            "--fresh" => a.osc.fresh = true,
             "--help" | "-h" => return Err(USAGE.into()),
             x => return Err(format!("unknown argument {x}\n{USAGE}")),
         }
@@ -158,6 +170,7 @@ struct Daemon {
     started: Instant,
     stop: Arc<AtomicBool>,
     osc: Option<x32_proto::ServerHandle>,
+    library: Option<Arc<library::ShowLibrary>>,
 }
 
 impl Daemon {
@@ -204,6 +217,14 @@ impl Daemon {
                 Ok(self.hostio.set(setting))
             }
             Command::HostIoOff => Ok(self.hostio.set(HostIoSetting::Off)),
+            Command::Shows
+            | Command::ShowSave(_)
+            | Command::ShowLoad(_)
+            | Command::ShowNew(_)
+            | Command::StripSafes(_) => {
+                let lib = self.library.as_ref().ok_or("no show library")?;
+                show_command(lib, cmd)
+            }
             Command::Quit => {
                 self.stop.store(true, Relaxed);
                 Ok("stopping".into())
@@ -217,6 +238,43 @@ impl Daemon {
             let r = self.execute(&req.cmd, audio);
             req.respond(r);
         }
+    }
+}
+
+/// The show commands of the control socket.
+fn show_command(lib: &library::ShowLibrary, cmd: &Command) -> Result<String, String> {
+    match cmd {
+        Command::Shows => serde_json::to_string(&lib.list_shows()).map_err(|e| e.to_string()),
+        Command::ShowSave(n) => lib.save_show(n).map(|p| p.display().to_string()),
+        Command::ShowLoad(n) => lib.load_show(n).map(|r| r.to_string()),
+        Command::ShowNew(n) => lib.new_show(n).map(|_| format!("new show {n:?}")),
+        Command::StripSafes(arg) => {
+            if let Some(a) = arg {
+                let mut s = x32_model::StripSafes::default();
+                if a.trim() != "none" {
+                    for t in a.split([',', ' ']).filter(|t| !t.is_empty()) {
+                        let i: usize = t
+                            .parse()
+                            .ok()
+                            .filter(|&i| i < x32_model::show::STRIPS)
+                            .ok_or_else(|| format!("bad strip {t:?} (0-79)"))?;
+                        s.set(i, true);
+                    }
+                }
+                lib.set_strip_safes(s);
+            }
+            let s = lib.strip_safes();
+            let v: Vec<String> = (0..x32_model::show::STRIPS)
+                .filter(|&i| s.is_safe(i))
+                .filter_map(x32_model::show::strip_path)
+                .collect();
+            Ok(if v.is_empty() {
+                "none".into()
+            } else {
+                v.join(",")
+            })
+        }
+        _ => Err("not a show command".into()),
     }
 }
 
@@ -260,8 +318,8 @@ fn main() {
         });
     }
     println!("{}", version_line());
-    // the parameter store and the OSC server live for the daemon's lifetime
-    let (_store, osc_server) = match osc::start(&args.osc, &mut |m| println!("{m}")) {
+    // the parameter store, show library, autosaver and OSC server live for the daemon's lifetime
+    let mut console = match osc::start(&args.osc, &args.state_dir, &mut |m| println!("{m}")) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("x32-sim: {e}");
@@ -273,7 +331,8 @@ fn main() {
         args: args.clone(),
         started: Instant::now(),
         stop: stop.clone(),
-        osc: osc_server,
+        osc: console.server.take(),
+        library: Some(console.library.clone()),
     };
     log(&d.hostio.summary());
 
@@ -357,6 +416,8 @@ fn main() {
     if let Some(h) = d.osc.take() {
         h.stop();
     }
+    // flush the autosave last (after the OSC server stopped taking changes)
+    console.stop();
 }
 
 #[cfg(test)]
@@ -460,6 +521,7 @@ mod tests {
             started: Instant::now(),
             stop: Arc::new(AtomicBool::new(false)),
             osc: None,
+            library: None,
         };
         assert!(d
             .execute(&Command::Ping, None)
