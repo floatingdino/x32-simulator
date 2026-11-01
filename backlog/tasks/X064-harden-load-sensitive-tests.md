@@ -2,7 +2,7 @@
 id: X064
 title: Harden load-sensitive timing tests
 stage: S3
-status: review
+status: done
 owner: agent-X064
 depends: [X038, X040]
 branch: task/X064
@@ -61,3 +61,4 @@ assertions to `#[ignore = "slow: ..."]` / an env-gated perf suite with a fast fu
   compares medians and held up here, but is relative timing: candidate for perf gating if it flakes.
 
 - 2026-11-01 agent-X064: merged main again (X041c vintage reverbs); `make check` passes after the merge.
+- 2026-11-01 coordinator: merged (make check passes at load ~10). make perf on idle machine -> X060.
