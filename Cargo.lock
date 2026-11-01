@@ -483,6 +483,14 @@ name = "x32-blocks"
 version = "0.1.0"
 
 [[package]]
+name = "x32-diff"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "x32-model",
+]
+
+[[package]]
 name = "x32-dsp"
 version = "0.1.0"
 dependencies = [

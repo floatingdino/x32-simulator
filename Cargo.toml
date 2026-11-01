@@ -9,6 +9,7 @@ members = [
     "crates/x32-shm",
     "crates/x32-hostio",
     "apps/x32-sim",
+    "apps/x32-diff",
 ]
 
 [workspace.package]
