@@ -366,6 +366,7 @@ Normal leaf get/set + `/node` apply to all of these. The parts X32-Edit touches 
   `setrtasrc`, `recselect`, `gocue`, `goscene`, `gosnippet`, `selsession`, `delsession`, `selmarker`, `delmarker`,
   `savemarker`, `addmarker`, `setposition`, `clearalert`, `formatcard`. `/-undo/time` holds the undo checkpoint.
   `/-action/goscene ,i N` is how a scene is recalled from a client (in addition to `/load ,si scene N`).
+  The same recalls by MIDI program change (and fader/mute/pan by CC): docs/research/midi.md (X055).
 - `/-usb/...` (`path`, `title`, `dir/dirpos`, `dir/maxpos`, `dir/NNN/name`) and `/-urec/...` (X-Live SD recorder).
 
 ## 10. Live capture (§capture)

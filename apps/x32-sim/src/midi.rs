@@ -982,7 +982,6 @@ mod tests {
         send("/-action/goscene", Arg::Int(3));
         assert!(r.until(2000, |r| (r.float("/ch/01/mix/fader") - 0.75).abs() < 1e-3));
         r.set_float("/ch/01/mix/fader", 0.0);
-        r.set_raw("/-action/goscene", 0);
         send("/-action/goscene", Arg::Str("3".into()));
         assert!(r.until(2000, |r| (r.float("/ch/01/mix/fader") - 0.75).abs() < 1e-3));
     }
