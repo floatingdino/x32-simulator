@@ -2,10 +2,10 @@
 id: X002
 title: Research: X32 OSC protocol + X32-Edit session
 stage: S0
-status: todo
-owner: -
+status: in_progress
+owner: agent-X002
 depends: []
-branch: -
+branch: task/X002
 ---
 
 ## Goal
@@ -22,3 +22,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 
 ## Log
 - 2026-11-01 coordinator: created.
+- 2026-11-01 agent-X002: started in worktree .claude/worktrees/x002 (branch task/X002).
