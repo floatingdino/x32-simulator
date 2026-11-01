@@ -2,10 +2,10 @@
 id: X004
 title: Research: X32 signal flow + DSP model catalog
 stage: S0
-status: todo
-owner: -
+status: in_progress
+owner: agent-X004
 depends: []
-branch: -
+branch: task/X004
 ---
 
 ## Goal
@@ -22,3 +22,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 
 ## Log
 - 2026-11-01 coordinator: created.
+- 2026-11-01 agent-X004: started in worktree .claude/worktrees/x004 (branch task/X004). Plan: fetch X32 manual, effects manual, Maillot OSC doc; write signal-flow.md then models.md.
