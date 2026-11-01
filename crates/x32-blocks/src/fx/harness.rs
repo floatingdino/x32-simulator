@@ -34,7 +34,7 @@ use x32_engine::topology::StripRef;
 use super::rack::FxRack;
 use super::registry::{Registry, Topology};
 use super::wrap::Route;
-use super::{FxModel, TypeSpec};
+use super::{FxModel, ParamSpec, TypeSpec};
 use crate::assembly::InsertRack;
 
 /// Sample rate of the harness.
@@ -49,6 +49,9 @@ pub const BUDGET_US: f64 = 30.0;
 pub const ROUND_TRIP_STEPS: usize = 64;
 /// Click threshold above the signal's own slope (-60 dBFS).
 pub const CLICK: f32 = 1e-3;
+/// Shortest crossfade a type switch may use (the click bound allows the slope of a linear fade
+/// this long, whatever the rack's [`super::rack::XFADE_S`]).
+pub const MIN_FADE_S: f64 = 0.0025;
 
 /// One type under test.
 #[derive(Debug, Clone, Copy)]
@@ -148,8 +151,12 @@ impl Noise {
 
 /// (a) Every value of every position reads back exactly after `set_param` + `commit`.
 pub fn param_round_trip(t: u16) {
-    let spec = TypeSpec::by_number(t).unwrap();
-    let mut m = build(t);
+    param_round_trip_model(TypeSpec::by_number(t).unwrap(), &|| build(t));
+}
+
+/// [`param_round_trip`] on instances from `make` (a model before it is registered).
+pub fn param_round_trip_model(spec: &TypeSpec, make: &dyn Fn() -> Box<dyn FxModel>) {
+    let mut m = make();
     for (k, p) in spec.params.iter().enumerate() {
         let pos = k as u16;
         assert_eq!(m.param(pos), Some(p.default), "{} #{k} {}: default", spec.token, p.name);
@@ -177,8 +184,12 @@ fn subnormal_free(spec: &TypeSpec, y: &[f32], what: &str) {
 /// (b) Silence in -> silence out (no subnormals, |y| < -100 dBFS); full-scale noise with random
 /// parameter automation every block stays finite and below +60 dBFS.
 pub fn silence_and_fuzz(t: u16) {
-    let spec = TypeSpec::by_number(t).unwrap();
-    let mut m = build(t);
+    silence_and_fuzz_model(TypeSpec::by_number(t).unwrap(), &|| build(t));
+}
+
+/// [`silence_and_fuzz`] on an instance from `make`.
+pub fn silence_and_fuzz_model(spec: &TypeSpec, make: &dyn Fn() -> Box<dyn FxModel>) {
+    let mut m = make();
     let (mut l, mut r) = ([0.0f32; BLOCK], [0.0f32; BLOCK]);
     for _ in 0..200 {
         l.fill(0.0);
@@ -190,7 +201,7 @@ pub fn silence_and_fuzz(t: u16) {
         subnormal_free(spec, &l, "silence");
         subnormal_free(spec, &r, "silence");
     }
-    let mut rng = Noise::new(0x5eed ^ t as u64);
+    let mut rng = Noise::new(0x5eed ^ spec.number as u64);
     for blk in 0..600 {
         if !spec.is_empty() {
             let k = (rng.next_u64() % spec.len() as u64) as usize;
@@ -225,8 +236,16 @@ pub fn silence_and_fuzz(t: u16) {
 /// (c) At the neutral setting (`settings` on top of the defaults) the output is the input,
 /// bit-exact, on both channels and through `process_mono`.
 pub fn dry_at_neutral(t: u16, settings: &[(u16, f32)]) {
-    let spec = TypeSpec::by_number(t).unwrap();
-    let mut m = build(t);
+    dry_at_neutral_model(TypeSpec::by_number(t).unwrap(), &|| build(t), settings);
+}
+
+/// [`dry_at_neutral`] on an instance from `make`.
+pub fn dry_at_neutral_model(
+    spec: &TypeSpec,
+    make: &dyn Fn() -> Box<dyn FxModel>,
+    settings: &[(u16, f32)],
+) {
+    let mut m = make();
     for &(p, v) in settings {
         m.set_param(p, v);
     }
@@ -249,10 +268,14 @@ pub fn dry_at_neutral(t: u16, settings: &[(u16, f32)]) {
 
 /// (d) Dual types: half B's input and parameters never change half A's output, and vice versa.
 pub fn dual_independence(t: u16) {
-    let spec = TypeSpec::by_number(t).unwrap();
-    let map = Registry::half_map(t);
+    dual_independence_model(TypeSpec::by_number(t).unwrap(), &|| build(t));
+}
+
+/// [`dual_independence`] on instances from `make` (positions routed by the registry's map).
+pub fn dual_independence_model(spec: &TypeSpec, make: &dyn Fn() -> Box<dyn FxModel>) {
+    let map = Registry::half_map(spec.number);
     let run = |feed_l: bool, feed_r: bool, extreme: Option<bool>| {
-        let mut m = build(t);
+        let mut m = make();
         if let Some(b_side) = extreme {
             for (k, p) in spec.params.iter().enumerate() {
                 let hit = match map.route(k as u16) {
@@ -302,20 +325,31 @@ pub fn dual_independence(t: u16) {
 /// from it with an insert running. Needs [`CountingAlloc`] installed.
 pub fn no_alloc(t: u16) {
     let spec = TypeSpec::by_number(t).unwrap();
-    let mut m = build(t);
-    let mut rng = Noise::new(3);
-    let (mut l, mut r) = ([0.0f32; BLOCK], [0.0f32; BLOCK]);
+    no_alloc_model(spec, &|| build(t));
     let (slot, other) = switch_partner(t);
     let rack = light_rack(t, other);
     let mut ins = rack.insert(StripRef::Ch(0)).unwrap();
     let sel = 1 + 2 * slot as u16;
+    let plan = [(0, other), (20, t), (60, other)];
+    let n = count_allocs(|| {
+        drive(&rack, &mut ins, slot, sel, &plan, busy_value, 100, |_| 0.25, |_| {});
+    });
+    assert_eq!(n, 0, "{}: {n} allocations in a rack type switch", spec.token);
+}
+
+/// The model part of [`no_alloc`] on an instance from `make`.
+pub fn no_alloc_model(spec: &TypeSpec, make: &dyn Fn() -> Box<dyn FxModel>) {
+    let mut m = make();
+    let mut rng = Noise::new(3);
+    let (mut l, mut r) = ([0.0f32; BLOCK], [0.0f32; BLOCK]);
     let n = count_allocs(|| {
         for blk in 0..200 {
             if blk % 7 == 0 {
                 m.load_defaults();
             }
             for (k, p) in spec.params.iter().enumerate() {
-                m.set_param(k as u16, p.value(p.range().1 * (blk % 3) as i32 / 2));
+                let (a, b) = p.range();
+                m.set_param(k as u16, p.value(a + (b - a) * (blk % 3) as i32 / 2));
             }
             m.commit();
             let _ = (m.param(0), m.latency(), m.max_latency(), m.gain_reduction_db());
@@ -329,14 +363,18 @@ pub fn no_alloc(t: u16) {
                 m.reset();
             }
         }
-        drive(&rack, &mut ins, slot, sel, &[(0, other), (20, t), (60, other)], 100, |_| 0.25, |_| {});
     });
     assert_eq!(n, 0, "{}: {n} allocations on RT paths", spec.token);
 }
 
 /// CPU time per stereo block at the defaults on noise (µs, after a warm-up).
 pub fn cpu_us_per_block(t: u16, blocks: usize) -> f64 {
-    let mut m = build(t);
+    cpu_us_per_block_model(&|| build(t), blocks)
+}
+
+/// [`cpu_us_per_block`] of an instance from `make`.
+pub fn cpu_us_per_block_model(make: &dyn Fn() -> Box<dyn FxModel>, blocks: usize) -> f64 {
+    let mut m = make();
     let mut rng = Noise::new(5);
     let (mut l, mut r) = ([0.0f32; BLOCK], [0.0f32; BLOCK]);
     let mut src = vec![0.0f32; 2 * BLOCK * 16];
@@ -380,9 +418,21 @@ pub fn light_rack(a: u16, b: u16) -> FxRack {
     FxRack::with_filter(FS, BLOCK, move |_, t| t == a || t == b)
 }
 
+/// The default of a parameter (for [`drive`]).
+pub fn default_value(p: &ParamSpec) -> f32 {
+    p.default
+}
+
+/// A "busy" setting: 3/4 up the parameter's range (for [`drive`]).
+pub fn busy_value(p: &ParamSpec) -> f32 {
+    let (a, b) = p.range();
+    p.value(a + (b - a) * 3 / 4)
+}
+
 /// Drive `rack` for `blocks` cycles with insert `ins` (mono strip, on) on half L of `slot`
-/// (`sel`), applying `switches` (`(block, type)`) as the pipeline would (`select` + every
-/// default + commit), `input(i)` as the signal (sample index), `out` receiving each block.
+/// (`sel`), applying `switches` (`(block, type)`) as the pipeline would (`select`, every
+/// position set to `pick(param)`, commit), `input(i)` as the signal (sample index), `out`
+/// receiving each block.
 #[allow(clippy::too_many_arguments)]
 pub fn drive(
     rack: &FxRack,
@@ -390,6 +440,7 @@ pub fn drive(
     slot: usize,
     sel: u16,
     switches: &[(usize, u16)],
+    pick: fn(&ParamSpec) -> f32,
     blocks: usize,
     input: impl Fn(usize) -> f32,
     mut out: impl FnMut(&[f32]),
@@ -402,7 +453,7 @@ pub fn drive(
                 rack.select(slot, ty);
                 let spec = TypeSpec::by_number(ty).unwrap();
                 for (k, p) in spec.params.iter().enumerate() {
-                    rack.set_target(slot, k as u16, p.default);
+                    rack.set_target(slot, k as u16, pick(p));
                 }
                 rack.commit(slot);
             }
@@ -421,9 +472,8 @@ pub fn drive(
     }
 }
 
-/// (f) Switch an inserted slot from another type to `t` and back on a 100 Hz sine (-12 dBFS):
-/// no sample-to-sample step exceeds the largest step of the steady signals around the switch plus
-/// the crossfade's own slope (their difference over the fade) plus [`CLICK`].
+/// (f) Switch an inserted slot from another type to `t` and back on a 100 Hz sine (-12 dBFS),
+/// every parameter at its [`busy_value`]: [`click_excess`] <= 0 at both switches.
 pub fn click_free_switch(t: u16) {
     let spec = TypeSpec::by_number(t).unwrap();
     let (slot, other) = switch_partner(t);
@@ -432,31 +482,41 @@ pub fn click_free_switch(t: u16) {
     let sel = 1 + 2 * slot as u16;
     let sig = |i: usize| 0.25 * (2.0 * std::f32::consts::PI * 100.0 * i as f32 / FS as f32).sin();
     let mut y = Vec::new();
-    // other until block 40, t at 40, other again at 160; steady windows before each switch
+    // other until block 40, t at 40, other again at 160
     let plan = [(0, other), (40, t), (160, other)];
-    drive(&rack, &mut ins, slot, sel, &plan, 280, sig, |b| y.extend_from_slice(b));
-    let fade = (super::rack::XFADE_S * FS) as usize;
-    let step = |a: usize, b: usize| {
-        y[a.max(1)..b]
-            .iter()
-            .zip(&y[a.max(1) - 1..b - 1])
-            .map(|(p, q)| (p - q).abs())
-            .fold(0.0f32, f32::max)
-    };
-    let peak = |a: usize, b: usize| y[a..b].iter().fold(0.0f32, |m, v| m.max(v.abs()));
-    for (sw, next) in [(40usize, 160usize), (160, 280)] {
-        let (s0, s1) = (sw * BLOCK, next * BLOCK);
-        let before = (s0 - 30 * BLOCK, s0);
-        let after = (s1 - 30 * BLOCK, s1);
-        let steady = step(before.0, before.1).max(step(after.0, after.1));
-        let slope = (peak(before.0, before.1) + peak(after.0, after.1)) / fade as f32;
-        let window = step(s0, s0 + 4 * fade);
+    drive(&rack, &mut ins, slot, sel, &plan, busy_value, 280, sig, |b| {
+        y.extend_from_slice(b)
+    });
+    let fade = (MIN_FADE_S * FS) as usize;
+    // fade out, one service block, fade in (+ margin)
+    let window = 2 * (super::rack::XFADE_S * FS) as usize + 4 * BLOCK;
+    for sw in [40usize, 160] {
+        let excess = click_excess(&y, sw * BLOCK, 30 * BLOCK, fade, window);
         assert!(
-            window <= steady + slope + CLICK,
-            "{}: click at the switch (block {sw}): step {window} > {steady} + {slope} + {CLICK}",
+            excess <= 0.0,
+            "{}: click at the switch (block {sw}): step exceeds the bound by {excess}",
             spec.token
         );
     }
+}
+
+/// How far the largest sample-to-sample step of `y` in the `window` samples after `at` exceeds
+/// the click bound: the largest step of the `steady` samples before `at` and of the `steady`
+/// samples after the window, plus the slope of a linear crossfade of `fade` samples between them
+/// (sum of both windows' peaks over `fade`), plus [`CLICK`]. `<= 0`: no click.
+pub fn click_excess(y: &[f32], at: usize, steady: usize, fade: usize, window: usize) -> f32 {
+    let step = |a: usize, b: usize| {
+        let b = b.min(y.len());
+        (a.max(1)..b)
+            .map(|i| (y[i] - y[i - 1]).abs())
+            .fold(0.0f32, f32::max)
+    };
+    let peak = |a: usize, b: usize| y[a..b.min(y.len())].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    let end = at + window;
+    let (b0, b1) = (at.saturating_sub(steady), at);
+    let (a0, a1) = (end, end + steady);
+    let bound = step(b0, b1).max(step(a0, a1)) + (peak(b0, b1) + peak(a0, a1)) / fade as f32 + CLICK;
+    step(at, end) - bound
 }
 
 // ---- allocation counter ----------------------------------------------------------------------
@@ -512,4 +572,100 @@ pub fn counting_installed() -> bool {
     count_allocs(|| {
         std::hint::black_box(Box::new(0u64));
     }) > 0
+}
+
+#[cfg(test)]
+mod tests {
+    //! The harness must fail broken models (each check against a deliberately broken one).
+    use super::*;
+    use crate::fx::ParamBank;
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Bug {
+        None,
+        Quantise,
+        Dc,
+        Gain,
+        Crosstalk,
+        Alloc,
+    }
+
+    struct Broken(ParamBank, Bug);
+    impl FxModel for Broken {
+        fn load_defaults(&mut self) {
+            self.0.load_defaults();
+        }
+        fn set_param(&mut self, pos: u16, v: f32) {
+            let v = if self.1 == Bug::Quantise { v.round() } else { v };
+            self.0.set(pos, v);
+        }
+        fn param(&self, pos: u16) -> Option<f32> {
+            self.0.param(pos)
+        }
+        fn commit(&mut self) {}
+        fn reset(&mut self) {}
+        fn process(&mut self, l: &mut [f32], r: &mut [f32]) {
+            match self.1 {
+                Bug::Dc => l.iter_mut().for_each(|x| *x += 1e-3),
+                Bug::Gain => l.iter_mut().for_each(|x| *x *= 1.0001),
+                Bug::Crosstalk => {
+                    for (a, b) in l.iter_mut().zip(r.iter()) {
+                        *a += 0.01 * b;
+                    }
+                }
+                Bug::Alloc => {
+                    std::hint::black_box(vec![0.0f32; 4]);
+                }
+                Bug::None | Bug::Quantise => {}
+            }
+        }
+    }
+
+    fn spec() -> &'static TypeSpec {
+        TypeSpec::by_token("GEQ2").unwrap() // dual, float positions with half steps
+    }
+
+    fn make(bug: Bug) -> impl Fn() -> Box<dyn FxModel> {
+        move || Box::new(Broken(ParamBank::new(spec()), bug)) as Box<dyn FxModel>
+    }
+
+    fn fails(f: impl FnOnce() + std::panic::UnwindSafe) -> bool {
+        std::panic::catch_unwind(f).is_err()
+    }
+
+    #[test]
+    fn checks_catch_broken_models() {
+        let s = spec();
+        param_round_trip_model(s, &make(Bug::None));
+        assert!(fails(|| param_round_trip_model(spec(), &make(Bug::Quantise))));
+        silence_and_fuzz_model(s, &make(Bug::None));
+        assert!(fails(|| silence_and_fuzz_model(spec(), &make(Bug::Dc))));
+        dry_at_neutral_model(s, &make(Bug::None), &[]);
+        assert!(fails(|| dry_at_neutral_model(spec(), &make(Bug::Gain), &[])));
+        dual_independence_model(s, &make(Bug::None));
+        assert!(fails(|| dual_independence_model(spec(), &make(Bug::Crosstalk))));
+        // allocation counting needs the counting allocator (installed in tests/fx_harness.rs)
+        assert!(cpu_us_per_block_model(&make(Bug::Alloc), 10) >= 0.0);
+    }
+
+    #[test]
+    fn click_metric_flags_steps_not_fades() {
+        let fade = 240;
+        let sine = |i: usize| 0.25 * (2.0 * std::f32::consts::PI * 100.0 * i as f32 / 48_000.0).sin();
+        let n = 20_000;
+        let at = 8_000;
+        // a linear crossfade between the sine and half of it: no click
+        let y: Vec<f32> = (0..n)
+            .map(|i| {
+                let w = ((i as f32 - at as f32) / fade as f32).clamp(0.0, 1.0);
+                sine(i) * (1.0 - 0.5 * w)
+            })
+            .collect();
+        assert!(click_excess(&y, at, 1920, fade, 4 * fade) <= 0.0);
+        // a hard switch to half: a click of ~0.06 at the zero-crossing-free point
+        let mut z: Vec<f32> = (0..n).map(sine).collect();
+        let at2 = 8_120; // near a sine peak
+        z[at2 + 10..].iter_mut().for_each(|v| *v *= 0.5);
+        assert!(click_excess(&z, at2, 1920, fade, 4 * fade) > 0.0);
+    }
 }
