@@ -53,3 +53,15 @@ harness = false
 [[bench]]
 name = "fx_dynfx"
 harness = false
+
+[[bench]]
+name = "fx_modulation"
+harness = false
+
+[[bench]]
+name = "fx_pultec"
+harness = false
+
+[[bench]]
+name = "fx_filtpitch"
+harness = false

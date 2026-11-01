@@ -39,7 +39,7 @@
 //! system default output) applies (`--no-hostio` forces off). Routes can be changed while running (`reload-hostio`), without
 //! restarting the audio session.
 //!
-//! One console ([`console_host`], X025): a single parameter store (power-on state, then
+//! One console ([`x32_sim::console_host`], X025): a single parameter store (power-on state, then
 //! `--scene`) feeds the OSC server and every audio session's console; routing changes (scene
 //! loads, `/config/...` from X32-Edit) are resolved and published to the RT routers at once.
 //! Virtual soundcheck is on by default (`--no-virtual-soundcheck`, control command
@@ -56,11 +56,17 @@
 //! Front ends ([`control`], forked from wing-sim T064): `<state-dir>/status.json` is rewritten
 //! every second (audio load, bridges) and `<state-dir>/control.sock` takes line commands
 //! (`ping`, `status`, `devices`, `reload-hostio [path]`, `hostio-off`, `shows`, `show-save`,
-//! `show-load`, `show-new`, `strip-safes`, `quit`). The state dir
+//! `show-load`, `show-new`, `strip-safes`, `ab ...`, `quit`).
+//!
+//! A/B compare ([`ab`], X052): two scenes (loaded from `.scn` files or captured from the live
+//! mix) switched instantly with `ab a|b|toggle`; edits stick to the active slot; `ab save` writes
+//! a console-compatible `.scn`, `ab diff` the x32-diff report. The state dir
 //! defaults to `~/Library/Application Support/X32Simulator` (macOS).
 
+mod ab;
 mod audio;
-mod console_host;
+#[cfg(test)]
+mod console_host_tests;
 mod control;
 mod hostio;
 mod library;
@@ -81,10 +87,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use audio::{AudioOptions, DriverService, DummyService};
-use console_host::ConsoleHost;
 use control::{Command, ControlServer, DaemonStatus, Request};
 use hostio::{HostIo, HostIoSetting};
 use osc::OscOptions;
+use x32_sim::console_host::ConsoleHost;
 
 fn version_line() -> String {
     format!("x32-sim {}", env!("CARGO_PKG_VERSION"))
@@ -232,6 +238,8 @@ struct Daemon {
     library: Option<Arc<library::ShowLibrary>>,
     host: Option<ConsoleHost>,
     midi: Option<Arc<midi::Midi>>,
+    /// A/B scene compare (X052).
+    ab: Option<ab::AbCompare>,
 }
 
 impl Daemon {
@@ -264,6 +272,7 @@ impl Daemon {
             routing: self.host.as_ref().map(|h| h.report()),
             show: self.library.as_ref().map(|l| l.report()),
             midi: self.midi.as_ref().map(|m| m.report()),
+            ab: self.ab.as_ref().map(|a| a.report()),
         }
     }
 
@@ -315,6 +324,14 @@ impl Daemon {
                 .as_ref()
                 .ok_or("midi off (--no-midi)")?
                 .surface(op),
+            Command::Ab(c) => {
+                let strips = self
+                    .library
+                    .as_ref()
+                    .map(|l| l.strip_safes())
+                    .unwrap_or_default();
+                self.ab.as_mut().ok_or("no console")?.execute(c, strips)
+            }
             Command::Quit => {
                 self.stop.store(true, Relaxed);
                 Ok("stopping".into())
@@ -447,6 +464,7 @@ fn main() {
         library: Some(console.library.clone()),
         host: Some(host.clone()),
         midi: midi_in.clone(),
+        ab: Some(ab::AbCompare::new(console.store.clone())),
     };
     log(&d.hostio.summary());
 
@@ -690,6 +708,7 @@ mod tests {
             library: None,
             host: None,
             midi: None,
+            ab: None,
         };
         assert!(d
             .execute(&Command::Ping, None)

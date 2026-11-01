@@ -26,3 +26,4 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
 - 2026-11-01 coordinator (from X040, docs/research/fx-framework.md): follow the 'adding a model' checklist; pass fx::harness::check_type per type; each slot preallocates one instance per offered type — keep model memory modest, or build the per-slot pool described in the doc if your family needs large buffers (reverbs/delays/pitch).
 - 2026-11-01 coordinator (from X041d): reuse models/delay.rs delay line + crossfading read head (make crate-public).
 - 2026-11-01 coordinator: reuse models::reverb::core for the chamber in combos and models/delay.rs; use ArenaStorage.
+- 2026-11-01 coordinator (from X041e): build combos on public models::modulation::ModDelayCore (+ reverb::core, delay.rs).

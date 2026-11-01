@@ -35,17 +35,16 @@ use x32_engine::{Console, ConsoleConfig, EngineConfig, WorkgroupMembership};
 use x32_hostio::HostRouter;
 use x32_shm::{DaemonLink, OpenOptions, Segment, WakeMode};
 
-use crate::console_host::ConsoleHost;
 use crate::control::AudioReport;
 use crate::hostio::HostIo;
 use crate::workgroup::WorkInterval;
+use x32_sim::console_host::ConsoleHost;
+pub use x32_sim::session::{service, WARM_UP_CYCLES};
 
 /// RT thread wait timeout before re-checking its flags.
 pub const WAIT_TIMEOUT: Duration = Duration::from_millis(10);
 /// Attach retry interval.
 pub const RETRY: Duration = Duration::from_secs(1);
-/// Engine cycles on silence before a session's RT thread starts.
-pub const WARM_UP_CYCLES: usize = 32;
 
 /// Audio options.
 #[derive(Debug, Clone, PartialEq)]
@@ -96,22 +95,19 @@ impl Default for AudioOptions {
 
 impl AudioOptions {
     /// Build the console for this service with the real X32 strip blocks (X035
-    /// `x32_blocks::assembly::build_console`: input/low cut, gate, dyn, EQ, inserts) and the FX
+    /// `x32_sim::session::build_console`: input/low cut, gate, dyn, EQ, inserts) and the FX
     /// rack (X040), and attach the meter bank (the rack feeds the GEQ RTA sources).
+    /// Every console in the daemon, the X03C audit / coverage tests and x32-render comes from
+    /// this one function (X050).
     pub(crate) fn build_console(
         &self,
         rate: u32,
         wi: Option<&WorkInterval>,
     ) -> Result<Console, String> {
-        // the key bank and the rack live on in the strips / FX nodes that use them
-        let (mut c, _keys, fx) =
-            x32_blocks::assembly::build_console_fx(self.console_config(rate, wi))
-                .map_err(|e| format!("building the console: {e}"))?;
-        if let Some(m) = &self.meters {
-            c.set_meters(m.0.clone());
-            fx.attach_meters(m.0.clone());
-        }
-        Ok(c)
+        x32_sim::session::build_console(
+            self.console_config(rate, wi),
+            self.meters.as_ref().map(|m| m.0.clone()),
+        )
     }
 
     fn console_config(&self, rate: u32, wi: Option<&WorkInterval>) -> ConsoleConfig {
@@ -130,35 +126,6 @@ impl AudioOptions {
             ..ConsoleConfig::default()
         }
     }
-}
-
-/// Process every complete engine block the driver has made available: card in -> console ->
-/// card out -> commit -> host bridges. Partial blocks wait for the next driver cycle. Returns
-/// frames processed. RT-safe. The heartbeat is refreshed per block so a long burst never looks
-/// like a dead daemon.
-#[inline]
-pub fn service(link: &mut DaemonLink, console: &mut Console, router: &mut HostRouter) -> usize {
-    let block = console.block();
-    let mut done = 0;
-    while let Some(b) = link.next_block(block) {
-        if b.frames < block {
-            break;
-        }
-        link.heartbeat();
-        let l = &*link;
-        console.cycle(
-            |ch, buf| l.read_input(&b, ch, buf),
-            |ch, buf| l.write_output(&b, ch, buf),
-        );
-        link.commit(&b);
-        router.push_block(block, |p| console.port(p));
-        done += b.frames;
-    }
-    if done > 0 {
-        let burst = link.header().input_frames.load(Relaxed) as usize;
-        router.end_burst(x32_hostio::host_time_ns(), burst.max(block));
-    }
-    done
 }
 
 /// Why an RT session ended.
@@ -743,7 +710,6 @@ fn spawn_dummy(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::console_host::ConsoleHost;
     use crate::hostio::{DeviceFactory, HostIoSetting};
     use std::sync::atomic::AtomicU32;
     use std::sync::atomic::AtomicUsize;
@@ -752,6 +718,8 @@ mod tests {
     use x32_hostio::{BridgeConsumer, FeedSet, HostIoConfig, Route};
     use x32_shm::sim::DriverSim;
     use x32_shm::CHANNELS;
+    use x32_sim::console_host::ConsoleHost;
+    pub use x32_sim::session::{service, WARM_UP_CYCLES};
 
     fn no_router() -> HostRouter {
         x32_hostio::router(FeedSet::default(), 64).1

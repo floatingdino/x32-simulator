@@ -79,5 +79,21 @@
       "mute_leds": [false, true, false, false, false, false, false, false],
       "names": ["Kick", "Snare", "", "", "", "", "", "Vocals"]
     }
+  },
+  "ab": {
+    "active": "B",
+    "safes": true,
+    "a": {
+      "name": "Rivers",
+      "path": "/Users/x/Scenes/rivers-reaper.scn",
+      "source": "file",
+      "unknown_lines": 0
+    },
+    "b": {
+      "name": "Mix B",
+      "path": null,
+      "source": "live",
+      "unknown_lines": 0
+    }
   }
 }
