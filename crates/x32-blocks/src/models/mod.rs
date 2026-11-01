@@ -8,9 +8,17 @@
 use crate::fx::ModelEntry;
 
 pub mod geq; // X040 reference (family F1: X041a)
+pub mod vcomp; // X041j (family F10: vintage compressors)
 
 /// Every implemented FX type (see the module docs). One line per model.
 pub static MODELS: &[ModelEntry] = &[
-    geq::GEQ,  // X040
-    geq::GEQ2, // X040
+    geq::GEQ,     // X040
+    geq::GEQ2,    // X040
+    vcomp::FAC,   // X041j
+    vcomp::FAC1M, // X041j
+    vcomp::FAC2,  // X041j
+    vcomp::LEC,   // X041j
+    vcomp::LEC2,  // X041j
+    vcomp::ULC,   // X041j
+    vcomp::ULC2,  // X041j
 ];
