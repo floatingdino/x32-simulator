@@ -7,9 +7,9 @@
 //! | `<strip>/mix/{on,fader,pan,st,mono,mlevel}`, `<strip>/grp/{dca,mute}` | strip, main, M/C | `MIX` | mix composer ([`crate::mix`]): `param::{FADER, MUTE, PAN_L, PAN_R}`, LR / M/C assign gains |
 //! | `<input>/mix/NN/{on,level,pan,type,panFollow}` | bus NN (pair) | `MIX` | mix composer: `SEND + bus_send(strip, tap)` gains |
 //! | `/bus/NN/mix/MM`, `/main/{st,m}/mix/MM` | matrix MM (pair) | `MIX` | mix composer: matrix send gains |
-//! | `/config/mute/N`, `/dca/N/{on,fader}`, `/config/{bus,mtx}link`, `/config/mono/mode` | (all strips) | `MIX` | mix composer: effective mute, DCA gain, links, LCR |
+//! | `/config/mute/N`, `/dca/N/{on,fader}`, `/config/{bus,mtx}link`, `/config/mono/mode` | (all strips) | `MIX` | mix composer: effective mute, DCA gain, links, LCR; bus / matrix `param::LINK_PAIR` + partner gains `param::PAIR_SEND` (X037) |
 //! | `/-stat/solosw/NN`, `/-stat/keysolo`, `/config/solo/*`, `/config/talk[/A,/B]/*`, `/-stat/talk/{A,B}`, `/config/osc/*`, `/-stat/osc/on` | monitor, generator, bus / main / M/C / matrix | `MIX` | monitor composer ([`crate::mix::monitor`], X038): monitor send gains + level / dim / mono / delay, generator gains, injection send gains |
-//! | `/outputs/main/NN/delay/{on,time}` | output router | `MIX` | `OutputRouter::DELAY_ON / DELAY_MS + NN-1` (0/1, ms) |
+//! | `/outputs/main/NN/delay/{on,time}` | output router | `MIX` | `OutputRouter::DELAY_ON / DELAY_MS + NN-1` (0/1, ms); applied wherever output NN is patched (`RoutingTable::delay`, X037) |
 //! | `<strip>/{preamp,delay}` | strip | `slot(Input)` | [`layout::input`] |
 //! | `<strip>/gate[/filter]` | strip | `slot(Gate)` | [`layout::gate`] |
 //! | `<strip>/dyn[/filter]` | strip | `slot(Dyn)` | [`layout::dynamics`] |

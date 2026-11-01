@@ -202,6 +202,10 @@ pub struct RoutingTable {
     pub inputs: [u16; ROUTED_INPUTS],
     /// Per router output ([`crate::topology`] `OUT_*` layout).
     pub outputs: [Route; NUM_OUTPUTS],
+    /// Per router output: `k + 1` when it carries the output signal `/outputs/main/k+1` (local
+    /// XLR out, or an AES50 / card / user-patch copy of it: `OUT1-8`-style blocks), so the
+    /// output router applies that output's delay; `0` = undelayed (X037).
+    pub delay: [u8; NUM_OUTPUTS],
 }
 
 impl RoutingTable {
@@ -210,6 +214,7 @@ impl RoutingTable {
         Self {
             inputs: [NONE; ROUTED_INPUTS],
             outputs: [Route::OFF; NUM_OUTPUTS],
+            delay: [0; NUM_OUTPUTS],
         }
     }
 
@@ -238,6 +243,9 @@ impl RoutingTable {
             t.outputs[OUT_LOCAL + ch as usize] = r(s);
         }
         t.outputs[OUT_LOCAL + 2] = r(Source::tap(StripRef::Mc, tap::POST));
+        for k in 0..LOCAL_OUTS {
+            t.delay[OUT_LOCAL + k] = k as u8 + 1;
+        }
         t
     }
 
@@ -248,17 +256,21 @@ impl RoutingTable {
             *x = cfg.strip_input(i).map_or(NONE, |e| e as u16);
         }
         let r = Resolver { cfg, topo };
+        let mut put = |j: usize, s: Sig| {
+            t.outputs[j] = r.sig(s);
+            t.delay[j] = r.main_out(s).map_or(0, |k| k + 1);
+        };
         for k in 0..CARD_CHANNELS {
-            t.outputs[OUT_CARD + k] = r.sig(output_block(cfg.card[k / 8])[k % 8]);
+            put(OUT_CARD + k, output_block(cfg.card[k / 8])[k % 8]);
         }
         for k in 0..LOCAL_OUTS {
             let f = k / 4;
-            t.outputs[OUT_LOCAL + k] = r.sig(local_out_block(f, cfg.local_out[f])[k % 4]);
+            put(OUT_LOCAL + k, local_out_block(f, cfg.local_out[f])[k % 4]);
         }
         for (port, first) in [OUT_AES50A, OUT_AES50B].into_iter().enumerate() {
             for k in 0..AES50_CHANNELS {
                 let b = output_block(cfg.aes50[port][k / 8]);
-                t.outputs[first + k] = r.sig(b[k % 8]);
+                put(first + k, b[k % 8]);
             }
         }
         let fixed = [
@@ -297,6 +309,30 @@ struct Resolver<'a> {
 }
 
 impl Resolver<'_> {
+    /// The `/outputs/main` output (0-based) signal `s` carries, if any (through the user patch).
+    fn main_out(&self, s: Sig) -> Option<u8> {
+        match s {
+            Sig::Out(OutSlot::Main(k)) => Some(k),
+            Sig::UserIn(k) => self
+                .cfg
+                .user_in
+                .get(k as usize)
+                .and_then(|&v| match user_in(v) {
+                    Sig::Out(OutSlot::Main(k)) => Some(k),
+                    _ => None,
+                }),
+            Sig::UserOut(k) => self
+                .cfg
+                .user_out
+                .get(k as usize)
+                .and_then(|&v| match user_out(v) {
+                    Sig::Out(OutSlot::Main(k)) => Some(k),
+                    _ => None,
+                }),
+            _ => None,
+        }
+    }
+
     fn sig(&self, s: Sig) -> Route {
         match s {
             Sig::None => Route::OFF,

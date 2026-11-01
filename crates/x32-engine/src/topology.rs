@@ -404,6 +404,9 @@ pub fn build_routed(
         if matches!(s, StripRef::Ch(_)) && ins.len() == 2 {
             // input 1: the odd/even partner's source (stereo-linked detection, X035)
             node = node.with_partner(1, g.block_size());
+        } else if matches!(s, StripRef::Bus(_) | StripRef::Mtx(_)) {
+            // linked bus / matrix pairs: the partner's send sum over the same inputs (X037)
+            node = node.with_partner_sum(g.block_size());
         }
         match s {
             // channels 1-8: automixer (X03B)
@@ -643,7 +646,6 @@ pub fn build_routed(
         NUM_OUTPUTS as u32,
         &out_ins,
         OutputRouter::new(routing.subscribe(), NUM_OUTPUTS).with_delay(
-            OUT_LOCAL,
             LOCAL_OUTS,
             sample_rate,
             block,

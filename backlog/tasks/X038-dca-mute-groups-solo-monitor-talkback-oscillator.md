@@ -96,3 +96,9 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   (2) `/config/solo/{mute,masterctrl}` and talkback `latch` semantics; (3) solo of a stereo-linked pair / bus pair
   as stereo PFL; (4) a real talkback mic input on the host side (CoreAudio input -> `Phys::Talkback`);
   (5) DCA solo LED / `/-stat/solo` per DCA and `/-stat/solosw` echo of DCA-member solos (console UI state).
+- 2026-11-01 agent-X038: merged main again (X037 bus/matrix partner sums, X057 midi). Conflicts: console_map.rs
+  module table (kept X037's link/delay rows + the X038 monitor row), engine.md (X037 re-run table, then the X038
+  section). Semantic fix: `MixLogic::flush` now runs the monitor composer inside X037's `out` wrapper, so the
+  generator injection gains on linked bus / matrix pairs are mirrored to the partner's `PAIR_SEND` sum too (the
+  partner sum reads the same inputs, generator inputs included). `make check` and `make check-full` pass. Status
+  stays review.

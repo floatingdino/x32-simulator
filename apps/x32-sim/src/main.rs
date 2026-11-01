@@ -6,7 +6,7 @@
 //!         [--no-rt] [--status-every S] [--hostio PATH | --no-hostio] [--state-dir DIR]
 //!         [--no-control] [--osc-port P] [--osc-bind IP] [--name NAME] [--ip IP] [--no-osc]
 //!         [--scene FILE.scn] [--fresh] [--synthetic-meters] [--no-virtual-soundcheck]
-//!         [--dummy-tone CH,..] [--version]
+//!         [--dummy-tone CH,..] [--no-midi] [--version]
 //! x32-sim [--state-dir DIR] --ctl "<command>"     (send one control command, print the reply)
 //! ```
 //!
@@ -48,6 +48,11 @@
 //! into the channel whose source was recorded on card out *N* while the scene is in `REC` mode;
 //! the scene itself is never changed.
 //!
+//! MIDI ([`midi`], X055/X057): the CoreMIDI device "X32 Simulator MIDI" receives the X32's MIDI
+//! assignments, transmits CC feedback and recall program changes, and carries the DAW remote
+//! (Mackie Control / HUI / CC) per `/-prefs/remote`; `--no-midi` turns it off (`status.json`
+//! then has no `midi` block). Control command `midi-remote <op>` operates the remote surface.
+//!
 //! Front ends ([`control`], forked from wing-sim T064): `<state-dir>/status.json` is rewritten
 //! every second (audio load, bridges) and `<state-dir>/control.sock` takes line commands
 //! (`ping`, `status`, `devices`, `reload-hostio [path]`, `hostio-off`, `shows`, `show-save`,
@@ -84,7 +89,7 @@ const USAGE: &str = "usage: x32-sim [--dummy-clock] [--seconds S] [--shm NAME] [
 [--workers N] [--rate HZ] [--no-rt] [--status-every S] [--hostio PATH | --no-hostio] \
 [--state-dir DIR] [--no-control] [--osc-port P] [--osc-bind IP] [--name NAME] [--ip IP] [--no-osc] \
 [--scene FILE.scn] [--fresh] [--synthetic-meters] [--virtual-soundcheck | --no-virtual-soundcheck] \
-[--dummy-tone CH,..] [--version] | [--state-dir DIR] --ctl \"<command>\"";
+[--dummy-tone CH,..] [--no-midi] [--version] | [--state-dir DIR] --ctl \"<command>\"";
 
 #[derive(Debug, Clone, PartialEq)]
 struct Args {
@@ -101,6 +106,8 @@ struct Args {
     /// Virtual soundcheck at start (X025): `Some` forced by `--[no-]virtual-soundcheck`, `None`
     /// uses the setting persisted in `<state-dir>/virtual-soundcheck` (X054), default on.
     soundcheck: Option<bool>,
+    /// MIDI port and worker (X055/X057); `--no-midi` turns it off.
+    midi: bool,
 }
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
@@ -116,6 +123,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
         control: true,
         ctl: None,
         soundcheck: None,
+        midi: true,
     };
     let mut it = args.into_iter();
     fn num<T: std::str::FromStr>(flag: &str, v: Option<String>) -> Result<T, String> {
@@ -162,6 +170,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
                 }
             }
             "--synthetic-meters" => a.osc.synthetic_meters = true,
+            "--no-midi" => a.midi = false,
             "--help" | "-h" => return Err(USAGE.into()),
             x => return Err(format!("unknown argument {x}\n{USAGE}")),
         }
@@ -217,6 +226,7 @@ struct Daemon {
     osc: Option<x32_proto::ServerHandle>,
     library: Option<Arc<library::ShowLibrary>>,
     host: Option<ConsoleHost>,
+    midi: Option<Arc<midi::Midi>>,
 }
 
 impl Daemon {
@@ -248,6 +258,7 @@ impl Daemon {
             virtual_soundcheck: self.host.as_ref().is_some_and(|h| h.soundcheck()),
             routing: self.host.as_ref().map(|h| h.report()),
             show: self.library.as_ref().map(|l| l.report()),
+            midi: self.midi.as_ref().map(|m| m.report()),
         }
     }
 
@@ -294,6 +305,11 @@ impl Daemon {
                     None => h.summary(),
                 })
             }
+            Command::MidiRemote(op) => self
+                .midi
+                .as_ref()
+                .ok_or("midi off (--no-midi)")?
+                .surface(op),
             Command::Quit => {
                 self.stop.store(true, Relaxed);
                 Ok("stopping".into())
@@ -411,7 +427,12 @@ fn main() {
         }
     };
     let host = prep.start(console.store.clone(), initial_soundcheck(&args));
-    let midi_in = midi::start_daemon(&console); // X055
+    let midi_in = if args.midi {
+        midi::start_daemon(&console) // X055, X057
+    } else {
+        log("midi off (--no-midi)");
+        None
+    };
     let mut d = Daemon {
         hostio: HostIo::new(setting, None),
         args: args.clone(),
@@ -420,6 +441,7 @@ fn main() {
         osc: console.server.take(),
         library: Some(console.library.clone()),
         host: Some(host.clone()),
+        midi: midi_in.clone(),
     };
     log(&d.hostio.summary());
 
@@ -505,6 +527,7 @@ fn main() {
     if let Some(h) = d.osc.take() {
         h.stop();
     }
+    d.midi = None;
     drop(midi_in);
     // flush the autosave last (after the OSC server stopped taking changes)
     console.stop();
@@ -543,6 +566,8 @@ mod tests {
         assert_eq!(a.osc.scene.as_deref(), Some(Path::new("x.scn")));
         assert!(!p("--no-osc").unwrap().osc.enabled);
         assert!(p("--synthetic-meters").unwrap().osc.synthetic_meters);
+        assert!(p("").unwrap().midi);
+        assert!(!p("--no-midi").unwrap().midi);
         assert!(!p("").unwrap().osc.synthetic_meters);
         assert!(p("--osc-port 70000").is_err());
         assert!(p("--ip nope").is_err());
@@ -659,6 +684,7 @@ mod tests {
             osc: None,
             library: None,
             host: None,
+            midi: None,
         };
         assert!(d
             .execute(&Command::Ping, None)

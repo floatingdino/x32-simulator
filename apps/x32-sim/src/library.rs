@@ -32,7 +32,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use x32_model::preset::{load_preset, new_preset, save_preset, ChannelScope, PresetTarget};
 use x32_model::scene::{save_scene, save_snippet, SceneHeader, SnippetHeader};
@@ -44,6 +44,20 @@ use x32_model::{
 use x32_proto::{Arg, Library};
 
 use crate::persist::{atomic_write, LogFn, CURRENT_SHOW, LIBS_DIR, SHOWS_DIR};
+
+/// A completed recall (scene, snippet or cue position), reported to the observer set with
+/// [`ShowLibrary::on_recall`] (X057: MIDI transmit on recall). A cue reports only the cue,
+/// not the scene and snippet it recalls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Recall {
+    Scene(usize),
+    Snippet(usize),
+    Cue(usize),
+}
+
+/// Recall observer (runs on the recalling thread, with the library's file lock held: keep it
+/// short, e.g. a channel send).
+pub type RecallHook = Arc<dyn Fn(Recall) + Send + Sync>;
 
 /// What a `/copy /load ...` request's `<type>` names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,6 +124,8 @@ pub struct ShowLibrary {
     /// Serialises file operations (OSC receive thread vs. control socket).
     op: Mutex<()>,
     log: LogFn,
+    /// Recall observer (X057).
+    recall_hook: RwLock<Option<RecallHook>>,
 }
 
 impl ShowLibrary {
@@ -130,7 +146,19 @@ impl ShowLibrary {
             strips: Mutex::new(StripSafes::default()),
             op: Mutex::new(()),
             log,
+            recall_hook: RwLock::new(None),
         })
+    }
+
+    /// Set (`Some`) or clear the recall observer (X057).
+    pub fn on_recall(&self, hook: Option<RecallHook>) {
+        *self.recall_hook.write().unwrap_or_else(|e| e.into_inner()) = hook;
+    }
+
+    fn recalled(&self, r: Recall) {
+        if let Some(h) = &*self.recall_hook.read().unwrap_or_else(|e| e.into_inner()) {
+            h(r);
+        }
     }
 
     #[cfg(test)]
@@ -277,7 +305,9 @@ impl ShowLibrary {
     pub fn recall_scene(&self, i: usize) -> Res<LoadReport> {
         check(i, SCENES)?;
         let _g = self.lock();
-        self.recall_scene_locked(i)
+        let r = self.recall_scene_locked(i)?;
+        self.recalled(Recall::Scene(i));
+        Ok(r)
     }
 
     fn recall_scene_locked(&self, i: usize) -> Res<LoadReport> {
@@ -308,7 +338,9 @@ impl ShowLibrary {
     pub fn recall_snippet(&self, i: usize) -> Res<LoadReport> {
         check(i, SNIPPETS)?;
         let _g = self.lock();
-        self.recall_snippet_locked(i)
+        let r = self.recall_snippet_locked(i)?;
+        self.recalled(Recall::Snippet(i));
+        Ok(r)
     }
 
     fn recall_snippet_locked(&self, i: usize) -> Res<LoadReport> {
@@ -336,6 +368,7 @@ impl ShowLibrary {
             self.recall_snippet_locked(c.snippet as usize)?;
         }
         self.set_position(i);
+        self.recalled(Recall::Cue(i));
         Ok(())
     }
 
