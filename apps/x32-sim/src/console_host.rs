@@ -33,6 +33,7 @@ use std::thread::{JoinHandle, Thread};
 use std::time::Duration;
 
 use serde::Serialize;
+use x32_blocks::assembly::link::LinkMirror;
 use x32_engine::params::watch::ChangeWatch;
 use x32_engine::routing::RoutingControl;
 use x32_engine::topology::EXT_CARD_IN;
@@ -109,11 +110,19 @@ impl Drop for Guard {
 pub struct HostPrep {
     watch: ChangeWatch,
     waker: Arc<OnceLock<Thread>>,
+    links: LinkMirror,
 }
 
 impl HostPrep {
+    /// Start stereo-link mirroring (X035 [`LinkMirror`]) on the shared `store` as soon as it is
+    /// shared, before the OSC server takes edits (also done by [`start`](Self::start)).
+    pub fn shared(&self, store: &Arc<ParamStore>) {
+        self.links.attach(store);
+    }
+
     /// Start the routing thread for `store` (the store [`ConsoleHost::prepare`] was given).
     pub fn start(self, store: Arc<ParamStore>, soundcheck: bool) -> ConsoleHost {
+        self.links.attach(&store);
         let s = store.schema();
         let switch = s
             .lookup_node("/config/routing")
@@ -183,7 +192,13 @@ impl ConsoleHost {
             },
         );
         store.add_hook(hook);
-        HostPrep { watch, waker }
+        // linked channel pairs keep their parameters equal, as on the console (X035)
+        let links = LinkMirror::install(store);
+        HostPrep {
+            watch,
+            waker,
+            links,
+        }
     }
 
     /// The shared parameter store.

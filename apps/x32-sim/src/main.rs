@@ -56,6 +56,7 @@ mod console_host;
 mod control;
 mod hostio;
 mod library;
+mod midi;
 mod osc;
 mod persist;
 mod workgroup;
@@ -368,9 +369,14 @@ fn main() {
     let bank = x32_engine::meters::LevelBank::shared();
     let mut args = args;
     args.audio.meters = Some(audio::MeterBank(bank.clone()));
-    let osc_start = osc::start(&args.osc, &args.state_dir, store, &bank, &mut |m| {
-        println!("{m}")
-    });
+    let osc_start = osc::start_with(
+        &args.osc,
+        &args.state_dir,
+        store,
+        &bank,
+        &|s| prep.shared(s),
+        &mut |m| println!("{m}"),
+    );
     let mut console = match osc_start {
         Ok(c) => c,
         Err(e) => {
@@ -379,6 +385,7 @@ fn main() {
         }
     };
     let host = prep.start(console.store.clone(), args.soundcheck);
+    let midi_in = midi::start_daemon(&console); // X055
     let mut d = Daemon {
         hostio: HostIo::new(setting, None),
         args: args.clone(),
@@ -472,6 +479,7 @@ fn main() {
     if let Some(h) = d.osc.take() {
         h.stop();
     }
+    drop(midi_in);
     // flush the autosave last (after the OSC server stopped taking changes)
     console.stop();
 }

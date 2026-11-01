@@ -83,3 +83,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   state, not a store parameter, and `--virtual-soundcheck` defaults on without an "unset" state; proposed follow-up
   (persist it in the state dir and make the flag tri-state). Status stays review.
 - 2026-11-01 coordinator: merged after second re-merge (make check passes).
+- 2026-11-01 coordinator (from milestones): (post-done note) /-stat surface state not persisted across restart; /node for console-only /-stat paths returns only the path.
