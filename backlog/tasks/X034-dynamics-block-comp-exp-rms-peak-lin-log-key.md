@@ -22,3 +22,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 ## Log
 - 2026-11-01 coordinator: created.
 - 2026-11-01 coordinator (from X006 docs/research/wing-reuse.md): Wing dynamics.rs COMP/EXP is xseries: adapt.
+- 2026-11-01 coordinator (from X007, docs/research/reference-curves.md §4): static law = Wing xseries COMP/EXP incl. thr/6 vs in/6.0206 constants and quadratic knee; env/det don't change static curve; oracle dyn-static.json.

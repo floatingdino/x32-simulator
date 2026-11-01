@@ -23,3 +23,4 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
 
 ## Log
 - 2026-11-01 coordinator: created from X004 models.md §9 decomposition.
+- 2026-11-01 coordinator (from X007, docs/research/reference-curves.md §4): no GEQ/TEQ oracle in X32-Edit; hypothesis: Wing fx_parchg_geq Q = 4.32*10^(|g|/40); flag for hardware verification.

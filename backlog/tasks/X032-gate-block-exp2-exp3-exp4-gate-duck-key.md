@@ -22,3 +22,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 ## Log
 - 2026-11-01 coordinator: created.
 - 2026-11-01 coordinator (from X006 docs/research/wing-reuse.md): Wing gate.rs GATE/DUCK is the xseries algorithm (X32 lineage): adapt, don't rewrite.
+- 2026-11-01 coordinator (from X007, docs/research/reference-curves.md §4): gate laws recovered exactly (EXPn/GATE/DUCK, range max 60 dB); key filter LC6/HC6 1st order, LC12/HC12 BW, '1.0..10.0' = 0 dB-peak BP with that Q; oracles gate-static.json, keyfilter.json.

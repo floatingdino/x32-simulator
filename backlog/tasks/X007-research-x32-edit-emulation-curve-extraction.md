@@ -2,7 +2,7 @@
 id: X007
 title: Research: X32-Edit emulation harness -> exact tapers + EQ/GEQ/dyn curves
 stage: S0
-status: review
+status: done
 owner: agent-X007
 depends: [X006]
 branch: task/X007
@@ -57,3 +57,4 @@ Coordinate with X003 (schema) output: this task supplies ground truth for tapers
   (2) GEQ/TEQ oracle: try Wing's fx_parchg_geq law (Q = 4.32*10^(|g|/40)) as a hypothesis, confirm on hardware;
   (3) reduce BS24 inline constants to closed form; (4) X031-X034 consume x32proto.py laws + JSON oracles as
   documented in docs/research/reference-curves.md section 4.
+- 2026-11-01 coordinator: merged; oracle usage noted on X031-X034, X041a, X062.

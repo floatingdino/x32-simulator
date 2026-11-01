@@ -21,3 +21,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 
 ## Log
 - 2026-11-01 coordinator: created.
+- 2026-11-01 coordinator (from X007, docs/research/reference-curves.md §4): low cut: X32-Edit always draws 24 dB/oct BW (display shortcut); implement hpslope 12/18/24 per models.md; oracle data/reference-curves/lowcut.json.
