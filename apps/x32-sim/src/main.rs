@@ -70,6 +70,11 @@ mod osc;
 mod persist;
 mod workgroup;
 
+#[cfg(test)]
+mod audit;
+#[cfg(test)]
+mod coverage;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::Receiver;

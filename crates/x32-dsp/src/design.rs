@@ -18,7 +18,7 @@
 //!   BS12 = Q 0.577 at f, -4.77 dB), `Db3` (-3 dB at f) or `Delay` (unit group delay at DC = 1/(2 pi f)).
 //! - [`shelf1`], [`tilt`]: first-order sections `g0 (1 + s/wz)/(1 + s/wp)` with per-corner pre-warping
 //!   (wing-simulator `fx_amp.rs` `Fo` @ 957b406, as coefficients).
-//! - [`allpass_of`]: all-pass with the poles of a section; [`LrCrossover`] and [`BandSplitter`]: LR4 / LR8
+//! - [`allpass_of`]: all-pass with the poles of a section; [`LrCrossover`] and [`BandSplitter`]: LR2 / LR4 / LR8
 //!   two-way and N-way splits whose bands sum to an all-pass (flat magnitude), f64 state (forked from
 //!   wing-simulator `fx_eqdyn/combinator.rs` `Xover` @ 957b406).
 //! - [`AnalogSection`] + [`Discretisation`]: a 1st/2nd-order analog prototype `N(s)/D(s)` (s normalised to the
@@ -321,7 +321,9 @@ pub fn allpass_of(c: &Coeffs) -> Coeffs {
     }
 }
 
-/// Linkwitz-Riley two-way split (order 4 or 8): `lo + hi` is an all-pass (flat magnitude). f64 state.
+/// Linkwitz-Riley two-way split (order 2, 4 or 8): `lo + hi` is an all-pass (flat magnitude). f64 state.
+/// LR2 (12 dB/oct, X041h CMB `Slope 12`) is first-order Butterworth squared with the high side's polarity
+/// inverted (`LP1^2 - HP1^2 = (1 - s)/(1 + s)`, the first-order all-pass); LR4/LR8 sum in phase.
 #[derive(Clone, Copy, Debug)]
 pub struct LrCrossover {
     lp: [BiquadF64; 4],
@@ -331,7 +333,7 @@ pub struct LrCrossover {
 }
 
 impl LrCrossover {
-    /// `order` 4 (24 dB/oct) or 8 (48 dB/oct).
+    /// `order` 2 (12 dB/oct), 4 (24 dB/oct) or 8 (48 dB/oct).
     pub fn new(fs: f64, f: f64, order: usize) -> Self {
         let mut x = Self {
             lp: [BiquadF64::default(); 4],
@@ -345,7 +347,31 @@ impl LrCrossover {
 
     /// Redesign (keeps state).
     pub fn set(&mut self, fs: f64, f: f64, order: usize) {
-        assert!(matches!(order, 4 | 8), "LR order 4 or 8");
+        assert!(matches!(order, 2 | 4 | 8), "LR order 2, 4 or 8");
+        if order == 2 {
+            let l = Coeffs::lowpass1(fs, f);
+            let h = Coeffs::highpass1(fs, f);
+            let neg = Coeffs {
+                b0: -h.b0,
+                b1: -h.b1,
+                b2: -h.b2,
+                ..h
+            };
+            self.lp[0].set_coeffs(l);
+            self.lp[1].set_coeffs(l);
+            self.hp[0].set_coeffs(neg);
+            self.hp[1].set_coeffs(h);
+            self.n = 2;
+            // first-order all-pass with the pole of `l`: (a1 + z^-1) / (1 + a1 z^-1)
+            self.ap[0] = Coeffs {
+                b0: l.a1,
+                b1: 1.0,
+                b2: 0.0,
+                a1: l.a1,
+                a2: 0.0,
+            };
+            return;
+        }
         let l = butterworth(CutKind::Lowpass, fs, f, order / 2);
         let h = butterworth(CutKind::Highpass, fs, f, order / 2);
         self.n = order / 2;
@@ -360,7 +386,7 @@ impl LrCrossover {
 
     /// The all-pass `lo + hi` (sections; apply to signals that bypass this split).
     pub fn allpass(&self) -> &[Coeffs] {
-        &self.ap[..self.n / 2]
+        &self.ap[..(self.n / 2).max(1)]
     }
 
     pub fn reset(&mut self) {
@@ -909,7 +935,7 @@ mod tests {
 
     #[test]
     fn lr_splits_sum_flat() {
-        for order in [4, 8] {
+        for order in [2, 4, 8] {
             let mut x = LrCrossover::new(FS, 1000.0, order);
             // impulse response of lo + hi has flat magnitude
             let mut h = vec![0.0; 8192];
@@ -921,11 +947,11 @@ mod tests {
                 let m = crate::dtft(&h, 2.0 * PI * f / FS).db();
                 assert!(m.abs() < 0.01, "LR{order} {f}: {m}");
             }
-            assert_eq!(x.allpass().len(), order / 4);
+            assert_eq!(x.allpass().len(), (order / 4).max(1));
             x.reset();
             x.flush_denormals();
         }
-        for order in [4, 8] {
+        for order in [2, 4, 8] {
             let mut s = BandSplitter::new(FS, &[80.0, 320.0, 1260.0, 5000.0], order);
             assert_eq!(s.bands(), 5);
             let mut out = [0.0f32; MAX_BANDS];
@@ -942,7 +968,9 @@ mod tests {
             }
             // lowest band: -6 dB at its crossover, strongly down two octaves above
             assert!((crate::dtft(&b0, 2.0 * PI * 80.0 / FS).db() + 6.02).abs() < 0.1);
-            assert!(crate::dtft(&b0, 2.0 * PI * 320.0 / FS).db() < -20.0);
+            // two octaves above: LR2 -12.3 dB (1 / (1 + 4^2)), LR4/LR8 far below -20 dB
+            let lim = if order == 2 { -12.0 } else { -20.0 };
+            assert!(crate::dtft(&b0, 2.0 * PI * 320.0 / FS).db() < lim);
             s.reset();
         }
     }

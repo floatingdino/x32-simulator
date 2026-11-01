@@ -97,7 +97,13 @@ impl AudioOptions {
     /// Build the console for this service with the real X32 strip blocks (X035
     /// `x32_sim::session::build_console`: input/low cut, gate, dyn, EQ, inserts) and the FX
     /// rack (X040), and attach the meter bank (the rack feeds the GEQ RTA sources).
-    fn build_console(&self, rate: u32, wi: Option<&WorkInterval>) -> Result<Console, String> {
+    /// Every console in the daemon, the X03C audit / coverage tests and x32-render comes from
+    /// this one function (X050).
+    pub(crate) fn build_console(
+        &self,
+        rate: u32,
+        wi: Option<&WorkInterval>,
+    ) -> Result<Console, String> {
         x32_sim::session::build_console(
             self.console_config(rate, wi),
             self.meters.as_ref().map(|m| m.0.clone()),
