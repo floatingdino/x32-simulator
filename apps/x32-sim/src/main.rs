@@ -5,14 +5,16 @@
 //! x32-sim [--dummy-clock] [--seconds S] [--shm NAME] [--block N] [--workers N] [--rate HZ]
 //!         [--no-rt] [--status-every S] [--hostio PATH | --no-hostio] [--state-dir DIR]
 //!         [--no-control] [--osc-port P] [--osc-bind IP] [--name NAME] [--ip IP] [--no-osc]
-//!         [--scene FILE.scn] [--fresh] [--version]
+//!         [--scene FILE.scn] [--fresh] [--synthetic-meters] [--version]
 //! x32-sim [--state-dir DIR] --ctl "<command>"     (send one control command, print the reply)
 //! ```
 //!
 //! * OSC (X012, [`osc`]): UDP `--osc-port` (default 10023; 0 = ephemeral, the port is printed)
 //!   on `--osc-bind` (default 0.0.0.0, needed for X32-Edit's broadcast discovery);
 //!   `--name`/`--ip` are what `/xinfo` reports. `status.json` carries an `osc` block (port, name,
-//!   clients).
+//!   clients). Meters (X013): `/meters/N` carry the engine's levels (strip taps, I/O, GR telemetry
+//!   via `x32_engine::meters::LevelBank`); `--synthetic-meters` streams moving test values in
+//!   every meter slot instead (for checking X32-Edit's meter views).
 //!
 //! * Console state and show (X015, [`persist`], [`library`]): the store starts at the X32
 //!   power-on state, then `<state-dir>/state.scn` (autosaved 2 s after the last change and on
@@ -67,7 +69,7 @@ fn version_line() -> String {
 const USAGE: &str = "usage: x32-sim [--dummy-clock] [--seconds S] [--shm NAME] [--block N] \
 [--workers N] [--rate HZ] [--no-rt] [--status-every S] [--hostio PATH | --no-hostio] \
 [--state-dir DIR] [--no-control] [--osc-port P] [--osc-bind IP] [--name NAME] [--ip IP] [--no-osc] \
-[--scene FILE.scn] [--fresh] [--version] | [--state-dir DIR] --ctl \"<command>\"";
+[--scene FILE.scn] [--fresh] [--synthetic-meters] [--version] | [--state-dir DIR] --ctl \"<command>\"";
 
 #[derive(Debug, Clone, PartialEq)]
 struct Args {
@@ -125,6 +127,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--no-osc" => a.osc.enabled = false,
             "--scene" => a.osc.scene = Some(it.next().ok_or("--scene needs a path")?.into()),
             "--fresh" => a.osc.fresh = true,
+            "--synthetic-meters" => a.osc.synthetic_meters = true,
             "--help" | "-h" => return Err(USAGE.into()),
             x => return Err(format!("unknown argument {x}\n{USAGE}")),
         }
@@ -318,8 +321,13 @@ fn main() {
         });
     }
     println!("{}", version_line());
-    // the parameter store, show library, autosaver and OSC server live for the daemon's lifetime
-    let mut console = match osc::start(&args.osc, &args.state_dir, &mut |m| println!("{m}")) {
+    // the parameter store, show library, autosaver and OSC server live for the daemon's lifetime;
+    // the engine publishes meters into this bank, the OSC server reads it
+    let bank = x32_engine::meters::LevelBank::shared();
+    let mut args = args;
+    args.audio.meters = Some(audio::MeterBank(bank.clone()));
+    let mut console = match osc::start(&args.osc, &args.state_dir, &bank, &mut |m| println!("{m}"))
+    {
         Ok(c) => c,
         Err(e) => {
             eprintln!("x32-sim: {e}");
@@ -452,6 +460,8 @@ mod tests {
         assert_eq!(a.osc.name, "FOH");
         assert_eq!(a.osc.scene.as_deref(), Some(Path::new("x.scn")));
         assert!(!p("--no-osc").unwrap().osc.enabled);
+        assert!(p("--synthetic-meters").unwrap().osc.synthetic_meters);
+        assert!(!p("").unwrap().osc.synthetic_meters);
         assert!(p("--osc-port 70000").is_err());
         assert!(p("--ip nope").is_err());
         let a = p("--hostio /x/h.toml --state-dir /tmp/s --no-control").unwrap();

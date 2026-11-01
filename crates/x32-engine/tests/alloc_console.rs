@@ -1,6 +1,6 @@
 //! Zero-allocation proof for the X32 console cycle path (X021): parameter apply + Commit, card
 //! I/O, the parallel cycle over the full X32 graph (driver *and* workers), FX-return feedback
-//! and telemetry polling. A counting global allocator sees every allocation in the process; this
+//! telemetry polling and meter publication (X013). A counting global allocator sees every allocation in the process; this
 //! file holds a single test so nothing else runs concurrently in this binary.
 
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -89,6 +89,9 @@ fn zero_allocations_per_console_cycle() {
     let t = c.topology().clone();
     let tx = c.param_sender();
     let mut telem = c.telemetry_rx().unwrap();
+    // meter publication (X013) runs on the same path
+    let bank = x32_engine::meters::LevelBank::shared();
+    c.set_meters(bank.clone());
     // Warm-up: thread start-up, first parks, lazily initialised runtime state.
     c.warm_up(200);
     std::thread::sleep(Duration::from_millis(5));
@@ -128,5 +131,9 @@ fn zero_allocations_per_console_cycle() {
     assert_eq!(after - before, 0, "allocations on the console cycle path");
     assert!(acc.is_finite());
     assert!(n_telem > 0);
+    use x32_engine::meters::{strip_cell, word};
+    assert!(bank.take(strip_cell(0, word::IN)) > 0.0);
+    assert!(bank.get(strip_cell(0, word::DYN_GR)) > 0.0);
+    assert!(bank.cycles() >= 3200);
     assert!(c.stats().snapshot().cycles >= 3200);
 }

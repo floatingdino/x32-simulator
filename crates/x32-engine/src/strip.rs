@@ -299,6 +299,8 @@ impl FaderPan {
 pub struct SendSum {
     gain: Box<[f32]>,
     dest: Box<[u8]>,
+    /// Gain each input had at the end of the last [`SendSum::run_ramped`] block (X03A).
+    applied: Box<[f32]>,
 }
 
 impl SendSum {
@@ -306,6 +308,7 @@ impl SendSum {
     pub fn new(inputs: impl IntoIterator<Item = (u8, f32)>) -> Self {
         let (dest, gain): (Vec<u8>, Vec<f32>) = inputs.into_iter().unzip();
         Self {
+            applied: gain.clone().into(),
             gain: gain.into(),
             dest: dest.into(),
         }
@@ -357,6 +360,54 @@ impl SendSum {
                 for (o, &x) in o.iter_mut().zip(x) {
                     *o = g * x;
                 }
+            }
+            written[d] = true;
+        }
+        for (o, w) in outs.iter_mut().zip(written) {
+            if !w {
+                o.fill(0.0);
+            }
+        }
+    }
+
+    /// As [`SendSum::run`], but an input whose gain changed since the last call is ramped
+    /// linearly from the old to the new gain across this block (X03A: no zipper / steps when
+    /// sends, assigns or recalls change gains). Unchanged inputs cost the same as in `run`.
+    #[inline]
+    pub fn run_ramped(&mut self, ins: InputList<'_>, outs: &mut [&mut [f32]]) {
+        let mut written = [false; 2];
+        for i in 0..self.gain.len() {
+            let (g, a) = (self.gain[i], self.applied[i]);
+            if g == 0.0 && a == 0.0 {
+                continue;
+            }
+            let (d, x) = (self.dest[i] as usize, ins.get(i));
+            let o = &mut *outs[d];
+            if g == a {
+                if written[d] {
+                    for (o, &x) in o.iter_mut().zip(x) {
+                        *o += g * x;
+                    }
+                } else if g == 1.0 {
+                    o.copy_from_slice(x);
+                } else {
+                    for (o, &x) in o.iter_mut().zip(x) {
+                        *o = g * x;
+                    }
+                }
+            } else {
+                let step = (g - a) / x.len().max(1) as f32;
+                let ramp = |k: usize| a + step * (k + 1) as f32;
+                if written[d] {
+                    for (k, (o, &x)) in o.iter_mut().zip(x).enumerate() {
+                        *o += ramp(k) * x;
+                    }
+                } else {
+                    for (k, (o, &x)) in o.iter_mut().zip(x).enumerate() {
+                        *o = ramp(k) * x;
+                    }
+                }
+                self.applied[i] = g;
             }
             written[d] = true;
         }
@@ -444,9 +495,11 @@ pub struct StripNode {
     pub sum: SendSum,
     /// Processing blocks.
     pub chain: StripChain,
-    /// Fader, mute, pan.
+    /// Fader, mute, pan (targets; the gains are ramped across the block after a change).
     pub fader: FaderPan,
     stereo: bool,
+    /// `(post gain, pan L, pan R)` applied at the end of the last block (X03A ramps).
+    applied: [f32; 3],
 }
 
 impl StripNode {
@@ -457,6 +510,7 @@ impl StripNode {
             chain,
             fader: FaderPan::default(),
             stereo,
+            applied: [1.0; 3],
         }
     }
 
@@ -483,12 +537,17 @@ impl Processor for StripNode {
         let all = io.outputs();
         let (gl, gr) = self.fader.pan_gains();
         let g = self.fader.post_gain();
+        // block-linear ramps from the previous block's gains (X03A); exact when unchanged
+        let [g0, gl0, gr0] = std::mem::replace(&mut self.applied, [g, gl, gr]);
+        let inv = 1.0 / n.max(1) as f32;
+        let (dg, dgl, dgr) = ((g - g0) * inv, (gl - gl0) * inv, (gr - gr0) * inv);
+        let ramp = dg != 0.0 || dgl != 0.0 || dgr != 0.0;
         if self.stereo {
             let (taps, rest) = all.split_at_mut(6 * n);
             let (pre_l, rest) = rest.split_at_mut(n);
             let (pre_r, rest) = rest.split_at_mut(n);
             let (post_l, post_r) = rest.split_at_mut(n);
-            self.sum.run(ins, &mut [&mut *pre_l, &mut *pre_r]);
+            self.sum.run_ramped(ins, &mut [&mut *pre_l, &mut *pre_r]);
             self.chain
                 .process_tapped(ctx, &mut StripAudio::stereo(pre_l, pre_r), |t, a| {
                     for c in 0..2 {
@@ -496,27 +555,46 @@ impl Processor for StripNode {
                         taps[o..o + n].copy_from_slice(a.channel(c as usize));
                     }
                 });
-            let (gl, gr) = (g * gl, g * gr);
-            for i in 0..n {
-                post_l[i] = gl * pre_l[i];
-                post_r[i] = gr * pre_r[i];
+            if ramp {
+                for i in 0..n {
+                    let k = (i + 1) as f32;
+                    let gi = g0 + dg * k;
+                    post_l[i] = gi * (gl0 + dgl * k) * pre_l[i];
+                    post_r[i] = gi * (gr0 + dgr * k) * pre_r[i];
+                }
+            } else {
+                let (gl, gr) = (g * gl, g * gr);
+                for i in 0..n {
+                    post_l[i] = gl * pre_l[i];
+                    post_r[i] = gr * pre_r[i];
+                }
             }
         } else {
             let (taps, rest) = all.split_at_mut(3 * n);
             let (pre, rest) = rest.split_at_mut(n);
             let (post, rest) = rest.split_at_mut(n);
             let (l, r) = rest.split_at_mut(n);
-            self.sum.run(ins, &mut [&mut *pre]);
+            self.sum.run_ramped(ins, &mut [&mut *pre]);
             self.chain
                 .process_tapped(ctx, &mut StripAudio::mono(pre), |t, a| {
                     let o = t as usize * n;
                     taps[o..o + n].copy_from_slice(a.channel(0));
                 });
-            for i in 0..n {
-                let p = g * pre[i];
-                post[i] = p;
-                l[i] = gl * p;
-                r[i] = gr * p;
+            if ramp {
+                for i in 0..n {
+                    let k = (i + 1) as f32;
+                    let p = (g0 + dg * k) * pre[i];
+                    post[i] = p;
+                    l[i] = (gl0 + dgl * k) * p;
+                    r[i] = (gr0 + dgr * k) * p;
+                }
+            } else {
+                for i in 0..n {
+                    let p = g * pre[i];
+                    post[i] = p;
+                    l[i] = gl * p;
+                    r[i] = gr * p;
+                }
             }
         }
     }
@@ -776,6 +854,7 @@ mod tests {
             value: 3.0,
         });
         p.set_param(&ParamMsg::Commit);
+        e.process_cycle(); // gains ramp across this block
         e.process_cycle();
         // 1 * 3 + 1 = 4 pre; post 2; pan hard right: L 0, R 2
         assert_eq!(e.port(Port::node(id, tap::PRE)), &[4.0; 4]);
@@ -783,6 +862,8 @@ mod tests {
         assert_eq!(e.port(Port::node(id, tap::L)), &[0.0; 4]);
         assert_eq!(e.port(Port::node(id, tap::R)), &[2.0; 4]);
         e.processor_mut(id).set_param(&mix(param::MUTE, 1.0));
+        e.process_cycle();
+        assert_eq!(e.port(Port::node(id, tap::POST)), &[1.5, 1.0, 0.5, 0.0]); // ramp
         e.process_cycle();
         assert_eq!(e.port(Port::node(id, tap::POST)), &[0.0; 4]);
         assert_eq!(e.port(Port::node(id, tap::PRE)), &[4.0; 4]);

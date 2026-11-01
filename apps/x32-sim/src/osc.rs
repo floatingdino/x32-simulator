@@ -1,5 +1,6 @@
 //! OSC side of the daemon: the parameter store, its persistence, the show library and the OSC
-//! server (X012, X015). (The daemon's front-end control socket is [`crate::control`], X022.)
+//! server (X012, X015), with `/meters/N` from the engine's level bank or synthetic values (X013).
+//! (The daemon's front-end control socket is [`crate::control`], X022.)
 //!
 //! Start-up order ([`start`]): the store at the X32 power-on state ([`x32_model::power_on`]);
 //! `<state-dir>/state.scn` restored on top (unless `--fresh`); the show library reconciled with
@@ -12,8 +13,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use x32_engine::meters::LevelBank;
 use x32_model::{load_scene, power_on, LoadReport, ParamStore, RecallScope, ORIGIN_LOCAL};
-use x32_proto::{Attachment, Server, ServerConfig, ServerHandle, ServiceConfig, X32_OSC_PORT};
+use x32_proto::{
+    Attachment, BankMeters, MeterSource, Server, ServerConfig, ServerHandle, ServiceConfig,
+    SyntheticMeters, X32_OSC_PORT,
+};
 
 use crate::library::ShowLibrary;
 use crate::persist::{self, Autosaver, ChangeCounter, LogFn, STATE_FILE};
@@ -37,6 +42,8 @@ pub struct OscOptions {
     pub fresh: bool,
     /// Autosave debounce (`None`: no autosave).
     pub autosave: Option<Duration>,
+    /// Stream moving test values on `/meters/N` instead of the engine's levels (X013).
+    pub synthetic_meters: bool,
 }
 
 impl Default for OscOptions {
@@ -50,6 +57,7 @@ impl Default for OscOptions {
             scene: None,
             fresh: false,
             autosave: Some(persist::AUTOSAVE_DEBOUNCE),
+            synthetic_meters: false,
         }
     }
 }
@@ -96,11 +104,22 @@ impl ConsoleState {
     }
 }
 
+/// The `/meters/N` source: the engine's level bank, or synthetic test values.
+pub fn meter_source(opts: &OscOptions, bank: &Arc<LevelBank>) -> Arc<dyn MeterSource> {
+    if opts.synthetic_meters {
+        Arc::new(SyntheticMeters::new())
+    } else {
+        Arc::new(BankMeters::new(bank.clone()))
+    }
+}
+
 /// Build the store (power-on, restored state, `--scene`), the show library under `state_dir`,
-/// the autosaver and the OSC server (if enabled).
+/// the autosaver and the OSC server (if enabled). Meters come from `bank` (the audio engine
+/// publishes into it) unless `opts.synthetic_meters`.
 pub fn start(
     opts: &OscOptions,
     state_dir: &Path,
+    bank: &Arc<LevelBank>,
     log: &mut dyn FnMut(String),
 ) -> io::Result<ConsoleState> {
     let mut store = power_on();
@@ -160,6 +179,7 @@ pub fn start(
         advertise_ip: opts.ip,
         service: ServiceConfig {
             library: Some(library.clone()),
+            meters: meter_source(opts, bank),
             ..Default::default()
         },
         ..Default::default()
@@ -179,6 +199,14 @@ pub fn start(
         id.ip,
         id.model,
         id.firmware
+    ));
+    log(format!(
+        "osc meters: {}",
+        if opts.synthetic_meters {
+            "synthetic test values (--synthetic-meters)"
+        } else {
+            "engine levels"
+        }
     ));
     Ok(ConsoleState {
         library,

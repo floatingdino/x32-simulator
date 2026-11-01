@@ -30,3 +30,4 @@ wiring that makes routing live:
 
 ## Log
 - 2026-11-01 coordinator: created from X023 finding (Rivers is REC mode; DAW silent on channels as saved).
+- 2026-11-01 coordinator (from X03A, engine.md contract): also attach the ParamStore + OSC server to the Console in apps/x32-sim (Console::attach_store); drive routing refresh from params::watch::ChangeWatch + RoutingControl::affects.

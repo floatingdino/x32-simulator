@@ -66,3 +66,9 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   Proposed follow-ups: confirm channel-safe semantics and their OSC address on hardware (StripSafes is only
   settable from the control socket); expose show name/position in status.json for X054; `/-action/savestate` could
   force an immediate autosave; snippet/scene file name export for X052's console-compatible save.
+- 2026-11-01 agent-X015: merged main (X013 meters, X053 x32-diff) into task/X015. Conflicts in apps/x32-sim/src/
+  main.rs and osc.rs resolved keeping both: `osc::start(opts, state_dir, bank, log)` builds power-on store ->
+  restore state.scn -> library reconcile -> autosaver -> `--scene`, and the server's `ServiceConfig` carries both
+  `library` and `meters: meter_source(opts, bank)`; `--fresh` and `--synthetic-meters` both parsed; main.rs keeps
+  X013's LevelBank/`args.audio.meters` wiring (change kept to the `osc::start` call line). `make check` passes.
+  Status stays review.

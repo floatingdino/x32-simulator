@@ -19,5 +19,6 @@ build:
 
 bench:
 	cargo bench -p x32-dsp
+	cargo bench -p x32-blocks
 	cargo bench -p x32-model
 	cargo bench -p x32-engine

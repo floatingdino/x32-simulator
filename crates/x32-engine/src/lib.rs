@@ -26,12 +26,15 @@
 //!   [`topology::BlockFactory`] at build time.
 //! * [`params`]: [`params::ParamMsg`] (`Set` / `Model` / `Commit`) delivered through
 //!   [`Processor::set_param`], telemetry through [`Processor::telemetry`], and
-//!   [`params::ParamQueue`], a minimal lock-free stand-in pipeline until X03A.
+//!   [`params::ParamPipeline`] (X03A: x32-model store -> lock-free per-node delivery, send
+//!   groups, smoothing contract, telemetry ring).
 //! * [`routing`] (X023): X32 I/O routing: input blocks, user patch, channel sources, output
 //!   patch / taps / routing blocks, resolved from the `x32-model` store off the RT thread and
 //!   handed to the input and output router nodes through [`swap`].
 //! * [`console`]: [`console::Console`]: graph + engine + per-cycle card I/O contract (used by the
 //!   `x32-sim` daemon's driver and dummy-clock loops).
+//! * [`meters`]: [`meters::LevelBank`], the lock-free RT -> OSC meter cells (X013), filled by
+//!   [`console::Console::set_meters`] (strip taps, I/O ports, GR telemetry).
 //! * [`latency`], [`dummy`] (synthetic loads), [`rt`] (time-constraint policy, workgroups),
 //!   [`clock`] ([`LiveClock`], [`OfflineClock`]), [`stats`], [`queue`] (bounded MPMC ring),
 //!   [`swap`] (lock-free table hand-over for routing tables).
@@ -41,6 +44,7 @@ pub mod console;
 pub mod dummy;
 pub mod graph;
 pub mod latency;
+pub mod meters;
 pub mod params;
 pub mod queue;
 pub mod routing;

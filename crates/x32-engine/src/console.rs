@@ -1,16 +1,26 @@
 //! [`Console`]: the X32 graph ([`crate::topology`]) running on an [`Engine`], with the per-cycle
 //! I/O contract the daemon (driver ring), the offline renderer and tests share.
 //!
-//! One [`Console::cycle`]: apply queued parameters ([`ParamQueue`]) -> card in 1-32 from the
+//! One [`Console::cycle`]: apply queued parameters ([`ParamPipeline`]: the attached x32-model
+//! store's changes, see [`Console::attach_store`], then the direct lane) -> card in 1-32 from the
 //! caller -> parallel engine cycle -> card out 1-32 to the caller -> FX 1-4 outputs and bus
-//! 1-16 POST copied to the FX-return / bus-feedback externals for the next cycle -> telemetry
-//! poll. Routing tables (X023) are published through [`Console::take_routing`]. RT-safe: no allocation, locks or
+//! 1-16 POST copied to the FX-return / bus-feedback externals for the next cycle -> meter capture
+//! ([`Console::set_meters`]) -> telemetry poll. Routing tables (X023) are published through [`Console::take_routing`]. RT-safe: no allocation, locks or
 //! syscalls (the engine makes one futex wake only if a worker sleeps).
 
 use std::time::Duration;
 
+use std::sync::Arc;
+
 use crate::graph::{GraphError, Port};
-use crate::params::{ParamQueue, ParamSender, TelemetryRx};
+use crate::meters::{telemetry_strips, LevelBank, PortMeters};
+use x32_model::ParamStore;
+
+use crate::params::console_map::bind_console;
+use crate::params::{
+    ApplyReport, BindError, ParamPipeline, ParamSender, PipelineConfig, PipelineError,
+    PipelineStats, TelemetryRx,
+};
 use crate::routing::addr::Phys;
 use crate::routing::{RoutingSender, RoutingTable};
 use crate::sched::{Engine, EngineConfig};
@@ -29,10 +39,13 @@ pub struct ConsoleConfig {
     pub block: usize,
     /// Worker pool / RT policy / workgroup.
     pub engine: EngineConfig,
-    /// Parameter queue capacity.
+    /// Direct-lane queue capacity ([`Console::param_sender`]).
     pub param_capacity: usize,
-    /// Parameter messages applied per cycle at most.
+    /// Direct-lane messages applied per cycle at most.
     pub param_budget: usize,
+    /// Store changes applied per cycle at most (0 = half the store: any recall lands within two
+    /// cycles).
+    pub store_budget: usize,
     /// Telemetry poll interval in cycles.
     pub telemetry_every: u32,
 }
@@ -45,6 +58,7 @@ impl Default for ConsoleConfig {
             engine: EngineConfig::default(),
             param_capacity: 1 << 14,
             param_budget: 1024,
+            store_budget: 0,
             telemetry_every: 16,
         }
     }
@@ -54,10 +68,30 @@ impl Default for ConsoleConfig {
 pub struct Console {
     engine: Engine,
     topo: Topology,
-    params: ParamQueue,
+    params: ParamPipeline,
     cfg: ConsoleConfig,
+    last_apply: ApplyReport,
     routing: Option<RoutingSender>,
+    meters: Option<PortMeters>,
 }
+
+/// Why a store could not be attached.
+#[derive(Debug)]
+pub enum AttachError {
+    Bind(BindError),
+    Pipeline(PipelineError),
+}
+
+impl std::fmt::Display for AttachError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AttachError::Bind(e) => write!(f, "binding the console parameters: {e}"),
+            AttachError::Pipeline(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for AttachError {}
 
 impl Console {
     /// Build with blocks from `factory` and start the worker pool (control thread).
@@ -70,13 +104,16 @@ impl Console {
         telem.extend([topo.main, topo.mc]);
         telem.extend(&topo.matrices);
         telem.extend(&topo.fx);
-        let params = ParamQueue::new(
+        let params = ParamPipeline::new(
             graph.num_nodes(),
-            cfg.param_capacity,
-            cfg.param_budget,
             telem,
-            cfg.telemetry_every,
-            4096,
+            PipelineConfig {
+                budget: cfg.store_budget,
+                direct_capacity: cfg.param_capacity,
+                direct_budget: cfg.param_budget,
+                telemetry_every: cfg.telemetry_every,
+                telemetry_capacity: 4096,
+            },
         );
         let engine = Engine::new(graph, cfg.engine.clone());
         Ok(Self {
@@ -84,8 +121,60 @@ impl Console {
             topo,
             params,
             cfg,
+            last_apply: ApplyReport::default(),
             routing: Some(routing),
+            meters: None,
         })
+    }
+
+    /// Publish meters into `bank` from now on (X013): after every cycle the strip taps, input
+    /// sources, outputs and FX returns are peak-metered into it, and gain-reduction telemetry is
+    /// folded into the strips' GR cells ([`crate::meters`]). Control thread, allocates; marks
+    /// the bank attached.
+    pub fn set_meters(&mut self, bank: Arc<LevelBank>) {
+        self.params
+            .set_meters(bank.clone(), telemetry_strips(&self.topo));
+        bank.set_attached(true);
+        self.meters = Some(PortMeters::for_console(bank, &self.topo));
+    }
+
+    /// The meter bank, if metering is on.
+    pub fn meters(&self) -> Option<&Arc<LevelBank>> {
+        self.meters.as_ref().map(|m| m.bank())
+    }
+
+    /// Drive the console from `store` (X03A): binds every engine-consumed X32 parameter
+    /// ([`crate::params::console_map`]), takes the store's RT consumer and pushes the store's
+    /// complete state into the processors. From then on every store change (OSC set, scene
+    /// recall) reaches the processors at the start of the next cycles. Control thread, between
+    /// cycles (allocates).
+    pub fn attach_store(&mut self, store: &ParamStore) -> Result<(), AttachError> {
+        let map = bind_console(&self.topo).map_err(AttachError::Bind)?;
+        self.params
+            .attach(store, map)
+            .map_err(AttachError::Pipeline)?;
+        self.params.sync_all(store, &mut self.engine);
+        Ok(())
+    }
+
+    /// The parameter pipeline (statistics, map, budget).
+    pub fn params(&self) -> &ParamPipeline {
+        &self.params
+    }
+
+    /// The parameter pipeline (between cycles).
+    pub fn params_mut(&mut self) -> &mut ParamPipeline {
+        &mut self.params
+    }
+
+    /// Pipeline statistics (clone to a control thread).
+    pub fn param_stats(&self) -> std::sync::Arc<PipelineStats> {
+        self.params.stats()
+    }
+
+    /// What the last cycle's parameter apply did.
+    pub fn last_apply(&self) -> ApplyReport {
+        self.last_apply
     }
 
     /// Build with every block [`crate::strip::Bypass`] (unity passthrough skeleton).
@@ -157,7 +246,7 @@ impl Console {
         mut input: impl FnMut(usize, &mut [f32]),
         mut output: impl FnMut(usize, &[f32]),
     ) -> Duration {
-        self.params.apply(&mut self.engine);
+        self.last_apply = self.params.apply(&mut self.engine);
         for ch in 0..CARD_CHANNELS {
             input(ch, self.engine.external_mut(EXT_CARD_IN + ch));
         }
@@ -177,6 +266,9 @@ impl Console {
                 self.engine
                     .copy_to_external(Port::node(fx, side), EXT_FX_RETURN + 2 * k + side as usize);
             }
+        }
+        if let Some(m) = &self.meters {
+            m.capture(&self.engine);
         }
         for b in 0..BUSES {
             let p = Port::node(self.topo.buses[b], crate::strip::tap::POST);
@@ -213,6 +305,14 @@ impl Console {
     /// console runs [`RoutingTable::passthrough`].
     pub fn take_routing(&mut self) -> Option<RoutingSender> {
         self.routing.take()
+    }
+}
+
+impl Drop for Console {
+    fn drop(&mut self) {
+        if let Some(m) = &self.meters {
+            m.bank().set_attached(false);
+        }
     }
 }
 
@@ -293,6 +393,8 @@ mod tests {
         table.outputs[OUT_CARD] = crate::routing::Route { src, gain: 1.0 };
         c.take_routing().unwrap().publish(table);
         tx.send(t.inputs[0], ParamMsg::Commit).unwrap();
+        // the gains ramp across the first block: let them settle on silence
+        c.warm_up(1);
         let mut outs = Vec::new();
         for cy in 0..3 {
             c.cycle(
@@ -308,6 +410,61 @@ mod tests {
         assert_eq!(outs, [0.0, 0.5, 1.0]);
         assert_eq!(c.port(Port::node(t.inputs[0], tap::PRE))[0], 3.0);
         assert_eq!(c.port(Port::node(t.fx[0], 1))[0], 1.5);
+    }
+
+    #[test]
+    fn meters_follow_taps_and_gr_telemetry() {
+        use crate::meters::{self as m, LevelBank};
+        use crate::params::{telemetry_kind, TelemetryWriter};
+        use crate::strip::{Bypass, Slot, StripAudio, StripBlock};
+        struct Gr;
+        impl StripBlock for Gr {
+            fn process(&mut self, _: &crate::ProcessCtx, a: &mut StripAudio<'_>) {
+                a.channel(0).iter_mut().for_each(|x| *x *= 0.5);
+            }
+            fn telemetry(&mut self, b: u8, out: &mut TelemetryWriter<'_>) {
+                out.push(b, telemetry_kind::GAIN_REDUCTION_DB, 6.0);
+            }
+        }
+        let mut f = |s: StripRef, slot: Slot| -> Box<dyn StripBlock> {
+            match (s, slot) {
+                (StripRef::Ch(2), Slot::Dyn) => Box::new(Gr),
+                _ => Box::new(Bypass),
+            }
+        };
+        let mut c = Console::build(
+            ConsoleConfig {
+                telemetry_every: 1,
+                ..cfg(2)
+            },
+            &mut f,
+        )
+        .unwrap();
+        let t = c.topology().clone();
+        let bank = LevelBank::shared();
+        c.set_meters(bank.clone());
+        assert!(bank.is_attached());
+        let tx = c.param_sender();
+        tx.set(t.inputs[2], block::MIX, param::FADER, 0.25).unwrap();
+        // first cycle ramps the fader (X03A block ramps); meter the settled second cycle
+        c.cycle(|ch, b| b.fill(if ch == 2 { -0.8 } else { 0.0 }), |_, _| {});
+        bank.clear();
+        c.cycle(|ch, b| b.fill(if ch == 2 { -0.8 } else { 0.0 }), |_, _| {});
+        let ch3 = |w| bank.take(m::strip_cell(m::strip::CH + 2, w));
+        assert_eq!(ch3(m::word::IN), 0.8);
+        assert_eq!(ch3(m::word::PRE_L), 0.4);
+        assert_eq!(ch3(m::word::POST_L), 0.1);
+        assert_eq!(bank.get(m::strip_cell(2, m::word::DYN_GR)), 6.0);
+        assert_eq!(bank.get(m::strip_cell(2, m::word::GATE_GR)), 0.0);
+        assert_eq!(bank.get(m::strip_cell(3, m::word::DYN_GR)), 0.0);
+        assert_eq!(bank.take(m::input_cell(2)), 0.8);
+        assert_eq!(bank.take(m::input_cell(3)), 0.0);
+        // main LR = ch 3 post (pan centre, unity assign); card out 3 = ch 3 POST
+        assert_eq!(bank.take(m::strip_cell(m::strip::LR, m::word::POST_R)), 0.1);
+        assert_eq!(bank.take(m::output_cell(m::out::CARD + 2)), 0.1);
+        assert_eq!(bank.cycles(), 2);
+        drop(c);
+        assert!(!bank.is_attached());
     }
 
     #[test]

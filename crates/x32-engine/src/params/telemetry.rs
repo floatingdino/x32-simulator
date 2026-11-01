@@ -15,6 +15,11 @@ pub mod kind {
     /// Linear peak level (max |L|,|R|) since the previous poll at a strip tap point; `block` is the
     /// tap index (strip-defined).
     pub const TAP_PEAK: u8 = 1;
+    /// Gate state of a gate slot: its current gain (1 = open, 0 = fully closed / attenuated by
+    /// the range); X039 meters derive the X32 gate LED from it.
+    pub const GATE_STATE: u8 = 2;
+    /// Dynamics key/envelope level in dB at the detector (for the X32 dynamics meter).
+    pub const DYN_KEY_DB: u8 = 3;
 }
 
 /// One telemetry record (16 bytes, `Copy`).
@@ -52,6 +57,9 @@ pub struct TelemetryWriter<'a> {
     pub(crate) shared: &'a Shared,
     pub(crate) node: u32,
     pub(crate) cycle: u32,
+    /// The node's meter cells, if metering is on (X013): gain-reduction records are also
+    /// folded into the [`crate::meters::LevelBank`].
+    pub(crate) meter: Option<crate::meters::GrTarget<'a>>,
 }
 
 impl TelemetryWriter<'_> {
@@ -66,6 +74,9 @@ impl TelemetryWriter<'_> {
             value,
             cycle: self.cycle,
         };
+        if let Some(m) = &self.meter {
+            m.record(block, kind, value);
+        }
         if self.shared.queue.push(t).is_err() {
             self.shared.dropped.fetch_add(1, Relaxed);
         }

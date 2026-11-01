@@ -318,6 +318,10 @@ Gain-reduction meters are 1.0 = no reduction. [DOC p.16]
 EMU sends the same word counts (`Xprepmeter(N, words, ...)`), all zeros. The /meters/9, 10, 14 contents depend on the
 FX type and need X004/X005 detail.
 
+Implementation (X013): `crates/x32-proto/src/meters.rs` (`encode`, word order per bank in its module doc) fed by
+`x32_engine::meters::LevelBank`. Choices where DOC is silent: input strips meter pre-fader, bus/mtx/LR/M/C
+post-fader; `/meters/13` repeats the `/meters/0` input part; `/meters/5` bank b = 0 reads silence.
+
 ## 8. Library and data operations [DOC p.43-54][EMU][RE]
 
 X32-Edit has one sender per command (`OscCom::send_load_command(const char*, int, int, int)`,

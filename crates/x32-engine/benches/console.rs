@@ -5,6 +5,8 @@
 //!   overhead of the skeleton itself.
 //! * `loaded`: synthetic DSP of plausible size per strip (input strips 16 biquad stages, bus /
 //!   main / matrix strips 16, FX slots 32 per side) via `BiquadLoad`.
+//! * `meter_capture`: X013 meter publication (block peak of every metered port into the
+//!   `LevelBank`), the per-cycle cost `Console::set_meters` adds.
 //!
 //! The summary prints, per worker count, hot (back to back) and paced (one cycle per period, RT
 //! policy, workers parking) cycle times as % of the 1.333 ms period.
@@ -14,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use criterion::{criterion_group, BenchmarkId, Criterion};
 use x32_engine::dummy::BiquadLoad;
+use x32_engine::meters::{LevelBank, PortMeters};
 use x32_engine::strip::{block, param, Bypass, Slot, StripBlock};
 use x32_engine::topology::{BlockFactory, StripRef, Topology, BUSES, INPUT_STRIPS, MATRICES};
 use x32_engine::{rt, Console, ConsoleConfig, EngineConfig, TimeConstraint};
@@ -121,6 +124,11 @@ fn bench(c: &mut Criterion) {
             });
         }
     }
+    // X013: meter publication per cycle (every metered port's block peak into the LevelBank)
+    let mut con = console(false, 0, false);
+    cycle(&mut con);
+    let pm = PortMeters::for_console(LevelBank::shared(), con.topology());
+    grp.bench_function("meter_capture", |b| b.iter(|| pm.capture(con.engine())));
     grp.finish();
 }
 

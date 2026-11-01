@@ -826,7 +826,8 @@ mod tests {
             autosave: None,
             ..Default::default()
         };
-        let console = osc::start(&opts, &dir, &mut |_| {}).unwrap();
+        let bank = x32_engine::meters::LevelBank::shared();
+        let console = osc::start(&opts, &dir, &bank, &mut |_| {}).unwrap();
         let to = console.server.as_ref().unwrap().local_addr();
         let sock = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         sock.set_read_timeout(Some(Duration::from_millis(20)))

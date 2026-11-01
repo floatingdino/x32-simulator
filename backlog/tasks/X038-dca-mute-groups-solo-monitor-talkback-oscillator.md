@@ -22,3 +22,5 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 coordinator: created.
 - 2026-11-01 coordinator (from X022): add default route cr -> "default" once CR/phones exist; extend x32-hostio router.rs tap->port map for CR/phones.
 - 2026-11-01 coordinator (from X023, docs/research/routing.md): add monitor L/R and talkback injection as routing sources; single source of truth for effective mute (DCA/mute groups) shared with +M taps (routing table currently recomputes mute from store).
+- 2026-11-01 coordinator (from X03A, engine.md contract): add DCA/mute-group composer in the param dispatcher like send groups.
+- 2026-11-01 coordinator (from X031-X032): key solo routing: GateBlock::key_signal() exists.
