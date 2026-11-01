@@ -19,8 +19,8 @@
 //! ([`HostIo::attach`]) to every new session.
 //!
 //! Dummy-clock mode: the RT thread runs one engine cycle per `block / rate` period from
-//! `mach_absolute_time` deadlines (sleeping in between), card in 1-2 carry a -20 dBFS 1 kHz
-//! tone, card outs go to the host bridges only. Used to exercise the engine with RT policy and
+//! `mach_absolute_time` deadlines (sleeping in between), card in 1-2 (`--dummy-tone`) carry a
+//! -20 dBFS 1 kHz tone, card outs go to the host bridges only. Used to exercise the engine with RT policy and
 //! workgroup without the driver installed (and for the manual host-output check: route
 //! `card/1-2` to a device to hear the tone).
 
@@ -34,6 +34,7 @@ use x32_engine::{Console, ConsoleConfig, EngineConfig, WorkgroupMembership};
 use x32_hostio::HostRouter;
 use x32_shm::{DaemonLink, OpenOptions, Segment, WakeMode};
 
+use crate::console_host::ConsoleHost;
 use crate::control::AudioReport;
 use crate::hostio::HostIo;
 use crate::workgroup::WorkInterval;
@@ -60,6 +61,9 @@ pub struct AudioOptions {
     pub dummy_rate: u32,
     /// Status line interval.
     pub status_every: Duration,
+    /// Dummy-clock mode: card inputs (bit *n* = card in *n* + 1) carrying the -20 dBFS 1 kHz
+    /// test tone (default card in 1-2).
+    pub dummy_tone: u32,
 }
 
 impl Default for AudioOptions {
@@ -71,6 +75,7 @@ impl Default for AudioOptions {
             rt: true,
             dummy_rate: 48_000,
             status_every: Duration::from_secs(10),
+            dummy_tone: 0b11,
         }
     }
 }
@@ -227,6 +232,7 @@ struct Session {
     rate: u32,
 }
 
+#[allow(clippy::too_many_arguments)] // the session's parts, all owned by the caller
 fn start_session(
     opts: &AudioOptions,
     link: DaemonLink,
@@ -234,11 +240,18 @@ fn start_session(
     rate: u32,
     wi: &Option<Arc<WorkInterval>>,
     hostio: &mut HostIo,
+    host: Option<&ConsoleHost>,
     log: Log<'_>,
 ) -> Result<Session, String> {
     let t0 = Instant::now();
     let mut console = Console::placeholder(opts.console_config(rate, wi.as_deref()))
         .map_err(|e| format!("building the console: {e}"))?;
+    if let Some(h) = host {
+        if let Err(e) = h.attach(&mut console) {
+            log(&format!("audio: {e}"));
+        }
+    }
+    // the recall (store state, routing table) lands during the warm-up
     console.warm_up(WARM_UP_CYCLES);
     log(&format!(
         "audio: console built in {:.0} ms: {rate} Hz, block {}, {} workers{}",
@@ -280,6 +293,7 @@ fn start_session(
 /// currency, status. Call [`poll`](Self::poll) from the daemon's main loop.
 pub struct DriverService {
     opts: AudioOptions,
+    host: Option<ConsoleHost>,
     wi: Option<Arc<WorkInterval>>,
     session: Option<Session>,
     last_err: String,
@@ -291,8 +305,9 @@ pub struct DriverService {
 }
 
 impl DriverService {
-    /// A service for `opts` (creates the audio work interval).
-    pub fn new(opts: &AudioOptions) -> Self {
+    /// A service for `opts` (creates the audio work interval); each session's console follows
+    /// `host`'s store and routing.
+    pub fn new(opts: &AudioOptions, host: Option<ConsoleHost>) -> Self {
         x32_shm::clock::init();
         let wi = if opts.rt {
             WorkInterval::create("x32-sim audio").map(Arc::new)
@@ -301,6 +316,7 @@ impl DriverService {
         };
         Self {
             opts: opts.clone(),
+            host,
             wi,
             session: None,
             last_err: String::new(),
@@ -342,7 +358,10 @@ impl DriverService {
                         );
                         self.note(m, log);
                         self.last_err.clear();
-                        match start_session(&self.opts, link, watch, rate, &self.wi, hostio, log) {
+                        let host = self.host.as_ref();
+                        match start_session(
+                            &self.opts, link, watch, rate, &self.wi, hostio, host, log,
+                        ) {
                             Ok(s) => self.session = Some(s),
                             Err(e) => {
                                 hostio.detach();
@@ -365,15 +384,21 @@ impl DriverService {
                 if s.handle.is_finished() {
                     self.frames_before += s.shared.frames.load(Relaxed);
                     let Session { handle, watch, .. } = s;
-                    let joined = handle.join();
+                    let mut joined = handle.join();
                     hostio.detach();
+                    if let (Ok((_, old, _, _)), Some(h)) = (&mut joined, &self.host) {
+                        h.detach(old);
+                    }
                     match joined {
                         Ok((link, _old, _router, Exit::RateChanged(r))) => {
                             self.note(
                                 format!("audio: driver rate changed to {r} Hz, rebuilding"),
                                 log,
                             );
-                            match start_session(&self.opts, link, watch, r, &self.wi, hostio, log) {
+                            let host = self.host.as_ref();
+                            match start_session(
+                                &self.opts, link, watch, r, &self.wi, hostio, host, log,
+                            ) {
                                 Ok(s) => self.session = Some(s),
                                 Err(e) => self.note(format!("audio: {e}"), log),
                             }
@@ -416,7 +441,10 @@ impl DriverService {
     fn stop_session(&mut self, s: Session, hostio: &mut HostIo) {
         self.frames_before += s.shared.frames.load(Relaxed);
         s.shared.stop.store(true, Relaxed);
-        let _ = s.handle.join(); // drops the link: the driver falls back to loopback
+        // dropping the link: the driver falls back to loopback
+        if let (Ok((_, mut old, _, _)), Some(h)) = (s.handle.join(), &self.host) {
+            h.detach(&mut old);
+        }
         hostio.detach();
     }
 
@@ -473,7 +501,8 @@ pub struct DummyReport {
 /// Dummy-clock mode, control side: the RT thread runs `cycles` cycles (or until `stop`) paced
 /// by an internal timer and feeds the host bridges ([`HostIo::attach`]).
 pub struct DummyService {
-    handle: Option<JoinHandle<(DummyReport, HostRouter)>>,
+    handle: Option<JoinHandle<(DummyReport, HostRouter, Console)>>,
+    host: Option<ConsoleHost>,
     stats: x32_engine::StatsHandle,
     rate: u32,
     block: usize,
@@ -481,16 +510,19 @@ pub struct DummyService {
 }
 
 impl DummyService {
-    /// Build the console, attach the host outputs and start the RT thread.
+    /// Build the console (following `host`'s store and routing), attach the host outputs and
+    /// start the RT thread.
     pub fn start(
         opts: &AudioOptions,
         cycles: Option<u64>,
         stop: Arc<AtomicBool>,
         hostio: &mut HostIo,
+        host: Option<ConsoleHost>,
     ) -> Self {
-        let (handle, stats) = spawn_dummy(opts, cycles, stop, hostio);
+        let (handle, stats) = spawn_dummy(opts, cycles, stop, hostio, host.as_ref());
         Self {
             handle: Some(handle),
+            host,
             stats,
             rate: opts.dummy_rate,
             block: opts.block,
@@ -508,8 +540,11 @@ impl DummyService {
 
     fn join(&mut self, hostio: &mut HostIo) {
         if let Some(h) = self.handle.take() {
-            let (r, router) = h.join().expect("RT thread");
+            let (r, router, mut console) = h.join().expect("RT thread");
             drop(router);
+            if let Some(host) = &self.host {
+                host.detach(&mut console);
+            }
             hostio.detach();
             self.result = Some(r);
         }
@@ -549,7 +584,7 @@ pub fn run_dummy(
     stop: Arc<AtomicBool>,
     hostio: &mut HostIo,
 ) -> DummyReport {
-    DummyService::start(opts, cycles, stop, hostio).finish(hostio)
+    DummyService::start(opts, cycles, stop, hostio, None).finish(hostio)
 }
 
 fn spawn_dummy(
@@ -557,8 +592,9 @@ fn spawn_dummy(
     cycles: Option<u64>,
     stop: Arc<AtomicBool>,
     hostio: &mut HostIo,
+    host: Option<&ConsoleHost>,
 ) -> (
-    JoinHandle<(DummyReport, HostRouter)>,
+    JoinHandle<(DummyReport, HostRouter, Console)>,
     x32_engine::StatsHandle,
 ) {
     x32_shm::clock::init();
@@ -570,7 +606,13 @@ fn spawn_dummy(
     let rate = opts.dummy_rate;
     let mut console =
         Console::placeholder(opts.console_config(rate, wi.as_deref())).expect("console builds");
+    if let Some(h) = host {
+        if let Err(e) = h.attach(&mut console) {
+            eprintln!("audio: {e}");
+        }
+    }
     console.warm_up(WARM_UP_CYCLES);
+    let tone = opts.dummy_tone;
     let (mut router, _errors) =
         hostio.attach(rate, console.block(), console.block(), console.topology());
     let stats = console.stats();
@@ -610,7 +652,7 @@ fn spawn_dummy(
                 let mut peak = r.card_out_peak;
                 let dt = console.cycle(
                     |ch, b| {
-                        if ch < 2 {
+                        if ch < 32 && tone & (1 << ch) != 0 {
                             for (i, x) in b.iter_mut().enumerate() {
                                 *x = 0.1 * (w * (phase + i as u64) as f32).sin();
                             }
@@ -656,7 +698,7 @@ fn spawn_dummy(
             }
             drop(membership);
             r.avg_cycle_ns = total / r.cycles.max(1);
-            (r, router)
+            (r, router, console)
         })
         .expect("spawn RT thread");
     (handle, stats)
@@ -665,6 +707,7 @@ fn spawn_dummy(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::console_host::ConsoleHost;
     use crate::hostio::{DeviceFactory, HostIoSetting};
     use std::sync::atomic::AtomicU32;
     use std::sync::atomic::AtomicUsize;
@@ -881,7 +924,7 @@ mod tests {
             Some(f),
         );
         let stop = Arc::new(AtomicBool::new(false));
-        let svc = DummyService::start(&opts(), Some(400), stop, &mut hostio);
+        let svc = DummyService::start(&opts(), Some(400), stop, &mut hostio, None);
         assert!(hostio.is_attached());
         let rep = svc.report(&hostio);
         assert_eq!(rep.mode, "dummy");
@@ -899,6 +942,41 @@ mod tests {
         assert_eq!(peak(&peaks, 0, 2), 0.0);
     }
 
+    /// X025 end to end in dummy-clock mode: the daemon's console host (power-on store + Rivers,
+    /// virtual soundcheck on) drives the dummy console; the test tone on card in 28 reaches ch 24
+    /// "MD" (whose source AES50-B 28 was recorded on card out 28) and so P16 14 on a simulated
+    /// host device, while P16 15 (ch 23, card in 23: no tone) stays silent.
+    #[test]
+    fn dummy_clock_rivers_virtual_soundcheck_reaches_host_output() {
+        let mut store = x32_model::power_on();
+        let prep = ConsoleHost::prepare(&mut store);
+        let rivers =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/Rivers.scn");
+        crate::osc::load_scene_file(&store, &rivers).unwrap();
+        let host = prep.start(Arc::new(store), true);
+        let (f, peaks) = fake_devices();
+        let mut hostio = HostIo::new(routes(&[r#"p16/14-15 -> "Fake" 1/2"#]), Some(f));
+        let o = AudioOptions {
+            dummy_tone: 1 << 27,
+            ..opts()
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let svc = DummyService::start(&o, Some(400), stop, &mut hostio, Some(host.clone()));
+        assert!(host.report().attached);
+        let r = svc.finish(&mut hostio);
+        assert_eq!(r.cycles, 400);
+        assert_eq!(
+            r.card_out_peak, 0.0,
+            "card out 1 = AES50-B 1 (stage box), not the DAW"
+        );
+        let p = peak(&peaks, 0, 0);
+        assert!((0.09..=0.13).contains(&p), "P16 14: peak {p}");
+        assert_eq!(peak(&peaks, 0, 1), 0.0, "P16 15");
+        let rep = host.report();
+        assert!(!rep.attached, "detached after the run");
+        assert_eq!((rep.switch.as_str(), rep.virtual_soundcheck), ("REC", true));
+    }
+
     /// A running driver session is reconfigured live (no session restart): the RT thread adopts
     /// the new feed set, the new device gets audio, the old device output is stopped.
     #[test]
@@ -912,10 +990,13 @@ mod tests {
         drv.begin_epoch(48_000);
         let (f, peaks) = fake_devices();
         let mut hostio = HostIo::new(routes(&[r#"card/31-32 -> "A" 1/2"#]), Some(f));
-        let mut svc = DriverService::new(&AudioOptions {
-            shm_name: name.0.clone(),
-            ..opts()
-        });
+        let mut svc = DriverService::new(
+            &AudioOptions {
+                shm_name: name.0.clone(),
+                ..opts()
+            },
+            None,
+        );
         let mut log = |_: &str| {};
         // DAW side: plays 0.5 on card 31 and -0.25 on card 32, 256-frame cycles in real time
         let stop = Arc::new(AtomicBool::new(false));

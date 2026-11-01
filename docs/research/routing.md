@@ -82,6 +82,35 @@ on the console. The card *outputs* carry the stage-box inputs (recording rig):
 | AES/EBU L/R | main L/R POST |
 | USB rec L/R | main L/R `<-EQ` |
 
+## Daemon wiring and virtual soundcheck (X025)
+
+`apps/x32-sim/src/console_host.rs`: the daemon has **one** `ParamStore` (`x32_model::power_on()`, then `--scene`
+with X011's `load_scene`, full scope), shared by the OSC server and every audio session's console
+(`Console::attach_store`; a console rebuilt for a new sample rate takes the store's RT consumer over with
+`Console::detach_store` / `attach_store_consumer`). A store hook (`ChangeWatch::hook_then`, predicate
+`RoutingControl::affects_table()`) bumps a generation and unparks the `x32-routing` thread, which calls
+`RoutingControl::refresh` and publishes; the routers adopt the table at the next block start. Measured (debug build,
+`console_host::tests::osc_routing_switch_changes_audio_within_a_block`): UDP `/config/routing` from a client -> table
+published in ~0.5 ms, i.e. within one 1.33 ms block; the next cycle runs the new path. Zero allocations in
+`Console::cycle` with store + routing refresh + soundcheck toggles (`crates/x32-engine/tests/alloc_soundcheck.rs`).
+
+**Virtual soundcheck** (`crates/x32-engine/src/routing/soundcheck.rs`; daemon default on, `--no-virtual-soundcheck`,
+control command `soundcheck [on|off]`, `status.json` `virtual_soundcheck` + `routing`):
+
+1. *Record map*: card out *N* (via `/config/routing/CARD`, `UIN` -> `/config/userrout/in`, `UOUT` ->
+   `/config/userrout/out`) carried raw input *P* (local, AES50-A/B, aux jack, talkback; not a mix output, not card in)
+   => track *N* is *P*. The first card out wins if *P* was recorded twice.
+2. While `/config/routing` is `REC`: every input strip (ch 1-32, aux 1-8) whose live source (REC blocks, user-in,
+   strip source) resolves to a recorded *P* reads card in *N*. Unrecorded sources (aux jacks, USB) stay live.
+3. While `/config/routing` is `PLAY`: the scene's PLAY blocks, unchanged (the user's explicit choice; toggling from
+   X32-Edit stays audible when PLAY differs from the record map).
+4. Outputs are never remapped (card outs keep carrying the live inputs, so the DAW never records its own playback),
+   and the store is never written: `/config/routing` reads and saves as the scene had it.
+
+Rivers.scn: card out *N* = AES50-B *N*, so with soundcheck ch 1-23, 25-32 <- card in *N* and ch 24 "MD" (In 28) <-
+card in 28 (= the PLAY table); `status.json` reports `card_strips` 32, `soundcheck_strips` 32. Host outputs can now tap
+`p16/n`, `aes50a/n`, `aes50b/n` too (x32-hostio `resolve`).
+
 ## Measurements
 
 `tests/alloc_routing.rs`: 3000 console cycles (4 workers) with a table published every third cycle (>500 swaps):

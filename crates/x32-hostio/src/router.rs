@@ -17,15 +17,17 @@
 //! current set until the next poll, so it never frees anything. No allocation, locks or
 //! syscalls on the RT side (tested in `tests/router_alloc.rs`).
 //!
-//! [`resolve`] maps an X32 output tap lane to the engine port that carries it: card, local and
-//! aux outs come from X021's output patch node; AES50 A/B, P16 and the control-room/phones
-//! outputs are not produced by the engine yet and read silence.
+//! [`resolve`] maps an X32 output tap lane to the engine port that carries it: card, local, aux,
+//! P16 and AES50 A/B outs come from X023's output router node; the control-room/phones outputs
+//! are not produced by the engine yet and read silence.
 
 use std::ptr;
 use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering::*};
 use std::sync::Arc;
 
-use x32_engine::topology::{Topology, OUT_AUX, OUT_CARD, OUT_LOCAL};
+use x32_engine::topology::{
+    Topology, OUT_AES50A, OUT_AES50B, OUT_AUX, OUT_CARD, OUT_LOCAL, OUT_P16,
+};
 use x32_engine::Port;
 
 use crate::bridge::BridgeProducer;
@@ -43,7 +45,10 @@ pub fn resolve(topo: &Topology, t: TapChannel) -> Option<Port> {
         Tap::CardOut => out(OUT_CARD),
         Tap::LocalOut => out(OUT_LOCAL),
         Tap::AuxOut => out(OUT_AUX),
-        Tap::Aes50A | Tap::Aes50B | Tap::P16 | Tap::ControlRoom | Tap::Phones => None,
+        Tap::P16 => out(OUT_P16),
+        Tap::Aes50A => out(OUT_AES50A),
+        Tap::Aes50B => out(OUT_AES50B),
+        Tap::ControlRoom | Tap::Phones => None,
     }
 }
 
@@ -304,8 +309,15 @@ mod tests {
             resolve(topo, tc(Tap::AuxOut, 1)),
             Some(Port::node(topo.output, OUT_AUX as u32))
         );
-        for t in [Tap::Aes50A, Tap::Aes50B, Tap::P16] {
-            assert_eq!(resolve(topo, tc(t, 1)), None);
+        for (t, base) in [
+            (Tap::Aes50A, OUT_AES50A),
+            (Tap::Aes50B, OUT_AES50B),
+            (Tap::P16, OUT_P16),
+        ] {
+            assert_eq!(
+                resolve(topo, tc(t, 2)),
+                Some(Port::node(topo.output, (base + 1) as u32))
+            );
         }
         assert_eq!(resolve(topo, tc(Tap::ControlRoom, LEFT)), None);
         assert_eq!(resolve(topo, tc(Tap::Phones, RIGHT)), None);
@@ -326,7 +338,7 @@ mod tests {
     #[test]
     fn feeds_card_outs_into_a_bridge() {
         let mut c = console();
-        let taps: Vec<TapChannel> = parse_tap("card/31-32+aes50a/1").unwrap();
+        let taps: Vec<TapChannel> = parse_tap("card/31-32+cr.L").unwrap();
         let (producer, mut consumer) = bridge(BridgeConfig {
             channels: 3,
             ..BridgeConfig::default()
