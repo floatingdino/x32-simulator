@@ -346,6 +346,39 @@ impl ShowLibrary {
         }
     }
 
+    /// Show name, show-control mode and the last recalled position (`status.json` `show`, X054).
+    pub fn report(&self) -> crate::control::ShowReport {
+        let st = &*self.store;
+        let s = st.schema();
+        let text = |path: &str| {
+            s.lookup_param(path)
+                .and_then(|p| st.with_str(p, str::to_string))
+                .unwrap_or_default()
+        };
+        let raw = |path: &str| s.lookup_param(path).map(|p| st.get_raw(p));
+        let mode = match raw("/-prefs/show_control") {
+            Some(1) => "SCENES",
+            Some(2) => "SNIPPETS",
+            _ => "CUES",
+        };
+        let position = raw("/-show/prepos/current").unwrap_or(-1);
+        let item = usize::try_from(position)
+            .ok()
+            .map(|i| match mode {
+                "SCENES" if i < SCENES => show::scene_entry(st, i).name,
+                "SNIPPETS" if i < SNIPPETS => show::snippet_entry(st, i).name,
+                "CUES" if i < CUES && show::cue_exists(st, i) => show::cue(st, i).name,
+                _ => String::new(),
+            })
+            .unwrap_or_default();
+        crate::control::ShowReport {
+            name: text("/-show/showfile/show/name"),
+            mode: mode.into(),
+            position,
+            item,
+        }
+    }
+
     // ---- libraries --------------------------------------------------------------------
 
     /// Save library preset `i` from strip `target` (libchan, `0..71`), FX slot `target`
@@ -968,6 +1001,13 @@ mod tests {
         assert_eq!(r.get("/ch/01/mix/fader"), half);
         assert_eq!(r.get("/ch/01/config/name"), s("Kick"));
         assert_eq!(r.get("/-show/prepos/current"), Arg::Int(3));
+        // status.json `show` (X054): position 3 names the scene in SCENES mode
+        r.set("/-prefs/show_control", Arg::Int(1));
+        let rep = r.lib().report();
+        assert_eq!((rep.mode.as_str(), rep.position), ("SCENES", 3));
+        assert_eq!(rep.item, "Verse");
+        r.set("/-prefs/show_control", Arg::Int(0));
+        assert_eq!(r.lib().report().item, "", "no cue at position 3");
 
         // /-action/goscene, with the entry's safes protecting channel processing
         let low = r.set("/ch/01/mix/fader", Arg::Float(0.2));

@@ -42,7 +42,8 @@
 //! `--scene`) feeds the OSC server and every audio session's console; routing changes (scene
 //! loads, `/config/...` from X32-Edit) are resolved and published to the RT routers at once.
 //! Virtual soundcheck is on by default (`--no-virtual-soundcheck`, control command
-//! `soundcheck on|off`): card in *N* plays into the channel whose source was recorded on card
+//! `soundcheck on|off`, which is persisted in `<state-dir>/virtual-soundcheck` and used at the
+//! next start unless a `--[no-]virtual-soundcheck` flag overrides it, X054): card in *N* plays into the channel whose source was recorded on card
 //! out *N* while the scene is in `REC` mode; the scene itself is never changed.
 //!
 //! Front ends ([`control`], forked from wing-sim T064): `<state-dir>/status.json` is rewritten
@@ -94,8 +95,9 @@ struct Args {
     state_dir: PathBuf,
     control: bool,
     ctl: Option<String>,
-    /// Virtual soundcheck at start (X025, default on).
-    soundcheck: bool,
+    /// Virtual soundcheck at start (X025): `Some` forced by `--[no-]virtual-soundcheck`, `None`
+    /// uses the setting persisted in `<state-dir>/virtual-soundcheck` (X054), default on.
+    soundcheck: Option<bool>,
 }
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
@@ -110,7 +112,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
         state_dir: control::default_state_dir(),
         control: true,
         ctl: None,
-        soundcheck: true,
+        soundcheck: None,
     };
     let mut it = args.into_iter();
     fn num<T: std::str::FromStr>(flag: &str, v: Option<String>) -> Result<T, String> {
@@ -141,8 +143,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--no-osc" => a.osc.enabled = false,
             "--scene" => a.osc.scene = Some(it.next().ok_or("--scene needs a path")?.into()),
             "--fresh" => a.osc.fresh = true,
-            "--virtual-soundcheck" => a.soundcheck = true,
-            "--no-virtual-soundcheck" => a.soundcheck = false,
+            "--virtual-soundcheck" => a.soundcheck = Some(true),
+            "--no-virtual-soundcheck" => a.soundcheck = Some(false),
             "--dummy-tone" => {
                 let v = it
                     .next()
@@ -189,6 +191,13 @@ fn initial_hostio(a: &Args, log: &mut dyn FnMut(&str)) -> Result<HostIoSetting, 
     }))
 }
 
+/// Virtual soundcheck at start: the command-line flag, else the persisted setting, else on.
+fn initial_soundcheck(a: &Args) -> bool {
+    a.soundcheck
+        .or_else(|| control::read_soundcheck(&a.state_dir))
+        .unwrap_or(true)
+}
+
 /// The audio side the main loop drives.
 enum Audio {
     Driver(DriverService),
@@ -215,6 +224,12 @@ impl Daemon {
             updated_unix: control::unix_now(),
             uptime_s: self.started.elapsed().as_secs_f64(),
             state_dir: self.args.state_dir.display().to_string(),
+            scene_file: self
+                .args
+                .osc
+                .scene
+                .as_ref()
+                .map(|p| p.display().to_string()),
             hostio_path: self
                 .hostio
                 .setting()
@@ -228,6 +243,7 @@ impl Daemon {
             osc: self.osc.as_ref().map(osc::report),
             virtual_soundcheck: self.host.as_ref().is_some_and(|h| h.soundcheck()),
             routing: self.host.as_ref().map(|h| h.report()),
+            show: self.library.as_ref().map(|l| l.report()),
         }
     }
 
@@ -263,7 +279,14 @@ impl Daemon {
             Command::Soundcheck(on) => {
                 let h = self.host.as_ref().ok_or("no console")?;
                 Ok(match on {
-                    Some(on) => h.set_soundcheck(*on),
+                    Some(on) => {
+                        let mut r = h.set_soundcheck(*on);
+                        // persisted for the next start without a soundcheck flag (X054)
+                        if let Err(e) = control::write_soundcheck(&self.args.state_dir, *on) {
+                            r.push_str(&format!(" (not saved: {e})"));
+                        }
+                        r
+                    }
                     None => h.summary(),
                 })
             }
@@ -383,7 +406,7 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let host = prep.start(console.store.clone(), args.soundcheck);
+    let host = prep.start(console.store.clone(), initial_soundcheck(&args));
     let mut d = Daemon {
         hostio: HostIo::new(setting, None),
         args: args.clone(),
@@ -532,12 +555,16 @@ mod tests {
         assert!(p("--hostio a --no-hostio").is_err());
         assert_eq!(p("").unwrap().state_dir, control::default_state_dir());
         // X025
-        assert!(p("").unwrap().soundcheck, "virtual soundcheck defaults on");
-        assert!(!p("--no-virtual-soundcheck").unwrap().soundcheck);
-        assert!(
+        assert_eq!(p("").unwrap().soundcheck, None, "persisted setting");
+        assert_eq!(
+            p("--no-virtual-soundcheck").unwrap().soundcheck,
+            Some(false)
+        );
+        assert_eq!(
             p("--no-virtual-soundcheck --virtual-soundcheck")
                 .unwrap()
-                .soundcheck
+                .soundcheck,
+            Some(true)
         );
         assert_eq!(p("").unwrap().audio.dummy_tone, 0b11);
         assert_eq!(
@@ -586,6 +613,28 @@ mod tests {
         let s = initial_hostio(&p(base), &mut |m: &str| msgs.push(m.to_string())).unwrap();
         assert_eq!(s, HostIoSetting::Off);
         assert_eq!(msgs.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn soundcheck_flag_is_three_way() {
+        let dir = tmp("sc3");
+        let p = |s: &str| {
+            parse(
+                format!("--state-dir {} {s}", dir.display())
+                    .split_whitespace()
+                    .map(String::from),
+            )
+            .unwrap()
+        };
+        // no flag, nothing persisted: on
+        assert!(initial_soundcheck(&p("")));
+        control::write_soundcheck(&dir, false).unwrap();
+        assert!(!initial_soundcheck(&p("")), "persisted off");
+        assert!(initial_soundcheck(&p("--virtual-soundcheck")), "flag wins");
+        control::write_soundcheck(&dir, true).unwrap();
+        assert!(!initial_soundcheck(&p("--no-virtual-soundcheck")));
+        assert!(initial_soundcheck(&p("")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

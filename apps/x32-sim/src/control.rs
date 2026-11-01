@@ -25,7 +25,8 @@
 //!                                       x32_model::show::STRIPS, `none` clears; no argument
 //!                                       shows the current set)
 //! soundcheck [on|off]   -> ok virtual soundcheck on, /config/routing REC, ...  (query / switch
-//!                                         virtual soundcheck, X025; the scene is not changed)
+//!                                         virtual soundcheck, X025; the scene is not changed;
+//!                                         a switch is persisted in <state-dir>/virtual-soundcheck)
 //! quit                  -> ok stopping
 //! ```
 //!
@@ -50,6 +51,9 @@ pub const STATUS_FILE: &str = "status.json";
 pub const SOCKET_FILE: &str = "control.sock";
 /// Host-output config the daemon uses when no `--hostio` is given (if it exists).
 pub const HOSTIO_FILE: &str = "hostio.toml";
+/// Persisted virtual soundcheck setting (`on` / `off`), used when neither
+/// `--virtual-soundcheck` nor `--no-virtual-soundcheck` is given (X054).
+pub const SOUNDCHECK_FILE: &str = "virtual-soundcheck";
 /// How long a connection may stay silent before the server drops it.
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the server waits for the daemon to execute a request.
@@ -87,6 +91,8 @@ pub struct DaemonStatus {
     pub updated_unix: f64,
     pub uptime_s: f64,
     pub state_dir: String,
+    /// The `--scene` file the daemon started from (X054; `None`: none given).
+    pub scene_file: Option<String>,
     /// The host-output TOML in use (`None`: host outputs off).
     pub hostio_path: Option<String>,
     /// Summary of the host-output routes.
@@ -101,6 +107,22 @@ pub struct DaemonStatus {
     /// Live routing (X025).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub routing: Option<crate::console_host::RoutingReport>,
+    /// Current show (X054); omitted without a show library.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show: Option<ShowReport>,
+}
+
+/// Show state (`status.json` `show`, X054).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ShowReport {
+    /// `/-show/showfile/show/name`.
+    pub name: String,
+    /// `/-prefs/show_control`: `CUES`, `SCENES` or `SNIPPETS`.
+    pub mode: String,
+    /// `/-show/prepos/current`: last recalled position (-1: none).
+    pub position: i32,
+    /// Name of the cue / scene / snippet at `position` in `mode` (empty if none).
+    pub item: String,
 }
 
 /// OSC server state (`status.json` `osc`).
@@ -147,6 +169,27 @@ pub fn write_status(path: &Path, status: &DaemonStatus) -> io::Result<()> {
         let _ = std::fs::remove_file(&tmp);
     }
     res
+}
+
+/// The persisted virtual soundcheck setting in `dir` (`None`: no file or unreadable content).
+pub fn read_soundcheck(dir: &Path) -> Option<bool> {
+    match std::fs::read_to_string(dir.join(SOUNDCHECK_FILE))
+        .ok()?
+        .trim()
+    {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    }
+}
+
+/// Persist the virtual soundcheck setting in `dir` (atomic write).
+pub fn write_soundcheck(dir: &Path, on: bool) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    crate::persist::atomic_write(
+        &dir.join(SOUNDCHECK_FILE),
+        if on { b"on\n" } else { b"off\n" },
+    )
 }
 
 /// Default state directory: `~/Library/Application Support/X32Simulator` (macOS),
@@ -553,6 +596,7 @@ mod tests {
             updated_unix: 1_793_000_000.5,
             uptime_s: 12.25,
             state_dir: dir.into(),
+            scene_file: Some("/Users/x/Scenes/Rivers.scn".into()),
             hostio_path: Some(format!("{dir}/hostio.toml")),
             hostio: "host outputs: card/31+card/32 -> \"Scarlett 2i4 USB\" 1/2".into(),
             audio: Some(AudioReport {
@@ -581,7 +625,14 @@ mod tests {
                 }],
                 message: "audio: attached /x32sim.audio.v1 (48000 Hz)".into(),
             }),
-            osc: None,
+            osc: Some(OscReport {
+                addr: "0.0.0.0:10023".into(),
+                name: "X32 Simulator".into(),
+                ip: "192.168.1.20".into(),
+                xremote_clients: 1,
+                subscriptions: 3,
+                requests: 1234,
+            }),
             virtual_soundcheck: true,
             routing: Some(crate::console_host::RoutingReport {
                 virtual_soundcheck: true,
@@ -590,6 +641,12 @@ mod tests {
                 card_strips: 32,
                 soundcheck_strips: 32,
                 published: 1,
+            }),
+            show: Some(ShowReport {
+                name: "Rivers".into(),
+                mode: "SCENES".into(),
+                position: 3,
+                item: "Verse".into(),
             }),
         };
         let fixture: serde_json::Value =
@@ -622,6 +679,19 @@ mod tests {
         assert!(v["hostio_path"].is_null());
         // no temp files left behind
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn soundcheck_setting_round_trips() {
+        let dir = tmp("sc");
+        assert_eq!(read_soundcheck(&dir), None);
+        write_soundcheck(&dir, false).unwrap();
+        assert_eq!(read_soundcheck(&dir), Some(false));
+        write_soundcheck(&dir, true).unwrap();
+        assert_eq!(read_soundcheck(&dir), Some(true));
+        std::fs::write(dir.join(SOUNDCHECK_FILE), "maybe").unwrap();
+        assert_eq!(read_soundcheck(&dir), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
