@@ -39,6 +39,11 @@ func tempDir(_ tag: String) throws -> URL {
         #expect(s.routing?.switch == "REC" && s.routing?.cardStrips == 32)
         let show = try #require(s.show)
         #expect(show.summary == "Rivers: scene 003 \"Verse\"")
+        let midi = try #require(s.midi)
+        #expect(midi.available && midi.error == nil && midi.remote == "MC" && midi.sent == 34)
+        let surface = try #require(midi.surface)
+        #expect(surface.layer == "BUS 9-16" && surface.faders.count == 8 && surface.muteLeds[1])
+        #expect(surface.names.last == "Vocals")
     }
 
     @Test func `older and minimal documents still decode`() throws {
@@ -52,7 +57,7 @@ func tempDir(_ tag: String) throws -> URL {
         """
         let s = try DaemonStatus.decode(Data(json.utf8))
         #expect(s.osc == nil && s.show == nil && s.sceneFile == nil && s.editClients == 0)
-        #expect(s.audio?.xruns == nil)
+        #expect(s.audio?.xruns == nil && s.midi == nil)
     }
 
     @Test(arguments: [
