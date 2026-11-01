@@ -3,7 +3,10 @@
 //! Stub (X001); blocks are built on `x32-dsp` in later tasks.
 //!
 //! - [`eq`]: channel 4-band and bus / main / matrix 6-band EQ (X033).
+//! - [`assembly`]: the strip assembly (X035): block factory for every strip, slot adapters,
+//!   processing order, stereo links.
 
+pub mod assembly;
 pub mod eq;
 
 pub mod dynamics;

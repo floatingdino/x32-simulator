@@ -156,6 +156,26 @@ pub trait StripBlock: Send {
 
     /// Clear internal state (filters, envelopes, delay lines).
     fn reset(&mut self) {}
+
+    /// Where a movable block (the Dyn and Insert slots: `dyn/pos`, `insert/pos`) wants to sit
+    /// relative to the EQ: `Some(true)` = after it (POST), `Some(false)` = before it (PRE), `None`
+    /// = no preference (POST). Read by [`StripChain::sync_order`] after every commit (X035).
+    fn post_eq(&self) -> Option<bool> {
+        None
+    }
+
+    /// The linear gain the block currently applies to its audio (a compressor's gain incl. mix
+    /// and make-up; 1 for blocks that are not a plain gain). Used to keep the EQ's filter state
+    /// consistent when the block moves across the EQ ([`StripChain::sync_order`]).
+    fn current_gain(&self) -> f32 {
+        1.0
+    }
+
+    /// Scale the block's internal (linear) filter state by `k`: the EQ slot's hook for a gain
+    /// stage moving across it, so the reorder produces no step ([`StripChain::sync_order`]).
+    fn scale_state(&mut self, k: f32) {
+        let _ = k;
+    }
 }
 
 /// Unity placeholder block: leaves the audio untouched.
@@ -221,6 +241,39 @@ impl StripChain {
         self.blocks.iter().map(|b| b.latency()).sum()
     }
 
+    /// Re-derive the processing order from the Dyn and Insert slots' [`StripBlock::post_eq`]
+    /// (signal-flow.md 3.1): `Input, Gate, [Insert PRE], [Dyn PRE], Eq, [Dyn POST], [Insert POST]`.
+    /// When a block moves across the EQ, the EQ's filter state is scaled by that block's
+    /// [`StripBlock::current_gain`] (or its inverse), which is exactly the state the EQ would have
+    /// had in the new order for a constant gain: the switch is step-free. Returns whether the
+    /// order changed. RT-safe (called by [`StripNode`] after every `Commit`).
+    pub fn sync_order(&mut self) -> bool {
+        let post = |s: Slot| self.blocks[s.index()].post_eq().unwrap_or(true);
+        let new = x32_order(post(Slot::Dyn), post(Slot::Insert));
+        if new == self.order {
+            return false;
+        }
+        let after_eq = |o: &[Slot; SLOTS], s: Slot| {
+            o.iter().position(|&x| x == s) > o.iter().position(|&x| x == Slot::Eq)
+        };
+        let mut k = 1.0f32;
+        for s in [Slot::Dyn, Slot::Insert] {
+            let (was, now) = (after_eq(&self.order, s), after_eq(&new, s));
+            if was != now {
+                let g = self.blocks[s.index()].current_gain();
+                if g.is_finite() && g > 0.0 {
+                    // before -> after: the EQ used to see g x, now sees x: state / g
+                    k *= if now { 1.0 / g } else { g };
+                }
+            }
+        }
+        if k != 1.0 {
+            self.blocks[Slot::Eq.index()].scale_state(k.clamp(1e-4, 1e4));
+        }
+        self.order = new;
+        true
+    }
+
     /// Run every slot in order, in place.
     #[inline]
     pub fn process(&mut self, ctx: &ProcessCtx, audio: &mut StripAudio<'_>) {
@@ -249,6 +302,18 @@ impl StripChain {
                 _ => {}
             }
         }
+    }
+}
+
+/// The X32 processing order for dynamics / insert positions (signal-flow.md 3.1; the relative
+/// order of a PRE insert and PRE dynamics is open question 4, the insert is taken first).
+pub const fn x32_order(dyn_post: bool, insert_post: bool) -> [Slot; SLOTS] {
+    use Slot::*;
+    match (dyn_post, insert_post) {
+        (true, true) => [Input, Gate, Eq, Dyn, Insert],
+        (false, true) => [Input, Gate, Dyn, Eq, Insert],
+        (true, false) => [Input, Gate, Insert, Eq, Dyn],
+        (false, false) => [Input, Gate, Insert, Dyn, Eq],
     }
 }
 
@@ -447,6 +512,10 @@ pub mod param {
     pub const MUTE: u16 = 1;
     /// Strip: pan / balance `-1..=1`.
     pub const PAN: u16 = 2;
+    /// Input channel: stereo link with its odd/even partner (`/config/chlink`), `>= 0.5` = on.
+    pub const LINK_PAIR: u16 = 3;
+    /// Input channel: the pair's gate + dynamics are linked (`/config/linkcfg/dyn`).
+    pub const LINK_DYN: u16 = 4;
     /// Strip: linear gain of send-sum input `n` is parameter `SEND + n`.
     pub const SEND: u16 = 16;
     /// FX node / output patch: output `n` (FX: 0 = L, 1 = R) takes node input `value`
@@ -500,6 +569,20 @@ pub struct StripNode {
     stereo: bool,
     /// `(post gain, pan L, pan R)` applied at the end of the last block (X03A ramps).
     applied: [f32; 3],
+    partner: Option<Partner>,
+}
+
+/// Stereo-link partner of an input channel (X035): while the pair and its dynamics are linked,
+/// the chain runs on `[own, partner]` so the gate and dynamics detect on both sides (max of L/R,
+/// exactly as one stereo block) and apply one gain; only the own side is output. The partner
+/// side runs through this strip's own blocks, which mirror the partner's parameters while linked
+/// (the console links the parameters too; `linkcfg` categories that are off are approximated).
+struct Partner {
+    /// Node input carrying the partner's source (send-sum gain 0).
+    input: u16,
+    pair: bool,
+    dyn_link: bool,
+    buf: Box<[f32]>,
 }
 
 impl StripNode {
@@ -511,7 +594,25 @@ impl StripNode {
             fader: FaderPan::default(),
             stereo,
             applied: [1.0; 3],
+            partner: None,
         }
+    }
+
+    /// Make this (mono) strip stereo-linkable: node input `input` is its odd/even partner's
+    /// source, blocks of up to `block` samples. Allocates (control thread, at build time).
+    pub fn with_partner(mut self, input: u16, block: usize) -> Self {
+        self.partner = Some(Partner {
+            input,
+            pair: false,
+            dyn_link: false,
+            buf: vec![0.0; block.max(1)].into_boxed_slice(),
+        });
+        self
+    }
+
+    /// True while the gate/dynamics detect on the linked pair.
+    pub fn is_linked(&self) -> bool {
+        self.partner.as_ref().is_some_and(|p| p.pair && p.dyn_link)
     }
 
     /// Number of output channels for the mono or stereo layout.
@@ -575,11 +676,21 @@ impl Processor for StripNode {
             let (post, rest) = rest.split_at_mut(n);
             let (l, r) = rest.split_at_mut(n);
             self.sum.run_ramped(ins, &mut [&mut *pre]);
-            self.chain
-                .process_tapped(ctx, &mut StripAudio::mono(pre), |t, a| {
-                    let o = t as usize * n;
-                    taps[o..o + n].copy_from_slice(a.channel(0));
-                });
+            let tapf = |t: u32, a: &mut StripAudio<'_>| {
+                let o = t as usize * n;
+                taps[o..o + n].copy_from_slice(a.channel(0));
+            };
+            match self.partner.as_mut() {
+                Some(p) if p.pair && p.dyn_link && (p.input as usize) < ins.len() => {
+                    let b = &mut p.buf[..n];
+                    b.copy_from_slice(ins.get(p.input as usize));
+                    self.chain
+                        .process_tapped(ctx, &mut StripAudio::stereo(pre, b), tapf);
+                }
+                _ => self
+                    .chain
+                    .process_tapped(ctx, &mut StripAudio::mono(pre), tapf),
+            }
             if ramp {
                 for i in 0..n {
                     let k = (i + 1) as f32;
@@ -609,6 +720,16 @@ impl Processor for StripNode {
                 param::FADER if value.is_finite() => self.fader.gain = value,
                 param::MUTE => self.fader.mute = value >= 0.5,
                 param::PAN if value.is_finite() => self.fader.pan = value.clamp(-1.0, 1.0),
+                param::LINK_PAIR | param::LINK_DYN => {
+                    if let Some(pt) = self.partner.as_mut() {
+                        let on = value >= 0.5;
+                        if p == param::LINK_PAIR {
+                            pt.pair = on;
+                        } else {
+                            pt.dyn_link = on;
+                        }
+                    }
+                }
                 p if p >= param::SEND => {
                     self.sum.set_gain((p - param::SEND) as usize, value);
                 }
@@ -632,6 +753,7 @@ impl Processor for StripNode {
                 for s in Slot::ALL {
                     self.chain.block_mut(s).commit();
                 }
+                self.chain.sync_order();
             }
         }
     }

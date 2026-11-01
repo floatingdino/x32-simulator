@@ -476,6 +476,15 @@ impl Chain {
         }
     }
 
+    fn scale_state(&mut self, k: f64) {
+        for sec in &mut self.secs {
+            for ch in &mut sec.s {
+                ch[0] *= k;
+                ch[1] *= k;
+            }
+        }
+    }
+
     fn flush_denormals(&mut self) {
         for sec in &mut self.secs[..self.len] {
             for s in sec.s.iter_mut().flatten() {
@@ -797,6 +806,21 @@ impl Eq {
 
     pub fn params(&self) -> &EqParams {
         &self.params
+    }
+
+    /// Multiply every filter state by `k` (all bands, both cross-fade chains, both channels).
+    /// The filters are linear, so after the input was scaled by `g` for a while, scaling the state
+    /// by `1/g` is exactly the state for the unscaled input: the strip assembly (X035) calls this
+    /// when the dynamics move across the EQ (`dyn/pos`), so the reorder is step-free. RT-safe.
+    pub fn scale_state(&mut self, k: f64) {
+        if !k.is_finite() || k == 1.0 {
+            return;
+        }
+        for b in &mut self.bands {
+            for c in &mut b.chains {
+                c.scale_state(k);
+            }
+        }
     }
 
     /// Set every parameter (types a band does not accept are ignored, values clamped).
