@@ -237,9 +237,15 @@ impl Row {
 pub struct Limits {
     /// Most xruns attributable to the engine after the warm-up.
     pub max_engine_xruns: u64,
-    /// Most RSS growth (%), median of the last vs the first [`Limits::window_s`] after the
-    /// warm-up.
+    /// Most RSS growth (%) over the measured run. Runs under [`Limits::trend_min_s`]: median
+    /// of the last vs the first [`Limits::window_s`] after the warm-up. Longer runs (X067):
+    /// the least-squares RSS trend over the second half of the run, which may grow at most at
+    /// the rate this limit allows for the whole run (half of it over half the run), so the
+    /// daemon's start-up settling (allocator, page-touched buffers: +4.5 % in the first 1.5 h
+    /// of the X061 8 h run, flat afterwards) cannot fail it but a steady leak does.
     pub max_rss_growth_pct: f64,
+    /// Measured span (s) from which the memory check judges the tail trend.
+    pub trend_min_s: f64,
     /// Window for the memory / fd / thread baselines (s).
     pub window_s: f64,
     /// Most growth of the fd and thread floors (minimum over the window) from the first to the
@@ -264,6 +270,7 @@ impl Default for Limits {
         Self {
             max_engine_xruns: 0,
             max_rss_growth_pct: 5.0,
+            trend_min_s: 3600.0,
             window_s: 300.0,
             max_fd_growth: 0,
             max_thread_growth: 0,
@@ -315,6 +322,48 @@ pub struct Summary {
 
 fn median(mut v: Vec<f64>) -> f64 {
     quantile(&mut v, 0.5)
+}
+
+/// RSS trend over the second half of a long run (see [`Limits::max_rss_growth_pct`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MemoryTrend {
+    /// Hours the trend covers (the second half of the measured run).
+    pub span_h: f64,
+    /// Least-squares slope (MB/h).
+    pub slope_mb_h: f64,
+    /// Growth over `span_h` at that slope (% of the tail's median RSS).
+    pub growth_pct: f64,
+    /// Allowed growth over `span_h` (the run's limit, pro rata).
+    pub limit_pct: f64,
+}
+
+/// The tail trend of a run measured for at least [`Limits::trend_min_s`]; `None` for shorter
+/// runs (judged on the first / last window instead).
+pub fn memory_trend(run: &[&Row], lim: &Limits) -> Option<MemoryTrend> {
+    let (t0, t1) = (run.first()?.t_s, run.last()?.t_s);
+    let span = t1 - t0;
+    if span < lim.trend_min_s || span <= 0.0 {
+        return None;
+    }
+    let mid = t1 - span / 2.0;
+    let tail: Vec<(f64, f64)> = run
+        .iter()
+        .filter(|r| r.t_s >= mid)
+        .map(|r| (r.t_s / 3600.0, r.rss_mb))
+        .collect();
+    let level = median(tail.iter().map(|p| p.1).collect());
+    let span_h = (t1 - mid) / 3600.0;
+    let slope_mb_h = slope(&tail);
+    Some(MemoryTrend {
+        span_h,
+        slope_mb_h,
+        growth_pct: if level > 0.0 {
+            slope_mb_h * span_h / level * 100.0
+        } else {
+            0.0
+        },
+        limit_pct: lim.max_rss_growth_pct * (t1 - mid) / span,
+    })
 }
 
 /// Evaluate `rows` (all of them, warm-up flagged) against `lim`.
@@ -416,17 +465,37 @@ pub fn evaluate(rows: &[Row], tot: &Totals, lim: &Limits) -> Summary {
     let fp0 = median(head.iter().map(|r| r.footprint_mb).collect());
     let fp1 = median(tail.iter().map(|r| r.footprint_mb).collect());
     let rss_max = run.iter().map(|r| r.rss_mb).fold(0.0, f64::max);
+    let ends = format!(
+        "RSS {rss0:.1} MB (median of the first {:.0} min) -> {rss1:.1} MB (last {:.0} min): \
+         {growth:+.2} %",
+        w / 60.0,
+        w / 60.0
+    );
+    let trend = memory_trend(&run, lim);
+    let (pass, verdict) = match &trend {
+        // long run: judged on the tail trend, the ends comparison is informational
+        Some(t) => (
+            enough.then_some(t.growth_pct < t.limit_pct),
+            format!(
+                "trend over the last {:.1} h {:+.3} MB/h = {:+.2} % (limit < {:.2} %, i.e. {} % \
+                 over the run); {ends} (settling included, not judged)",
+                t.span_h, t.slope_mb_h, t.growth_pct, t.limit_pct, lim.max_rss_growth_pct
+            ),
+        ),
+        None => (
+            enough.then_some(growth < lim.max_rss_growth_pct),
+            format!(
+                "{ends} (limit < {} %), trend {:+.2} MB/h",
+                lim.max_rss_growth_pct,
+                slope(&pts)
+            ),
+        ),
+    };
     checks.push(Check {
         name: "memory",
-        pass: enough.then_some(growth < lim.max_rss_growth_pct),
+        pass,
         detail: format!(
-            "RSS {rss0:.1} MB (median of the first {:.0} min) -> {rss1:.1} MB (last {:.0} min): \
-             {growth:+.2} % (limit < {} %), max {rss_max:.1} MB, trend {:+.2} MB/h; footprint \
-             {fp0:.1} -> {fp1:.1} MB{}",
-            w / 60.0,
-            w / 60.0,
-            lim.max_rss_growth_pct,
-            slope(&pts),
+            "{verdict}; max {rss_max:.1} MB; footprint {fp0:.1} -> {fp1:.1} MB{}",
             if enough {
                 ""
             } else {
@@ -675,6 +744,48 @@ mod tests {
         assert!(evaluate(&r, &totals(), &lim).pass);
         let r = rows(200, |i, r| r.xr_engine_total = u64::from(i >= 100));
         assert!(!evaluate(&r, &totals(), &lim).pass);
+        // a long run (2 h): start-up settling (+8 % in the first 30 min, flat after) passes,
+        // a steady leak of 10 % over the run fails although its tail alone grows only 5 %
+        let long = |f: fn(f64) -> f64| {
+            (0..760)
+                .map(|i| Row {
+                    t_s: i as f64 * 10.0,
+                    warmup: i < 40,
+                    rss_mb: f(i as f64 * 10.0),
+                    fds: 20,
+                    threads: 30,
+                    meter_pkts: 200,
+                    meter_gap_max_ms: 60.0,
+                    lead_frames: 384,
+                    ..Row::default()
+                })
+                .collect::<Vec<_>>()
+        };
+        let mem = |r: &[Row]| {
+            let s = evaluate(r, &totals(), &lim);
+            s.checks.into_iter().find(|c| c.name == "memory").unwrap()
+        };
+        let settle = long(|t| 100.0 + 8.0 * (t / 1800.0).min(1.0));
+        let c = mem(&settle);
+        assert_eq!(c.pass, Some(true), "{}", c.detail);
+        assert!(
+            c.detail.contains("trend over the last 1.0 h"),
+            "{}",
+            c.detail
+        );
+        let leak = long(|t| 100.0 + 10.0 * t / 7600.0);
+        let c = mem(&leak);
+        assert_eq!(c.pass, Some(false), "{}", c.detail);
+        let slow = long(|t| 100.0 + 3.0 * t / 7600.0);
+        assert_eq!(mem(&slow).pass, Some(true));
+        let run: Vec<&Row> = leak.iter().filter(|r| !r.warmup).collect();
+        let t = memory_trend(&run, &lim).unwrap();
+        assert!(
+            (t.slope_mb_h - 10.0 / 7600.0 * 3600.0).abs() < 1e-6,
+            "{t:?}"
+        );
+        assert!((t.limit_pct - 2.5).abs() < 1e-9);
+        assert!(memory_trend(&run[..300], &lim).is_none(), "under an hour");
         // a short run doesn't evaluate memory
         let r = rows(30, |i, r| r.rss_mb = 100.0 + i as f64);
         let s = evaluate(&r, &totals(), &lim);
