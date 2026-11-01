@@ -332,6 +332,12 @@ impl Daemon {
                     .unwrap_or_default();
                 self.ab.as_mut().ok_or("no console")?.execute(c, strips)
             }
+            Command::SceneLoad(path) => {
+                let r = scene_load(self.host.as_ref().ok_or("no console")?, path)?;
+                // status.json `scene_file` now names the loaded scene (X063)
+                self.args.osc.scene = Some(path.clone());
+                Ok(r)
+            }
             Command::Quit => {
                 self.stop.store(true, Relaxed);
                 Ok("stopping".into())
@@ -345,6 +351,37 @@ impl Daemon {
             let r = self.execute(&req.cmd, audio);
             req.respond(r);
         }
+    }
+}
+
+/// `scene-load` (X063): recall `path` into the live store with the X011 loader, full scope as
+/// `--scene` at start. The routing watch republishes the table and the autosaver keeps the result.
+fn scene_load(host: &ConsoleHost, path: &Path) -> Result<String, String> {
+    let (_, r) =
+        osc::load_scene_file(host.store(), path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let rejected = r.rejected.len() + r.unknown.len();
+    let mut s = format!(
+        "{}: {} lines applied, {rejected} rejected",
+        path.display(),
+        r.lines
+    );
+    if let Some(e) = r.rejected.first() {
+        s.push_str(&format!(" (line {}: {})", e.line_no, e.error));
+    }
+    Ok(s)
+}
+
+/// `--ctl` convenience: a relative `scene-load` path is taken from the caller's working directory
+/// (the daemon only accepts absolute paths).
+fn absolutize_ctl(line: &str) -> String {
+    match line.trim().split_once(char::is_whitespace) {
+        Some(("scene-load", p)) if !Path::new(p.trim()).is_absolute() => {
+            match std::env::current_dir() {
+                Ok(d) => format!("scene-load {}", d.join(p.trim()).display()),
+                Err(_) => line.to_string(),
+            }
+        }
+        _ => line.to_string(),
     }
 }
 
@@ -399,7 +436,7 @@ fn main() {
     }
     if let Some(line) = &args.ctl {
         let sock = args.state_dir.join(control::SOCKET_FILE);
-        match control::request(&sock, line, control::EXEC_TIMEOUT) {
+        match control::request(&sock, &absolutize_ctl(line), control::EXEC_TIMEOUT) {
             Ok(r) => println!("{r}"),
             Err(e) => {
                 eprintln!("error: {e}");
@@ -743,6 +780,60 @@ mod tests {
         assert!(d.execute(&Command::Devices, None).unwrap().starts_with('['));
         assert_eq!(d.execute(&Command::Quit, None).unwrap(), "stopping");
         assert!(d.stop.load(Relaxed));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// X063: `scene-load` recalls a `.scn` into the live store and names the file in the status.
+    /// (Routing follows any store change through the routing watch while a console is attached:
+    /// `console_host_tests`.)
+    #[test]
+    fn scene_load_recalls_into_live_store() {
+        let dir = tmp("scene");
+        let a = parse(["--state-dir".to_string(), dir.display().to_string()]).unwrap();
+        let mut store = x32_model::power_on();
+        let prep = ConsoleHost::prepare(&mut store);
+        let store = Arc::new(store);
+        prep.shared(&store);
+        let host = prep.start(store.clone(), false);
+        let mut d = Daemon {
+            hostio: HostIo::new(HostIoSetting::Off, None),
+            args: a,
+            started: Instant::now(),
+            stop: Arc::new(AtomicBool::new(false)),
+            osc: None,
+            library: None,
+            host: Some(host.clone()),
+            midi: None,
+            ab: None,
+        };
+        let name = store.schema().lookup_param("/ch/01/config/name").unwrap();
+        let text = |id| {
+            let mut s = String::new();
+            store.format_value(id, &mut s).unwrap();
+            s
+        };
+        assert!(!text(name).contains("Kick"));
+        let scn = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/Rivers.scn");
+        let line = format!("scene-load {}", scn.display());
+        let r = d.execute(&Command::parse(&line).unwrap(), None).unwrap();
+        assert!(r.contains("lines applied, 0 rejected"), "{r}");
+        assert!(text(name).contains("Kick"), "{}", text(name));
+        let st: serde_json::Value =
+            serde_json::from_str(&d.execute(&Command::Status, None).unwrap()).unwrap();
+        assert_eq!(st["scene_file"], scn.display().to_string());
+        let missing = dir.join("missing.scn");
+        let e = d
+            .execute(&Command::SceneLoad(missing.clone()), None)
+            .unwrap_err();
+        assert!(e.contains("missing.scn"), "{e}");
+        assert_eq!(
+            absolutize_ctl("scene-load x.scn"),
+            format!(
+                "scene-load {}",
+                std::env::current_dir().unwrap().join("x.scn").display()
+            )
+        );
+        assert_eq!(absolutize_ctl("status"), "status");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
