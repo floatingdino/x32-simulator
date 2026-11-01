@@ -4,3 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+
+[dependencies]
+libc.workspace = true
+x32-engine = { path = "../../crates/x32-engine" }
+x32-shm = { path = "../../crates/x32-shm" }
