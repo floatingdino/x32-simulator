@@ -17,8 +17,9 @@
 //!   barriers (`os_sync_wait_on_address`). Workers optionally run with the time-constraint
 //!   policy and join an `os_workgroup` ([`EngineConfig::workgroup`]). Level claim order is
 //!   longest-measured-first. No rayon, locks or allocation on the audio path.
-//! * [`topology`]: the X32 DAG: 48 input strips (L0) -> 16 busses (L1) -> main LR, M/C, 8 FX
-//!   (L2) -> 6 matrices (L3) -> output patch (L4); FX 1-4 return one block late.
+//! * [`topology`]: the X32 DAG: input router (L0) -> 48 input strips (L1) -> 16 busses (L2) ->
+//!   main LR, M/C (L3) -> 6 matrices, FX 1-4 (L4) -> output router (L5); FX 1-4 returns and
+//!   busses used as channel sources come back one block late.
 //! * [`strip`]: [`strip::StripBlock`] (the trait DSP tasks X031-X037 / X040 implement),
 //!   [`strip::StripChain`] (slots in a settable order), [`strip::StripNode`] (send sum -> chain
 //!   -> fader/pan -> taps), FX and output-patch nodes. Blocks are created by a
@@ -26,6 +27,9 @@
 //! * [`params`]: [`params::ParamMsg`] (`Set` / `Model` / `Commit`) delivered through
 //!   [`Processor::set_param`], telemetry through [`Processor::telemetry`], and
 //!   [`params::ParamQueue`], a minimal lock-free stand-in pipeline until X03A.
+//! * [`routing`] (X023): X32 I/O routing: input blocks, user patch, channel sources, output
+//!   patch / taps / routing blocks, resolved from the `x32-model` store off the RT thread and
+//!   handed to the input and output router nodes through [`swap`].
 //! * [`console`]: [`console::Console`]: graph + engine + per-cycle card I/O contract (used by the
 //!   `x32-sim` daemon's driver and dummy-clock loops).
 //! * [`latency`], [`dummy`] (synthetic loads), [`rt`] (time-constraint policy, workgroups),
@@ -39,6 +43,7 @@ pub mod graph;
 pub mod latency;
 pub mod params;
 pub mod queue;
+pub mod routing;
 pub mod rt;
 pub mod sched;
 pub mod stats;
