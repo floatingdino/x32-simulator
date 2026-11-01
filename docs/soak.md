@@ -163,6 +163,15 @@ restart every 4 min alternating 512 / 64 frames; 120 s warm-up.
 | OSC / meters | 1,203 probes p99 0.33 ms, 0 lost; meter gap max 119 ms |
 | load | 60,500 OSC sets, 4 scene loads, 27 A/B toggles, 121 FX switches, 2 recordings, 0 control errors |
 
+### 20-minute run after the epoch-join fix (X068, 2026-11-02): **PASS**
+
+`SOAK_LABEL=2026-11-02-20min-x068 tools/soak/soak.sh 20 --quiet` (setup as the X067 run above; the
+daemon now joins every epoch at the driver's read position). Raw data: `docs/soak/2026-11-02-20min-x068.csv`,
+`docs/soak/2026-11-02-20min-x068-summary.md`: 0 driver underruns, 0 daemon overruns, 0 loopback cycles
+across 5 IO restarts; cycles p99 98 / max 197 µs; bridges 0 underruns / skews / resyncs, drift estimate
+-39.9 ppm (device +40 ppm), latency 16.8-17.2 ms; RSS 63.5 -> 63.5 MB; margin 128 frames throughout;
+OSC p99 0.69 ms, 0 lost.
+
 ### Full 8 h run (2026-11-01 23:07 - 2026-11-02 07:08): **PASS**
 
 `SOAK_LABEL=2026-11-01-8h tools/soak/soak.sh 480 --quiet`. Raw data: `docs/soak/2026-11-01-8h.csv`
