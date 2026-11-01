@@ -289,6 +289,11 @@ fn run(a: Args) -> Result<(), String> {
         "rendered {:.1} s in {:.2} s ({:.1}x real time, {} Hz, {} engine workers, {} input threads)",
         rep.seconds, rep.render_seconds, rep.speed_x_realtime, cfg.rate, cfg.workers, cfg.io_threads
     );
+    let [i, e, o] = rep.stage_seconds;
+    say(&format!(
+        "busy: input {i:.2} s, engine {e:.2} s, output {o:.2} s (console built in {:.2} s)",
+        rep.build_seconds
+    ));
     if let Some(p) = &a.report {
         let text = serde_json::to_string_pretty(&report_json(&plan, &cfg, &rep))
             .map_err(|e| e.to_string())?;

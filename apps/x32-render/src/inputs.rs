@@ -123,7 +123,7 @@ impl InputPlan {
         if self.sources.is_empty() {
             return Err("no input files".into());
         }
-        let mut notes = BTreeMap::new();
+        let mut converted: BTreeMap<u32, std::collections::BTreeSet<PathBuf>> = BTreeMap::new();
         for s in &self.sources {
             let r = open(&s.path)?;
             let info = r.info();
@@ -137,14 +137,10 @@ impl InputPlan {
                         info.sample_rate
                     ));
                 }
-                notes.insert(
-                    s.path.clone(),
-                    format!(
-                        "{}: {} Hz converted to {rate} Hz (64-tap polyphase sinc)",
-                        label(&s.path),
-                        info.sample_rate
-                    ),
-                );
+                converted
+                    .entry(info.sample_rate)
+                    .or_default()
+                    .insert(s.path.clone());
             }
             for &(p, card) in &s.lanes {
                 if card == 0 || card as usize > CARD_INPUTS {
@@ -165,7 +161,19 @@ impl InputPlan {
                 }
             }
         }
-        Ok(notes.into_values().collect())
+        Ok(converted
+            .into_iter()
+            .map(|(r, files)| {
+                let n = files.len();
+                let first = files.iter().next().map(|p| label(p)).unwrap_or_default();
+                let what = if n == 1 {
+                    first
+                } else {
+                    format!("{n} files ({first}, ...)")
+                };
+                format!("{what}: {r} Hz converted to {rate} Hz (64-tap polyphase sinc)")
+            })
+            .collect())
     }
 }
 
@@ -730,7 +738,12 @@ mod tests {
         .unwrap();
         assert!(p.validate(48_000, false).unwrap().is_empty());
         assert!(p.validate(44_100, false).is_err());
-        assert_eq!(p.validate(44_100, true).unwrap().len(), 2);
+        let n = p.validate(44_100, true).unwrap();
+        assert_eq!(n.len(), 1);
+        assert!(
+            n[0].starts_with("2 files (keys.wav, ...): 48000 Hz converted to 44100 Hz"),
+            "{n:?}"
+        );
         assert_eq!(p.end_frame(48_000).unwrap(), 100);
         assert_eq!(p.sources[3].lanes, [(Pick::Mix, 8)]);
         assert_eq!(p.sources[4].lanes, [(Pick::Mix, 9)]);

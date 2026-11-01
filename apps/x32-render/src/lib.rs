@@ -53,6 +53,11 @@ pub fn report_json(plan: &InputPlan, cfg: &RenderConfig, rep: &RenderReport) -> 
         "build_seconds": num(rep.build_seconds),
         "render_seconds": (rep.render_seconds * 1000.0).round() / 1000.0,
         "speed_x_realtime": num(rep.speed_x_realtime),
+        "stage_busy_seconds": {
+            "input": num(rep.stage_seconds[0]),
+            "engine": num(rep.stage_seconds[1]),
+            "output": num(rep.stage_seconds[2]),
+        },
         "inputs": plan.describe(),
         "notes": plan.notes.iter().chain(&rep.notes).collect::<Vec<_>>(),
         "outputs": rep.taps.iter().map(|t| json!({

@@ -124,6 +124,9 @@ pub struct RenderReport {
     pub routing: String,
     /// Input conversion notes.
     pub notes: Vec<String>,
+    /// Busy seconds of the input (decode / convert), engine and output (encode / meter)
+    /// stages; the slowest bounds the render speed.
+    pub stage_seconds: [f64; 3],
 }
 
 /// Progress of a render (called per chunk).
@@ -283,31 +286,35 @@ pub fn render(
     let silence = vec![0.0f32; block];
     let t0 = Instant::now();
 
-    let sinks = std::thread::scope(|sc| -> Result<Vec<Sink>, String> {
+    let (sinks, stage_seconds) = std::thread::scope(|sc| -> Result<_, String> {
         // input stage
         let input = std::thread::Builder::new()
             .name("x32-render-in".into())
             .spawn_scoped(sc, move || {
                 let mut done = 0u64;
+                let mut busy = 0.0;
                 while done < total {
-                    let Ok(mut c) = in_back_rx.recv() else { return };
+                    let Ok(mut c) = in_back_rx.recv() else { break };
                     let n = ((total - done) as usize).min(chunk);
+                    let t = Instant::now();
                     let r = reader.read(&mut c.card, n).map(|_| {
                         c.frames = n;
                         c
                     });
+                    busy += t.elapsed().as_secs_f64();
                     let failed = r.is_err();
                     if in_tx.send(r).is_err() || failed {
-                        return;
+                        break;
                     }
                     done += n as u64;
                 }
+                busy
             })
             .map_err(|e| e.to_string())?;
         // output stage
         let output = std::thread::Builder::new()
             .name("x32-render-out".into())
-            .spawn_scoped(sc, move || -> Result<Vec<Sink>, String> {
+            .spawn_scoped(sc, move || -> Result<(Vec<Sink>, f64), String> {
                 write_stage(sinks, out_rx, out_back_tx)
             })
             .map_err(|e| e.to_string())?;
@@ -328,12 +335,12 @@ pub fn render(
                 })
             },
         );
-        let _ = input.join();
-        let sinks = output
+        let t_in = input.join().unwrap_or(0.0);
+        let (sinks, t_out) = output
             .join()
-            .map_err(|_| "output thread panicked".to_string())?;
-        res?;
-        sinks
+            .map_err(|_| "output thread panicked".to_string())??;
+        let t_engine = res?;
+        Ok((sinks, [t_in, t_engine, t_out]))
     })?;
 
     let mut taps = Vec::new();
@@ -368,6 +375,7 @@ pub fn render(
         scene,
         routing,
         notes,
+        stage_seconds,
     })
 }
 
@@ -382,9 +390,10 @@ fn engine_stage(
     (in_rx, in_back): InLink,
     (out_tx, out_back): OutLink,
     mut progress: impl FnMut(u64),
-) -> Result<(), String> {
+) -> Result<f64, String> {
     let block = console.block();
     let mut done = 0u64;
+    let mut busy = 0.0;
     while done < total {
         let mut c = in_rx
             .recv()
@@ -393,6 +402,7 @@ fn engine_stage(
             .recv()
             .map_err(|_| "output stage stopped".to_string())?;
         let n = c.frames;
+        let t = Instant::now();
         // whole engine blocks; the last one is zero-padded and trimmed on output
         let cycles = n.div_ceil(block);
         for u in c.card.iter_mut() {
@@ -414,6 +424,7 @@ fn engine_stage(
             }
         }
         o.frames = n;
+        busy += t.elapsed().as_secs_f64();
         let _ = in_back.send(c);
         out_tx
             .send(o)
@@ -421,15 +432,17 @@ fn engine_stage(
         done += n as u64;
         progress(done);
     }
-    Ok(())
+    Ok(busy)
 }
 
 fn write_stage(
     mut sinks: Vec<Sink>,
     rx: Receiver<OutChunk>,
     back: Sender<OutChunk>,
-) -> Result<Vec<Sink>, String> {
+) -> Result<(Vec<Sink>, f64), String> {
+    let mut busy = 0.0;
     while let Ok(o) = rx.recv() {
+        let t = Instant::now();
         let n = o.frames;
         for (s, lanes) in sinks.iter_mut().zip(&o.lanes) {
             let planes: Vec<&[f32]> = lanes.iter().map(|l| &l[..n]).collect();
@@ -450,7 +463,8 @@ fn write_stage(
                 m.push_planar(&planes);
             }
         }
+        busy += t.elapsed().as_secs_f64();
         let _ = back.send(o);
     }
-    Ok(sinks)
+    Ok((sinks, busy))
 }
