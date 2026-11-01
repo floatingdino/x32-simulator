@@ -103,8 +103,22 @@ impl DaemonLink {
         Ok(Self::from_segment(Segment::open(name, opts)?, wake))
     }
 
+    /// Like [`attach`](Self::attach), but without the first heartbeat: the driver stays in
+    /// loopback until the caller's first [`heartbeat`](Self::heartbeat), i.e. until it is
+    /// ready to deliver. For a daemon that does more work between attaching and its first
+    /// cycle (X067: the daemon builds its console after attaching; a heartbeat published at
+    /// the attach made the driver leave loopback and count an underrun for every IO cycle of
+    /// the build). Heartbeat once [`in_current_epoch`](Self::in_current_epoch) holds.
+    pub fn attach_quiet(name: &str, opts: &OpenOptions, wake: WakeMode) -> Result<Self, Error> {
+        Ok(Self::new(Segment::open(name, opts)?, wake, false))
+    }
+
     /// Attach to an already mapped segment.
     pub fn from_segment(seg: Segment, wake: WakeMode) -> Self {
+        Self::new(seg, wake, true)
+    }
+
+    fn new(seg: Segment, wake: WakeMode, heartbeat: bool) -> Self {
         // SAFETY: offsets validated by Segment (fixed layout).
         let (to, from) = unsafe {
             (
@@ -127,8 +141,20 @@ impl DaemonLink {
         };
         let h = link.header();
         h.daemon_pid.store(std::process::id() as u64, Release);
-        link.heartbeat();
+        if heartbeat {
+            link.heartbeat();
+        }
         link
+    }
+
+    /// Whether the link has adopted the driver's current IO epoch (a [`next_block`]
+    /// call since the epoch began). While it has not, the driver finds no output of this
+    /// epoch, and a live heartbeat makes it count each of its reads as an underrun.
+    ///
+    /// [`next_block`]: Self::next_block
+    #[inline]
+    pub fn in_current_epoch(&self) -> bool {
+        self.epoch == Some(self.header().io_epoch.load(Acquire))
     }
 
     /// The header.

@@ -31,19 +31,25 @@ The multitrack is `$X32_MULTITRACK`, else `fixtures/2025-10-13 (GRACE:ELLY)/` of
 the main checkout (worktrees); without it the harness plays a synthetic program (tones and noise
 on card in 1-32).
 
-`x32-soak` options (defaults): `--minutes 20`, `--warmup-secs 60` (extra, excluded from the verdict),
+`x32-soak` options (defaults): `--minutes 20`, `--warmup-secs` (extra, excluded from the verdict;
+default a tenth of the run, 120..900 s: 2 min for 20 min, 15 min from 2.5 h),
 `--interval-secs 10`, `--scene-a PATH` (default: the worst-case scene generated in-process),
 `--scene-b fixtures/rivers-reaper.scn`, `--scene-every-min 5`, `--ab-every-secs 45`,
 `--fx-every-secs 20`, `--record-every-min 10`, `--record-secs 120`, `--loudness-every-secs 5`,
 `--edit-rate 25` (OSC sets per second per client), `--buffer 512` (HAL IO buffer, REAPER's),
-`--block 64`, `--workers N`, `--no-rt`, `--multitrack RPP|DIR|none`, `--start S` (multitrack
+`--buffer-alt 64` and `--io-restart-every-min 4` (driver IO restarts alternating the two buffer
+sizes; 0 = none), `--bridge-ppm 40` and `--bridge-buffer 256` (the simulated host devices' clock
+error and callback size), `--no-bridge` (no host outputs), `--block 64`, `--workers N`, `--no-rt`, `--multitrack RPP|DIR|none`, `--start S` (multitrack
 offset), `--daemon PATH`, `--out DIR`, `--csv PATH`, `--summary PATH`, `--title TEXT`,
 `--keep-state`, `--quiet`, `--max-rss-growth-pct 5`.
 
 **Safety.** Nothing of the user's is touched: a private shm segment `/x32soak.<pid>` (never
 `/x32sim.audio.v1`, so the installed driver, REAPER and the user's daemon are unaffected), the daemon
-gets `--state-dir $TMPDIR/x32soak.<pid>` (deleted at the end), `--fresh`, `--no-hostio` (no audio
-device is opened, nothing plays on speakers), `--no-midi`, `--osc-port 0 --osc-bind 127.0.0.1`
+gets `--state-dir $TMPDIR/x32soak.<pid>` (deleted at the end), `--fresh`, `--hostio
+<run>/hostio.toml --hostio-sim ppm=40,buffer=256` (X067: every host output is a *simulated*
+device, a thread in the daemon that pulls the bridge like a CoreAudio IO proc and discards the
+audio; no audio device is opened, nothing plays on speakers; `--no-bridge` passes `--no-hostio`),
+`--no-midi`, `--osc-port 0 --osc-bind 127.0.0.1`
 (never port 10023). Recordings go to the temp state dir and are deleted after every take. The daemon
 gets a dead-man `--seconds` (run length + 5 min) so it ends even if the harness is killed. The
 daemon's and the HAL thread's time-constraint policy is on unless `--no-rt` (`nice` does not lower it).
@@ -55,11 +61,21 @@ daemon's and the HAL thread's time-constraint policy is on unless `--no-rt` (`ni
   order: ReadInput of `[now - 512, now)` (the DAW's recording of the card outs), WriteMix of
   `[now + 512, ...)` (the DAW's 32 playback tracks). A feeder thread streams the multitrack (31
   tracks of the GRACE:ELLY session via its REAPER project, 92 min, looped) 8 s ahead through a
-  bounded queue.
+  bounded queue. Every 4 min the driver restarts its IO with the other buffer size (512 <-> 64,
+  as a DAW buffer-size change does: StopIO, 400 ms pause, new epoch with the sample time back at
+  0, StartIO), which exercises the daemon's epoch handling, its RT policy update and the host
+  bridges' stop / re-prime / new target.
 * **Daemon**: `x32-sim --shm /x32soak.<pid> --no-hostio --no-midi --fresh --scene <worst.scn>
   --osc-port 0 ...`: driver mode, RT policy, audio work interval, adaptive workers, virtual
   soundcheck (card in N -> its channel), meters, RTA, loudness, recorder, A/B, autosave: the
-  production configuration minus the host output bridge.
+  production configuration, with the host output bridge (X066) on simulated devices:
+  `cr -> "soak-sim-cr" 1/2` and `card/31-32 -> "soak-sim-card" 1/2`, each device 256 frames per
+  callback at 48 kHz with its clock 40 ppm fast (so the drift compensation has work to do).
+
+  `--hostio-sim ppm=P,buffer=N,rate=HZ` is a hidden daemon option for this test (not in the
+  daemon's usage or the user docs): it replaces the CoreAudio side of every bridge with that
+  simulated device (time-constraint thread, callbacks on absolute host-time deadlines at
+  `rate * (1 + P)` frames per second, the callback's time stamp = the cycle's own time).
 * **Scenes**: A = the X060 worst case (`x32-perf --write-scene`: every block on, all sends, all 8
   FX on their heaviest types, main LR insert), B = `fixtures/rivers-reaper.scn` (the real show),
   alternating every 5 min with `scene-load` (preceded by `ab off`, followed by `ab capture a`,
@@ -80,7 +96,10 @@ period in the interval (from the daemon's cumulative cycle-time histogram: contr
 8 buckets per octave, so percentiles are bucket upper edges, at most ~12 % high); active workers;
 driver underruns and daemon overruns (cumulative) with their attribution; HAL cycles in driver
 loopback; the HAL thread's latest wake-up; the daemon's smallest output margin over the HAL read
-(frames); OSC sets, fan-out, query round trip and lost probes; `/meters/0` packets, longest gap and
+beyond one IO buffer (frames; 128 = the driver's input delay while the daemon keeps up, the same
+at every buffer size; X061's CSVs hold the margin including the buffer, 640 at 512); the IO buffer
+and IO restarts; per sample the host bridges (how many Running, underruns / resyncs / clock
+skews, mean drift estimate, largest correction, largest latency); OSC sets, fan-out, query round trip and lost probes; `/meters/0` packets, longest gap and
 share of changed packets; event counters; recorder dropped frames and loudness analyser laps;
 integrated loudness; control errors.
 
@@ -90,10 +109,11 @@ FAIL if any of (after the warm-up):
 |---|---|
 | xruns (engine) | any driver underrun or daemon overrun not preceded by a late harness HAL wake-up (over a quarter buffer in the last 3 cycles), or any HAL cycle in loopback (daemon heartbeat lost) |
 | daemon | it exits early or does not quit cleanly |
-| memory | RSS growth >= 5 % (median of the last vs the first 5 min window); runs under 10 min: not evaluated |
+| memory | runs measured under 1 h: RSS growth >= 5 % (median of the last vs the first 5 min window); from 1 h: the least-squares RSS trend over the second half of the run grows by >= 2.5 % over that half (the 5 % limit pro rata), so start-up settling cannot fail it, a steady leak does; runs under 10 min: not evaluated |
 | file descriptors / threads | the floor (minimum over the window) of the last window above the first one |
 | latency / drift | the daemon's output margin over the HAL read changes by more than one IO buffer between the first and the last window |
 | cycle time | p99 over the run above 50 % of the period |
+| host bridge | (with the bridge) a sample outside the 3 s after an IO restart without both bridges `Running`; any bridge underrun or clock skew; the drift estimate (median, last window) more than 20 ppm from the device's (`1 / (1 + 40 ppm) - 1` = -40 ppm: a fast device needs fewer engine frames per device frame); bridge latency spread over the run above 5 ms. Resyncs are reported |
 | OSC latency | query round trip p99 above 50 ms, or more than 0.1 % of probes lost |
 | meter freshness | a gap between `/meters/0` packets above 1 s |
 | load applied | any control command failing |
@@ -118,9 +138,30 @@ Raw data: `docs/soak/2026-11-01-20min.csv` (121 measured rows), `docs/soak/2026-
 | meters | 24,233 `/meters/0` packets, longest gap 214 ms, 100 % changing |
 | load | 60,506 OSC sets (95,440 change notifications), 4 scene loads, 27 A/B toggles, 121 FX type switches, 2 recordings (0 frames dropped), 242 loudness polls, 0 control errors |
 
-The two xruns in every run's first seconds come from the attach (the daemon's first cycles after it
-attaches to a running ring); they are inside the warm-up and are not counted. Worst-case scene
+The two xruns in every run's first seconds came from the attach: `DaemonLink::attach` published a
+heartbeat, then the daemon built its console (~21 ms, two HAL cycles) and the driver, seeing it
+alive but without output of the current epoch, counted an underrun per cycle. They were inside the
+warm-up and not counted; X067 fixed them (quiet attach, heartbeat only once the RT loop adopted the
+epoch): runs now show 0 from the first sample. Worst-case scene
 cycles p50 ~74-82 µs, Rivers ~45 µs (adaptive workers drop to 1), in line with docs/perf.md.
+
+### 20-minute run with the host bridge and IO restarts (X067, 2026-11-02): **PASS**
+
+`SOAK_LABEL=2026-11-02-20min-bridge tools/soak/soak.sh 20`. Raw data:
+`docs/soak/2026-11-02-20min-bridge.csv`, `docs/soak/2026-11-02-20min-bridge-summary.md`. As above plus
+the bridge (`cr`, card out 31/32 on two simulated devices, 256 frames, +40 ppm) and a driver IO
+restart every 4 min alternating 512 / 64 frames; 120 s warm-up.
+
+| metric | result |
+|---|---|
+| engine cycles | 898,509 of 1333 µs: p50 74 / p99 98 (7.4 %) / p99.9 106 / max 213 µs; 0 over the period |
+| xruns | 0 driver underruns, 0 daemon overruns, 0 loopback cycles, **from the first sample** (start-up underruns fixed) and across 5 IO restarts |
+| host bridge | both bridges Running in all 116 settled samples; 0 underruns, 0 clock skews, 0 resyncs; drift estimate -40.1 ppm (device +40 ppm, expected -40.0); largest correction 50.3 ppm; latency 16.9-17.1 ms at both driver buffer sizes |
+| memory | RSS 60.5 -> 58.2 MB (-3.9 %), max 65.8 MB |
+| fds / threads | floor 6 -> 6 (max 11) / 23 -> 23 (max 26; the 2 simulated device threads) |
+| margin | 128 frames beyond one IO buffer throughout, at 512 and at 64 |
+| OSC / meters | 1,203 probes p99 0.33 ms, 0 lost; meter gap max 119 ms |
+| load | 60,500 OSC sets, 4 scene loads, 27 A/B toggles, 121 FX switches, 2 recordings, 0 control errors |
 
 ### Full 8 h run (2026-11-01 23:07 - 2026-11-02 07:08): **PASS**
 
@@ -140,6 +181,7 @@ looped about 5 times.
 | load | 1.44 M OSC sets (2.25 M change notifications), 96 scene loads, 640 A/B toggles, 2,880 FX type switches, 48 recordings (0 frames dropped), 5,762 loudness polls (analyser never lapped), 0 control errors; daemon quit cleanly (exit 0) |
 | harness | HAL thread latest wake-up 161 µs late (of a 10.7 ms period); program feed never starved |
 
-Note for future runs: the memory criterion compares the first and last 5 minutes after a 60 s
-warm-up, and the daemon's RSS is still settling then (+4.5 % here, flat afterwards). If a run comes
-close to the limit, read the RSS curve in the CSV (flat tail = pass) or use a longer `--warmup-secs`.
+Note: this run's memory verdict compared the first and last 5 minutes after a 60 s warm-up, while
+the daemon's RSS was still settling (+4.5 % here, flat afterwards). Since X067 runs from 1 h are
+judged on the trend of the second half instead (this run: +0.08 MB/h over the last 4 h = +0.52 %,
+limit 2.5 %) and the default warm-up is longer (15 min for 8 h).

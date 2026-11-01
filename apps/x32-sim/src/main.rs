@@ -131,6 +131,9 @@ struct Args {
     soundcheck: Option<bool>,
     /// MIDI port and worker (X055/X057); `--no-midi` turns it off.
     midi: bool,
+    /// Hidden `--hostio-sim SPEC` (X067, soak test only, docs/soak.md): every host output is
+    /// a simulated device ([`hostio::SimDevice`]), no audio device is opened.
+    hostio_sim: Option<hostio::SimDevice>,
 }
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
@@ -147,6 +150,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
         ctl: None,
         soundcheck: None,
         midi: true,
+        hostio_sim: None,
     };
     let mut it = args.into_iter();
     fn num<T: std::str::FromStr>(flag: &str, v: Option<String>) -> Result<T, String> {
@@ -194,6 +198,13 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             }
             "--synthetic-meters" => a.osc.synthetic_meters = true,
             "--no-midi" => a.midi = false,
+            // not in USAGE: a test harness option (soak test), no user-facing feature
+            "--hostio-sim" => {
+                let v = it
+                    .next()
+                    .ok_or("--hostio-sim needs a spec (ppm=,buffer=,rate=)")?;
+                a.hostio_sim = Some(hostio::SimDevice::parse(&v)?);
+            }
             "--help" | "-h" => return Err(USAGE.into()),
             x => return Err(format!("unknown argument {x}\n{USAGE}")),
         }
@@ -542,7 +553,17 @@ fn main() {
         None
     };
     let mut d = Daemon {
-        hostio: HostIo::new(setting, None),
+        hostio: HostIo::new(
+            setting,
+            args.hostio_sim.map(|d| {
+                let d = hostio::SimDevice {
+                    rt: args.audio.rt,
+                    ..d
+                };
+                log(&d.describe());
+                d.factory()
+            }),
+        ),
         args: args.clone(),
         started: Instant::now(),
         stop: stop.clone(),
@@ -707,6 +728,11 @@ mod tests {
         assert!(p("--synthetic-meters").unwrap().osc.synthetic_meters);
         assert!(p("").unwrap().midi);
         assert!(!p("--no-midi").unwrap().midi);
+        assert_eq!(p("").unwrap().hostio_sim, None);
+        let a = p("--hostio-sim ppm=40,buffer=128").unwrap();
+        assert_eq!(a.hostio_sim.map(|d| (d.ppm, d.buffer)), Some((40.0, 128)));
+        assert!(p("--hostio-sim ppm=x").is_err());
+        assert!(!USAGE.contains("hostio-sim"), "hidden (soak test only)");
         assert!(!p("").unwrap().osc.synthetic_meters);
         assert!(p("--osc-port 70000").is_err());
         assert!(p("--ip nope").is_err());

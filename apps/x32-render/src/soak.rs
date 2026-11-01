@@ -137,7 +137,9 @@ pub struct Row {
     /// HAL cycles that had no program audio ready (feeder behind), cumulative.
     pub feed_starved_total: u64,
     /// Smallest margin in the interval (frames) by which the daemon's output was ahead of the
-    /// block the HAL read: stable over the run = no drift, no growing latency (0: not attached).
+    /// block the HAL read, beyond one IO buffer (X067: comparable across buffer sizes; the
+    /// driver's input delay while the daemon keeps up): stable over the run = no drift, no
+    /// growing latency (0: not attached).
     pub lead_frames: i64,
     /// OSC sets sent by client A / B in the interval.
     pub osc_sets_a: u64,
@@ -171,6 +173,54 @@ pub struct Row {
     pub rec_dropped: u64,
     /// Control commands answered `err` or not at all, cumulative.
     pub ctl_errors_total: u64,
+    /// Driver IO buffer at sample time (frames) and IO restarts so far (X067).
+    pub hal_buffer: u32,
+    pub io_restarts_total: u64,
+    /// An IO restart ended less than [`SETTLE_S`] before the sample (the bridges re-prime).
+    pub settling: bool,
+    /// Host bridges reported by the daemon and how many of them are `Running` (X067).
+    pub br_count: u32,
+    pub br_running: u32,
+    /// Bridge underruns / resyncs / clock skews, summed over the bridges (daemon totals).
+    pub br_underruns_total: u64,
+    pub br_resyncs_total: u64,
+    pub br_skews_total: u64,
+    /// Mean drift estimate of the bridges (ppm) and the largest correction (|ppm|).
+    pub br_drift_ppm: f64,
+    pub br_corr_ppm: f64,
+    /// Largest bridge latency engine -> device output (ms; 0: none running).
+    pub br_latency_ms: f64,
+}
+
+/// Seconds from the start of an IO restart (the harness's StopIO pause included) in which a
+/// bridge may still be priming.
+pub const SETTLE_S: f64 = 3.0;
+
+impl Row {
+    /// Fill the bridge columns from the daemon's `status` (`audio.bridges`).
+    pub fn set_bridges(&mut self, status: &Value) {
+        let Some(bs) = status.pointer("/audio/bridges").and_then(Value::as_array) else {
+            return;
+        };
+        let f = |b: &Value, k: &str| b.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+        let u = |b: &Value, k: &str| b.get(k).and_then(Value::as_u64).unwrap_or(0);
+        self.br_count = bs.len() as u32;
+        self.br_running = bs
+            .iter()
+            .filter(|b| b.get("state").and_then(Value::as_str) == Some("Running"))
+            .count() as u32;
+        self.br_underruns_total = bs.iter().map(|b| u(b, "underruns")).sum();
+        self.br_resyncs_total = bs.iter().map(|b| u(b, "resyncs")).sum();
+        self.br_skews_total = bs.iter().map(|b| u(b, "clock_skews")).sum();
+        if !bs.is_empty() {
+            self.br_drift_ppm = bs.iter().map(|b| f(b, "drift_ppm")).sum::<f64>() / bs.len() as f64;
+        }
+        self.br_corr_ppm = bs
+            .iter()
+            .map(|b| f(b, "correction_ppm").abs())
+            .fold(0.0, f64::max);
+        self.br_latency_ms = bs.iter().map(|b| f(b, "latency_ms")).fold(0.0, f64::max);
+    }
 }
 
 /// CSV header of [`Row::csv`].
@@ -179,14 +229,17 @@ cycle_p50_us,cycle_p99_us,cycle_max_us,cycles_over,workers,underruns_total,overr
 xr_engine_total,xr_harness_total,loopback_total,hal_late_max_us,feed_starved_total,lead_frames,\
 osc_sets_a,osc_sets_b,fanout_rx,osc_lat_p50_ms,osc_lat_max_ms,osc_lost_total,meter_pkts,\
 meter_gap_max_ms,meter_changed_pct,scene_loads_total,ab_toggles_total,fx_switches_total,\
-rec_starts_total,loud_polls_total,rec_on,lufs_i,loud_lapped,rec_dropped,ctl_errors_total";
+rec_starts_total,loud_polls_total,rec_on,lufs_i,loud_lapped,rec_dropped,ctl_errors_total,\
+hal_buffer,io_restarts_total,settling,br_count,br_running,br_underruns_total,br_resyncs_total,\
+br_skews_total,br_drift_ppm,br_corr_ppm,br_latency_ms";
 
 impl Row {
     /// One CSV line (no newline), columns as [`CSV_HEADER`].
     pub fn csv(&self) -> String {
         format!(
             "{:.1},{},{},{:.2},{:.2},{},{},{:.1},{},{:.1},{:.1},{:.1},{},{},{},{},{},{},{},{:.0},{},{},\
-             {},{},{},{:.2},{:.2},{},{},{:.0},{:.0},{},{},{},{},{},{},{},{},{},{}",
+             {},{},{},{:.2},{:.2},{},{},{:.0},{:.0},{},{},{},{},{},{},{},{},{},{},\
+             {},{},{},{},{},{},{},{},{:.2},{:.2},{:.2}",
             self.t_s,
             u8::from(self.warmup),
             self.scene,
@@ -228,6 +281,17 @@ impl Row {
             self.loud_lapped,
             self.rec_dropped,
             self.ctl_errors_total,
+            self.hal_buffer,
+            self.io_restarts_total,
+            u8::from(self.settling),
+            self.br_count,
+            self.br_running,
+            self.br_underruns_total,
+            self.br_resyncs_total,
+            self.br_skews_total,
+            self.br_drift_ppm,
+            self.br_corr_ppm,
+            self.br_latency_ms,
         )
     }
 }
@@ -237,9 +301,15 @@ impl Row {
 pub struct Limits {
     /// Most xruns attributable to the engine after the warm-up.
     pub max_engine_xruns: u64,
-    /// Most RSS growth (%), median of the last vs the first [`Limits::window_s`] after the
-    /// warm-up.
+    /// Most RSS growth (%) over the measured run. Runs under [`Limits::trend_min_s`]: median
+    /// of the last vs the first [`Limits::window_s`] after the warm-up. Longer runs (X067):
+    /// the least-squares RSS trend over the second half of the run, which may grow at most at
+    /// the rate this limit allows for the whole run (half of it over half the run), so the
+    /// daemon's start-up settling (allocator, page-touched buffers: +4.5 % in the first 1.5 h
+    /// of the X061 8 h run, flat afterwards) cannot fail it but a steady leak does.
     pub max_rss_growth_pct: f64,
+    /// Measured span (s) from which the memory check judges the tail trend.
+    pub trend_min_s: f64,
     /// Window for the memory / fd / thread baselines (s).
     pub window_s: f64,
     /// Most growth of the fd and thread floors (minimum over the window) from the first to the
@@ -257,6 +327,14 @@ pub struct Limits {
     /// Most change of the daemon's output margin (frames, either way) between the first and
     /// the last window: drift / growing latency (the harness sets one IO buffer).
     pub max_lead_change_frames: i64,
+    /// Host bridges the daemon must report (0: no bridge, not evaluated; X067).
+    pub bridges: u32,
+    /// The drift estimate the bridges must find (ppm; a device faster by P ppm: about -P).
+    pub bridge_ppm: f64,
+    /// Most deviation of the drift estimate from `bridge_ppm` (median of the last window).
+    pub max_bridge_drift_err_ppm: f64,
+    /// Most spread of the bridge latency over the measured run (ms, settled samples).
+    pub max_bridge_latency_spread_ms: f64,
 }
 
 impl Default for Limits {
@@ -264,6 +342,7 @@ impl Default for Limits {
         Self {
             max_engine_xruns: 0,
             max_rss_growth_pct: 5.0,
+            trend_min_s: 3600.0,
             window_s: 300.0,
             max_fd_growth: 0,
             max_thread_growth: 0,
@@ -272,6 +351,10 @@ impl Default for Limits {
             max_osc_p99_ms: 50.0,
             max_osc_lost_pct: 0.1,
             max_lead_change_frames: 512,
+            bridges: 0,
+            bridge_ppm: 0.0,
+            max_bridge_drift_err_ppm: 20.0,
+            max_bridge_latency_spread_ms: 5.0,
         }
     }
 }
@@ -315,6 +398,48 @@ pub struct Summary {
 
 fn median(mut v: Vec<f64>) -> f64 {
     quantile(&mut v, 0.5)
+}
+
+/// RSS trend over the second half of a long run (see [`Limits::max_rss_growth_pct`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MemoryTrend {
+    /// Hours the trend covers (the second half of the measured run).
+    pub span_h: f64,
+    /// Least-squares slope (MB/h).
+    pub slope_mb_h: f64,
+    /// Growth over `span_h` at that slope (% of the tail's median RSS).
+    pub growth_pct: f64,
+    /// Allowed growth over `span_h` (the run's limit, pro rata).
+    pub limit_pct: f64,
+}
+
+/// The tail trend of a run measured for at least [`Limits::trend_min_s`]; `None` for shorter
+/// runs (judged on the first / last window instead).
+pub fn memory_trend(run: &[&Row], lim: &Limits) -> Option<MemoryTrend> {
+    let (t0, t1) = (run.first()?.t_s, run.last()?.t_s);
+    let span = t1 - t0;
+    if span < lim.trend_min_s || span <= 0.0 {
+        return None;
+    }
+    let mid = t1 - span / 2.0;
+    let tail: Vec<(f64, f64)> = run
+        .iter()
+        .filter(|r| r.t_s >= mid)
+        .map(|r| (r.t_s / 3600.0, r.rss_mb))
+        .collect();
+    let level = median(tail.iter().map(|p| p.1).collect());
+    let span_h = (t1 - mid) / 3600.0;
+    let slope_mb_h = slope(&tail);
+    Some(MemoryTrend {
+        span_h,
+        slope_mb_h,
+        growth_pct: if level > 0.0 {
+            slope_mb_h * span_h / level * 100.0
+        } else {
+            0.0
+        },
+        limit_pct: lim.max_rss_growth_pct * (t1 - mid) / span,
+    })
 }
 
 /// Evaluate `rows` (all of them, warm-up flagged) against `lim`.
@@ -416,17 +541,37 @@ pub fn evaluate(rows: &[Row], tot: &Totals, lim: &Limits) -> Summary {
     let fp0 = median(head.iter().map(|r| r.footprint_mb).collect());
     let fp1 = median(tail.iter().map(|r| r.footprint_mb).collect());
     let rss_max = run.iter().map(|r| r.rss_mb).fold(0.0, f64::max);
+    let ends = format!(
+        "RSS {rss0:.1} MB (median of the first {:.0} min) -> {rss1:.1} MB (last {:.0} min): \
+         {growth:+.2} %",
+        w / 60.0,
+        w / 60.0
+    );
+    let trend = memory_trend(&run, lim);
+    let (pass, verdict) = match &trend {
+        // long run: judged on the tail trend, the ends comparison is informational
+        Some(t) => (
+            enough.then_some(t.growth_pct < t.limit_pct),
+            format!(
+                "trend over the last {:.1} h {:+.3} MB/h = {:+.2} % (limit < {:.2} %, i.e. {} % \
+                 over the run); {ends} (settling included, not judged)",
+                t.span_h, t.slope_mb_h, t.growth_pct, t.limit_pct, lim.max_rss_growth_pct
+            ),
+        ),
+        None => (
+            enough.then_some(growth < lim.max_rss_growth_pct),
+            format!(
+                "{ends} (limit < {} %), trend {:+.2} MB/h",
+                lim.max_rss_growth_pct,
+                slope(&pts)
+            ),
+        ),
+    };
     checks.push(Check {
         name: "memory",
-        pass: enough.then_some(growth < lim.max_rss_growth_pct),
+        pass,
         detail: format!(
-            "RSS {rss0:.1} MB (median of the first {:.0} min) -> {rss1:.1} MB (last {:.0} min): \
-             {growth:+.2} % (limit < {} %), max {rss_max:.1} MB, trend {:+.2} MB/h; footprint \
-             {fp0:.1} -> {fp1:.1} MB{}",
-            w / 60.0,
-            w / 60.0,
-            lim.max_rss_growth_pct,
-            slope(&pts),
+            "{verdict}; max {rss_max:.1} MB; footprint {fp0:.1} -> {fp1:.1} MB{}",
             if enough {
                 ""
             } else {
@@ -466,6 +611,56 @@ pub fn evaluate(rows: &[Row], tot: &Totals, lim: &Limits) -> Summary {
             lim.max_lead_change_frames
         ),
     });
+
+    // host bridges (X067): Running whenever settled, no underruns / clock skews, the drift
+    // estimate finds the device clock, latency bounded
+    if lim.bridges > 0 {
+        let settled: Vec<&&Row> = run.iter().filter(|r| !r.settling).collect();
+        let down = settled
+            .iter()
+            .filter(|r| r.br_count != lim.bridges || r.br_running != lim.bridges)
+            .count();
+        let (bu, bs, bk) = (
+            d(|r| r.br_underruns_total),
+            d(|r| r.br_resyncs_total),
+            d(|r| r.br_skews_total),
+        );
+        let drift = median(tail.iter().map(|r| r.br_drift_ppm).collect());
+        let corr_max = settled.iter().map(|r| r.br_corr_ppm).fold(0.0, f64::max);
+        let lats: Vec<f64> = settled.iter().map(|r| r.br_latency_ms).collect();
+        let lat_min = lats.iter().copied().fold(f64::INFINITY, f64::min);
+        let lat_max = lats.iter().copied().fold(0.0, f64::max);
+        let spread = if lats.is_empty() {
+            0.0
+        } else {
+            lat_max - lat_min
+        };
+        let drift_ok = (drift - lim.bridge_ppm).abs() <= lim.max_bridge_drift_err_ppm;
+        let restarts = d(|r| r.io_restarts_total);
+        checks.push(Check {
+            name: "host bridge",
+            pass: Some(
+                !settled.is_empty()
+                    && down == 0
+                    && bu == 0
+                    && bk == 0
+                    && drift_ok
+                    && spread <= lim.max_bridge_latency_spread_ms,
+            ),
+            detail: format!(
+                "{} bridges on simulated devices: {down} of {} settled samples not all Running; {bu} \
+                 underruns, {bk} clock skews, {bs} resyncs; drift estimate {drift:+.1} ppm \
+                 (expected {:+.1} ±{}), largest correction {corr_max:.1} ppm; \
+                 latency {lat_min:.1}..{lat_max:.1} ms (spread limit {} ms); {restarts} driver IO \
+                 restarts",
+                lim.bridges,
+                settled.len(),
+                lim.bridge_ppm,
+                lim.max_bridge_drift_err_ppm,
+                lim.max_bridge_latency_spread_ms,
+            ),
+        });
+    }
 
     // OSC and meters
     let mut lat = tot.osc_lat_ms.clone();
@@ -644,6 +839,83 @@ mod tests {
     }
 
     #[test]
+    fn bridge_check() {
+        let lim = Limits {
+            bridges: 2,
+            bridge_ppm: -40.0,
+            ..Limits::default()
+        };
+        let ok = |i: usize, r: &mut Row| {
+            r.br_count = 2;
+            r.br_running = 2;
+            r.br_drift_ppm = -38.0 - (i % 3) as f64;
+            r.br_latency_ms = 14.0 + (i % 2) as f64;
+            r.br_underruns_total = u64::from(i > 1); // during the warm-up only
+        };
+        let bridge = |r: &[Row]| {
+            let s = evaluate(r, &totals(), &lim);
+            s.checks
+                .into_iter()
+                .find(|c| c.name == "host bridge")
+                .unwrap()
+        };
+        let c = bridge(&rows(200, ok));
+        assert_eq!(c.pass, Some(true), "{}", c.detail);
+        // priming right after an IO restart is fine, elsewhere not
+        let c = bridge(&rows(200, |i, r| {
+            ok(i, r);
+            if i == 100 {
+                r.br_running = 1;
+                r.settling = true;
+            }
+        }));
+        assert_eq!(c.pass, Some(true), "{}", c.detail);
+        let c = bridge(&rows(200, |i, r| {
+            ok(i, r);
+            r.br_running -= u32::from(i == 100);
+        }));
+        assert_eq!(c.pass, Some(false));
+        // an underrun after the warm-up, a wrong drift estimate, growing latency
+        assert_eq!(
+            bridge(&rows(200, |i, r| {
+                ok(i, r);
+                r.br_underruns_total += u64::from(i > 150);
+            }))
+            .pass,
+            Some(false)
+        );
+        assert_eq!(
+            bridge(&rows(200, |i, r| {
+                ok(i, r);
+                r.br_drift_ppm = 40.0;
+            }))
+            .pass,
+            Some(false)
+        );
+        assert_eq!(
+            bridge(&rows(200, |i, r| {
+                ok(i, r);
+                r.br_latency_ms += i as f64 * 0.1;
+            }))
+            .pass,
+            Some(false)
+        );
+        // no bridge configured: no check
+        let s = evaluate(&rows(200, |_, _| {}), &totals(), &Limits::default());
+        assert!(s.checks.iter().all(|c| c.name != "host bridge"));
+        let mut r = Row::default();
+        r.set_bridges(&serde_json::json!({"audio": {"bridges": [
+            {"state": "Running", "underruns": 1, "drift_ppm": 30.0, "correction_ppm": -5.0, "latency_ms": 12.0},
+            {"state": "Priming", "underruns": 2, "drift_ppm": 50.0, "correction_ppm": 9.0, "latency_ms": null},
+        ]}}));
+        assert_eq!((r.br_count, r.br_running, r.br_underruns_total), (2, 1, 3));
+        assert_eq!(
+            (r.br_drift_ppm, r.br_corr_ppm, r.br_latency_ms),
+            (40.0, 9.0, 12.0)
+        );
+    }
+
+    #[test]
     fn leaks_and_engine_xruns_fail() {
         let lim = Limits::default();
         // 10 % RSS growth
@@ -675,6 +947,48 @@ mod tests {
         assert!(evaluate(&r, &totals(), &lim).pass);
         let r = rows(200, |i, r| r.xr_engine_total = u64::from(i >= 100));
         assert!(!evaluate(&r, &totals(), &lim).pass);
+        // a long run (2 h): start-up settling (+8 % in the first 30 min, flat after) passes,
+        // a steady leak of 10 % over the run fails although its tail alone grows only 5 %
+        let long = |f: fn(f64) -> f64| {
+            (0..760)
+                .map(|i| Row {
+                    t_s: i as f64 * 10.0,
+                    warmup: i < 40,
+                    rss_mb: f(i as f64 * 10.0),
+                    fds: 20,
+                    threads: 30,
+                    meter_pkts: 200,
+                    meter_gap_max_ms: 60.0,
+                    lead_frames: 384,
+                    ..Row::default()
+                })
+                .collect::<Vec<_>>()
+        };
+        let mem = |r: &[Row]| {
+            let s = evaluate(r, &totals(), &lim);
+            s.checks.into_iter().find(|c| c.name == "memory").unwrap()
+        };
+        let settle = long(|t| 100.0 + 8.0 * (t / 1800.0).min(1.0));
+        let c = mem(&settle);
+        assert_eq!(c.pass, Some(true), "{}", c.detail);
+        assert!(
+            c.detail.contains("trend over the last 1.0 h"),
+            "{}",
+            c.detail
+        );
+        let leak = long(|t| 100.0 + 10.0 * t / 7600.0);
+        let c = mem(&leak);
+        assert_eq!(c.pass, Some(false), "{}", c.detail);
+        let slow = long(|t| 100.0 + 3.0 * t / 7600.0);
+        assert_eq!(mem(&slow).pass, Some(true));
+        let run: Vec<&Row> = leak.iter().filter(|r| !r.warmup).collect();
+        let t = memory_trend(&run, &lim).unwrap();
+        assert!(
+            (t.slope_mb_h - 10.0 / 7600.0 * 3600.0).abs() < 1e-6,
+            "{t:?}"
+        );
+        assert!((t.limit_pct - 2.5).abs() < 1e-9);
+        assert!(memory_trend(&run[..300], &lim).is_none(), "under an hour");
         // a short run doesn't evaluate memory
         let r = rows(30, |i, r| r.rss_mb = 100.0 + i as f64);
         let s = evaluate(&r, &totals(), &lim);

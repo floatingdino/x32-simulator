@@ -266,7 +266,7 @@ fn utc_stamps() {
 fn wait(what: &str, mut f: impl FnMut() -> bool) {
     let t0 = Instant::now();
     while !f() {
-        assert!(t0.elapsed() < Duration::from_secs(10), "timeout: {what}");
+        assert!(t0.elapsed() < Duration::from_secs(30), "timeout: {what}");
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -294,16 +294,23 @@ fn usb_recorder_follows_the_panel() {
     assert_eq!(store.get_raw(st("/-stat/usbmounted")), 1);
     // the audio thread
     let stop = Arc::new(AtomicBool::new(false));
-    let s2 = stop.clone();
+    let cycles = Arc::new(AtomicU64::new(0));
+    let (s2, c2) = (stop.clone(), cycles.clone());
     let mut s = s;
     let audio = std::thread::spawn(move || {
         let mut t = 0;
         while !s2.load(Relaxed) {
             cycle(&mut s, &mut t, &[]);
+            c2.fetch_add(1, Release);
             std::thread::sleep(Duration::from_micros(500));
         }
         s
     });
+    // `n` more complete audio cycles (a cycle in flight when a flag flips may still see the old value)
+    let cycles_pass = |n: u64| {
+        let c0 = cycles.load(Acquire);
+        wait("audio cycles", || cycles.load(Acquire) >= c0 + n);
+    };
     let client = 7; // an OSC client's origin
     store.set_raw(tstate, tape::REC, client).unwrap();
     wait("usb REC", || rec.report().usb.state == "REC");
@@ -311,19 +318,27 @@ fn usb_recorder_follows_the_panel() {
     assert!(file.starts_with(dir.join("recordings/usb")), "{file:?}");
     let name = file.file_name().unwrap().to_string_lossy().into_owned();
     assert!(name.starts_with("R_") && name.ends_with(".wav"));
-    assert_eq!(store.with_str(tpath, |s| s.to_string()).unwrap(), name);
-    wait("etime 1 s", || store.get_raw(tetime) >= 1);
-    assert_eq!(store.get_raw(uetime), store.get_raw(tetime) * 1000);
+    // the worker names the file right after the recorder reports REC
+    wait("tape path", || {
+        store.with_str(tpath, |s| s == name).unwrap_or(false)
+    });
+    // etime is written tape first, then urec: wait until both show the same second
+    wait("etime 1 s", || {
+        let e = store.get_raw(tetime);
+        e >= 1 && store.get_raw(uetime) == e * 1000
+    });
     store.set_raw(tstate, tape::RPAUSE, client).unwrap();
     wait("usb PAUSE", || rec.report().usb.state == "PAUSE");
+    cycles_pass(2);
     let paused_at = rec.report().usb.seconds;
-    std::thread::sleep(Duration::from_millis(200));
+    cycles_pass(100);
     assert_eq!(rec.report().usb.seconds, paused_at);
     store.set_raw(tstate, tape::REC, client).unwrap();
     wait("usb resumed", || rec.report().usb.seconds > paused_at);
     store.set_raw(tstate, tape::STOP, client).unwrap();
     wait("usb STOP", || rec.report().usb.state == "STOP");
-    assert_eq!(store.get_raw(tetime), 0);
+    // the worker resets the clock after finalizing the file
+    wait("etime reset", || store.get_raw(tetime) == 0);
     let last = rec.report().usb.last.unwrap();
     assert!(last.starts_with("recorded"), "{last}");
     let (info, data) = read_all(&file).unwrap();

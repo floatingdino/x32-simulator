@@ -252,6 +252,56 @@ mod tests {
         assert!(!drv.daemon_alive());
     }
 
+    /// X067: a daemon attaching to a running driver (mid-epoch) quietly, building for a few
+    /// cycles, then heartbeating only once it adopted the epoch: no underrun at the start
+    /// (the old order, heartbeat at the attach / before the first next_block, cost one per
+    /// cycle until the daemon's first output).
+    #[test]
+    fn quiet_attach_mid_epoch_starts_without_underruns() {
+        let name = TmpName::new();
+        let drv = DriverSim::new(Segment::open(&name.0, &create()).unwrap(), 48_000);
+        drv.set_running(true);
+        for k in 0..50 {
+            cycle(&drv, None, k * BUF as i64, 0, 1.0, true);
+        }
+        let mut link =
+            DaemonLink::attach_quiet(&name.0, &OpenOptions::default(), WakeMode::Auto).unwrap();
+        assert!(!drv.daemon_alive(), "quiet: still loopback");
+        assert!(!link.in_current_epoch());
+        // the console build: the driver keeps cycling in loopback
+        for k in 50..60 {
+            cycle(&drv, None, k * BUF as i64, 0, 1.0, true);
+        }
+        assert_eq!(link.stats().underruns, 0);
+        // the RT loop: heartbeat only in the current epoch, then process (service
+        // heartbeats per block)
+        let mut alive_at = None;
+        for k in 60..200 {
+            if link.in_current_epoch() {
+                link.heartbeat();
+            }
+            if daemon_process(&mut link, GAIN) > 0 {
+                link.heartbeat();
+            }
+            if alive_at.is_none() && drv.daemon_alive() {
+                alive_at = Some(k);
+            }
+            cycle(&drv, None, k * BUF as i64, 0, 1.0, true);
+        }
+        assert_eq!(alive_at, Some(60), "alive with its first output");
+        assert!(link.in_current_epoch());
+        let st = link.stats();
+        assert_eq!(
+            (st.underruns, st.overruns, st.loopback_active),
+            (0, 0, false)
+        );
+        // an IO restart: not in the new epoch until the next next_block
+        drv.begin_epoch(48_000);
+        assert!(!link.in_current_epoch());
+        assert!(link.next_block(64).is_none());
+        assert!(link.in_current_epoch());
+    }
+
     #[test]
     fn record_only_clocks_from_input_time() {
         let name = TmpName::new();

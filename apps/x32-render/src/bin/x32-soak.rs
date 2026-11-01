@@ -9,9 +9,14 @@
 //!   the driver orders it (ReadInput of the DAW's recording, WriteMix of its playback). Program
 //!   audio: the real multitrack (`$X32_MULTITRACK` / `fixtures/2025-10-13 (GRACE:ELLY)/`, looped)
 //!   or, without it, a synthetic program (noise bursts and tones on card in 1-32).
-//! * **Daemon**: `x32-sim --shm <private> --no-hostio --no-midi --osc-port 0 --osc-bind 127.0.0.1
-//!   --state-dir <temp> --fresh --scene <A>` (RT policy unless `--no-rt`), no audio device, no
-//!   port 10023, its own control socket.
+//!   Every `--io-restart-every-min` the driver restarts its IO with the other buffer size
+//!   (`--buffer` / `--buffer-alt`, e.g. 512 / 64, as a DAW buffer-size change does: StopIO, a
+//!   pause, a new epoch, StartIO).
+//! * **Daemon**: `x32-sim --shm <private> --hostio <run>/hostio.toml --hostio-sim ppm=..,buffer=..
+//!   --no-midi --osc-port 0 --osc-bind 127.0.0.1 --state-dir <temp> --fresh --scene <A>` (RT
+//!   policy unless `--no-rt`): the host output bridge (X066) feeds two *simulated* devices
+//!   (`cr` and card out 31/32, device clock off by `--bridge-ppm`), no audio device is opened,
+//!   nothing plays; no port 10023, its own control socket. `--no-bridge`: `--no-hostio`.
 //! * **Two X32-Edit clients** over OSC (`/xremote`, `/batchsubscribe` of `/meters/0`): faders,
 //!   sends, EQ gains / frequencies, FX parameters, FX type switches; a third socket probes the
 //!   query round trip every second.
@@ -21,8 +26,8 @@
 //! * **Sampling** every `--interval-secs`: xruns (driver underruns / daemon overruns, attributed),
 //!   engine cycle p50 / p99 / max (daemon `cycles` histogram), RSS / footprint / fds / threads /
 //!   CPU of the daemon (`proc_pidinfo`), OSC latency, meter freshness, the daemon's output lead
-//!   (latency growth). CSV + Markdown summary with the pass / fail verdict
-//!   ([`x32_render::soak::evaluate`]).
+//!   (latency growth), the host bridges (state, underruns, drift estimate, latency). CSV +
+//!   Markdown summary with the pass / fail verdict ([`x32_render::soak::evaluate`]).
 //!
 //! Exit status: 0 PASS, 1 FAIL, 2 bad arguments / setup failure. Ctrl-C ends the run early and
 //! still writes the summary. macOS only (the driver ring and the daemon's audio path).
@@ -65,10 +70,11 @@ mod mac {
     /// The worst-case scene's FX types per slot (docs/perf.md), restored after a random switch.
     const HEAVY_FX: [&str; 8] = ["ENH2", "ENH", "EXC", "EXC2", "ULC2", "AMP2", "AMP", "DRV"];
 
-    const USAGE: &str = "usage: x32-soak [--minutes M] [--warmup-secs 60] [--interval-secs 10] \
+    const USAGE: &str = "usage: x32-soak [--minutes M] [--warmup-secs S] [--interval-secs 10] \
 [--scene-a PATH] [--scene-b PATH] [--scene-every-min 5] [--ab-every-secs 45] [--fx-every-secs 20] \
 [--record-every-min 10] [--record-secs 120] [--loudness-every-secs 5] [--edit-rate 25] \
-[--buffer 512] [--block 64] [--workers N] [--no-rt] [--multitrack RPP|DIR|none] [--start S] \
+[--buffer 512] [--buffer-alt 64] [--io-restart-every-min 4] [--block 64] [--workers N] [--no-rt] \
+[--bridge-ppm 40] [--bridge-buffer 256] [--no-bridge] [--multitrack RPP|DIR|none] [--start S] \
 [--daemon PATH] [--out DIR] [--csv PATH] [--summary PATH] [--title TEXT] [--keep-state] [--quiet] \
 [--max-rss-growth-pct 5]";
 
@@ -92,6 +98,14 @@ mod mac {
         loud_every_s: f64,
         edit_rate: f64,
         buffer: usize,
+        /// IO restarts alternate `buffer` and this (X067).
+        buffer_alt: usize,
+        /// Minutes between driver IO restarts (0: none).
+        restart_every_min: f64,
+        /// Host bridge on simulated devices (X067).
+        bridge: bool,
+        bridge_ppm: f64,
+        bridge_buffer: u32,
         block: usize,
         workers: Option<usize>,
         rt: bool,
@@ -110,7 +124,7 @@ mod mac {
     fn parse() -> Result<Args, String> {
         let mut a = Args {
             minutes: 20.0,
-            warmup_s: 60.0,
+            warmup_s: -1.0,
             interval_s: 10.0,
             scene_a: None,
             scene_b: perf::repo_root().join("fixtures/rivers-reaper.scn"),
@@ -122,6 +136,11 @@ mod mac {
             loud_every_s: 5.0,
             edit_rate: 25.0,
             buffer: 512,
+            buffer_alt: 64,
+            restart_every_min: 4.0,
+            bridge: true,
+            bridge_ppm: 40.0,
+            bridge_buffer: 256,
             block: 64,
             workers: None,
             rt: true,
@@ -161,6 +180,11 @@ mod mac {
                 "--loudness-every-secs" => a.loud_every_s = num(&f, it.next())?,
                 "--edit-rate" => a.edit_rate = num(&f, it.next())?,
                 "--buffer" => a.buffer = num(&f, it.next())?,
+                "--buffer-alt" => a.buffer_alt = num(&f, it.next())?,
+                "--io-restart-every-min" => a.restart_every_min = num(&f, it.next())?,
+                "--bridge-ppm" => a.bridge_ppm = num(&f, it.next())?,
+                "--bridge-buffer" => a.bridge_buffer = num(&f, it.next())?,
+                "--no-bridge" => a.bridge = false,
                 "--block" => a.block = num(&f, it.next())?,
                 "--workers" => a.workers = Some(num(&f, it.next())?),
                 "--no-rt" => a.rt = false,
@@ -184,8 +208,17 @@ mod mac {
         if !(a.minutes > 0.0 && a.interval_s >= 1.0) {
             return Err("--minutes must be > 0 and --interval-secs >= 1".into());
         }
-        if !(64..=4096).contains(&a.buffer) || !a.buffer.is_multiple_of(a.block) {
-            return Err("--buffer must be 64..4096 and a multiple of --block".into());
+        for b in [a.buffer, a.buffer_alt] {
+            if !(64..=4096).contains(&b) || !b.is_multiple_of(a.block) {
+                return Err(
+                    "--buffer / --buffer-alt must be 64..4096 and multiples of --block".into(),
+                );
+            }
+        }
+        // X067: the daemon's RSS settles in the first minutes; longer runs warm up longer
+        // (20 min: 2 min, >= 2.5 h: 15 min). Long runs judge memory on the tail trend anyway.
+        if a.warmup_s < 0.0 {
+            a.warmup_s = (a.minutes * 60.0 / 10.0).clamp(120.0, 900.0);
         }
         Ok(a)
     }
@@ -435,16 +468,40 @@ mod mac {
         late_max_ns: AtomicU64,
         /// The daemon had attached once.
         attached: AtomicBool,
+        /// IO buffer in use (frames).
+        buffer: AtomicU64,
+        /// IO restarts (buffer-size changes) so far, and when the last one began (ms since the
+        /// harness's clock origin, `u64::MAX`: none).
+        restarts: AtomicU64,
+        last_restart_ms: AtomicU64,
     }
 
-    fn hal_thread(drv: &DriverSim, hal: &Hal, mut feed: Feed, buf: usize, rt: bool) {
+    /// Driver IO restarts (X067): every `every` alternate the buffer between `a` and `b`.
+    #[derive(Clone, Copy)]
+    struct Restarts {
+        every: Option<Duration>,
+        a: usize,
+        b: usize,
+        /// Origin of [`Hal::last_restart_ms`].
+        origin: Instant,
+    }
+
+    /// StopIO -> StartIO pause of a restart: longer than the bridge's stall window (0.1 s), as a
+    /// HAL reconfiguration is, so the host bridge sees the DAW stop, not a stall.
+    const RESTART_PAUSE: Duration = Duration::from_millis(400);
+
+    fn hal_thread(drv: &DriverSim, hal: &Hal, mut feed: Feed, rs: Restarts, rt: bool) {
         let h = drv.segment().header();
-        let period_ns = buf as u64 * 1_000_000_000 / FS as u64;
+        let mut buf = rs.a;
+        let mut period_ns = buf as u64 * 1_000_000_000 / FS as u64;
         if rt {
             let _ = set_current_thread_time_constraint(TimeConstraint::for_period(period_ns));
         }
-        let mut rec = vec![0.0f32; buf * CHANNELS];
-        let mut play = vec![0.0f32; buf * CHANNELS];
+        hal.buffer.store(buf as u64, Relaxed);
+        let mut next_restart = rs.every.map(|e| Instant::now() + e);
+        let big = rs.a.max(rs.b);
+        let mut rec = vec![0.0f32; big * CHANNELS];
+        let mut play = vec![0.0f32; big * CHANNELS];
         let xr = || {
             u64::from(h.from_daemon.underruns.load(Relaxed))
                 + u64::from(h.to_daemon.overruns.load(Relaxed))
@@ -457,6 +514,33 @@ mod mac {
         let mut last_xr = xr();
         while !STOP.load(Relaxed) {
             let now_i = Instant::now();
+            if let (Some(at), Some(every)) = (next_restart, rs.every) {
+                if now_i >= at {
+                    // a DAW buffer-size change: StopIO, pause, new epoch, StartIO (marked from
+                    // its start: the samples in the pause see the bridges stopped)
+                    hal.last_restart_ms
+                        .store(rs.origin.elapsed().as_millis() as u64, Relaxed);
+                    drv.set_running(false);
+                    std::thread::sleep(RESTART_PAUSE);
+                    buf = if buf == rs.a { rs.b } else { rs.a };
+                    period_ns = buf as u64 * 1_000_000_000 / FS as u64;
+                    if rt {
+                        let _ = set_current_thread_time_constraint(TimeConstraint::for_period(
+                            period_ns,
+                        ));
+                    }
+                    drv.begin_epoch(FS);
+                    drv.set_running(true);
+                    hal.buffer.store(buf as u64, Relaxed);
+                    hal.restarts.fetch_add(1, Relaxed);
+                    k = 0;
+                    deadline = Instant::now();
+                    recent_late = [0; 3];
+                    last_xr = xr();
+                    next_restart = Some(at + every);
+                    continue;
+                }
+            }
             if deadline > now_i {
                 std::thread::sleep(deadline - now_i);
             }
@@ -467,17 +551,23 @@ mod mac {
             recent_late[0] = late;
             let now = k * buf as i64;
             hal.now.store(now, Relaxed);
-            if hal.attached.load(Relaxed) {
-                let need = now - buf as i64 - i64::from(h.input_delay_frames) + buf as i64;
-                hal.lead_min
-                    .fetch_min(h.from_daemon.write_time.load(Relaxed) - need, Relaxed);
+            // after a restart the daemon's first output of the new epoch comes with the
+            // second cycle; measure from the third
+            if hal.attached.load(Relaxed) && k >= 2 {
+                // margin beyond one IO buffer (X067: comparable across buffer sizes; the
+                // driver's input delay while the daemon keeps up)
+                let need = now - i64::from(h.input_delay_frames);
+                hal.lead_min.fetch_min(
+                    h.from_daemon.write_time.load(Relaxed) - need - buf as i64,
+                    Relaxed,
+                );
             }
             // as the driver orders it: the DAW records [now - buf, now), plays [now + buf, ..)
-            drv.read_input(now - buf as i64, &mut rec, buf, CHANNELS);
+            drv.read_input(now - buf as i64, &mut rec[..buf * CHANNELS], buf, CHANNELS);
             if !feed.fill(&mut play, buf) {
                 hal.starved.fetch_add(1, Relaxed);
             }
-            drv.write_output(now + buf as i64, &play, buf, CHANNELS);
+            drv.write_output(now + buf as i64, &play[..buf * CHANNELS], buf, CHANNELS);
             let alive = drv.daemon_alive();
             if alive {
                 hal.attached.store(true, Relaxed);
@@ -709,6 +799,17 @@ mod mac {
 
     // ---- main --------------------------------------------------------------------------------
 
+    /// The soak's host outputs (X067): the control-room monitor and card out 31/32, each on its
+    /// own simulated device (the daemon's `--hostio-sim`).
+    const BRIDGE_TOML: &str = r#"[hostio]
+[[hostio.route]]
+map = 'cr -> "soak-sim-cr" 1/2'
+[[hostio.route]]
+map = 'card/31-32 -> "soak-sim-card" 1/2'
+"#;
+    /// Bridges [`BRIDGE_TOML`] creates.
+    const BRIDGES: usize = 2;
+
     struct DaemonProc {
         child: Child,
         port: u16,
@@ -725,21 +826,32 @@ mod mac {
         dead_man_s: f64,
     ) -> Result<DaemonProc, String> {
         let mut cmd = Command::new(exe);
-        cmd.args(["--shm", shm, "--no-hostio", "--no-midi", "--fresh"])
-            .args([
-                "--osc-port",
-                "0",
-                "--osc-bind",
-                "127.0.0.1",
-                "--ip",
-                "127.0.0.1",
-            ])
-            .args(["--block", &a.block.to_string()])
-            .args(["--seconds", &format!("{dead_man_s:.0}")])
-            .arg("--state-dir")
-            .arg(state)
-            .arg("--scene")
-            .arg(scene);
+        cmd.args(["--shm", shm, "--no-midi", "--fresh"]);
+        if a.bridge {
+            // X067: the host bridge on simulated devices (`--hostio-sim`: never a real device)
+            let toml = out.join("hostio.toml");
+            std::fs::write(&toml, BRIDGE_TOML).map_err(|e| e.to_string())?;
+            cmd.arg("--hostio").arg(&toml).args([
+                "--hostio-sim",
+                &format!("ppm={},buffer={}", a.bridge_ppm, a.bridge_buffer),
+            ]);
+        } else {
+            cmd.arg("--no-hostio");
+        }
+        cmd.args([
+            "--osc-port",
+            "0",
+            "--osc-bind",
+            "127.0.0.1",
+            "--ip",
+            "127.0.0.1",
+        ])
+        .args(["--block", &a.block.to_string()])
+        .args(["--seconds", &format!("{dead_man_s:.0}")])
+        .arg("--state-dir")
+        .arg(state)
+        .arg("--scene")
+        .arg(scene);
         if let Some(w) = a.workers {
             cmd.args(["--workers", &w.to_string()]);
         }
@@ -910,8 +1022,10 @@ mod mac {
         let drv = Arc::new(DriverSim::new(seg, FS));
         let hal = Arc::new(Hal {
             lead_min: AtomicI64::new(i64::MAX),
+            last_restart_ms: AtomicU64::new(u64::MAX),
             ..Hal::default()
         });
+        let origin = Instant::now();
         let feed_stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = sync_channel::<Vec<f32>>(32);
         let (back_tx, back_rx) = sync_channel::<Vec<f32>>(40);
@@ -935,10 +1049,17 @@ mod mac {
                 cur: None,
                 pos: 0,
             };
-            let (buf, rt) = (a.buffer, a.rt);
+            let rs = Restarts {
+                every: (a.restart_every_min > 0.0 && a.buffer_alt != a.buffer)
+                    .then(|| Duration::from_secs_f64(a.restart_every_min * 60.0)),
+                a: a.buffer,
+                b: a.buffer_alt,
+                origin,
+            };
+            let rt = a.rt;
             std::thread::Builder::new()
                 .name("soak-hal".into())
-                .spawn(move || hal_thread(&drv, &hal, feed, buf, rt))
+                .spawn(move || hal_thread(&drv, &hal, feed, rs, rt))
                 .map_err(|e| e.to_string())?
         };
 
@@ -974,7 +1095,14 @@ mod mac {
                 format!("daemon: {version} (`{}`), pid {dpid}, RT policy {}, block {}, workers {}",
                     exe.display(), if a.rt { "on" } else { "off" }, a.block,
                     a.workers.map_or("default (adaptive)".into(), |w| w.to_string())),
-                format!("driver: simulated HAL on `{shm}`, {}-frame IO buffer at 48 kHz, RT thread", a.buffer),
+                format!("driver: simulated HAL on `{shm}`, {}-frame IO buffer at 48 kHz, RT thread{}", a.buffer,
+                    if a.restart_every_min > 0.0 && a.buffer_alt != a.buffer {
+                        format!("; IO restart every {} min alternating {} / {} frames", a.restart_every_min, a.buffer, a.buffer_alt)
+                    } else { String::new() }),
+                if a.bridge {
+                    format!("host bridge: `cr` and card out 31/32 on two simulated devices ({} frames, clock {:+} ppm; \
+                        `--hostio-sim`, nothing plays)", a.bridge_buffer, a.bridge_ppm)
+                } else { "host bridge: off (`--no-hostio`)".into() },
                 format!("program: {program}"),
                 format!("scenes: A `{}` / B `{}`, alternating every {} min (`scene-load`)",
                     scenes[0].display(), scenes[1].display(), a.scene_every_min),
@@ -1159,7 +1287,7 @@ mod mac {
             );
             let lost = osc.lost.load(Relaxed);
             let meter_pkts = o.3 - prev_osc.3;
-            let row = Row {
+            let mut row = Row {
                 t_s: t_start.elapsed().as_secs_f64(),
                 warmup: now < warm_end,
                 scene: if scene_idx == 0 { "a" } else { "b" }.into(),
@@ -1211,13 +1339,22 @@ mod mac {
                     .and_then(Value::as_u64)
                     .unwrap_or(0),
                 ctl_errors_total: ctl_errors,
+                hal_buffer: hal.buffer.load(Relaxed) as u32,
+                io_restarts_total: hal.restarts.load(Relaxed),
+                settling: match hal.last_restart_ms.load(Relaxed) {
+                    u64::MAX => false,
+                    ms => origin.elapsed().as_secs_f64() - ms as f64 / 1e3 < soak::SETTLE_S,
+                },
+                ..Row::default()
             };
+            row.set_bridges(&status);
             prev_osc = o;
             let _ = writeln!(csv, "{}", row.csv());
             let _ = csv.flush();
             say(&format!(
                 "t {:6.0}s{} {} rss {:6.1} MB fp {:6.1} fds {:3} thr {:3} cpu {:5.1}% | cyc p50 {:4.0} \
-                 p99 {:4.0} max {:5.0} us w{} | xr eng {} harn {} lb {} late {:5.0}us | lead {} | osc \
+                 p99 {:4.0} max {:5.0} us w{} | xr eng {} harn {} lb {} late {:5.0}us | buf {} lead {} | \
+                 br {}/{} u {} drift {:+.1} lat {:.1} ms | osc \
                  {}+{} fan {} lat {:.2}/{:.2} ms lost {} | met {} gap {:.0} ms | sc {} ab {} fx {} rec {} \
                  {} I {}",
                 row.t_s,
@@ -1236,7 +1373,13 @@ mod mac {
                 row.xr_harness_total,
                 row.loopback_total,
                 row.hal_late_max_us,
+                row.hal_buffer,
                 row.lead_frames,
+                row.br_running,
+                row.br_count,
+                row.br_underruns_total,
+                row.br_drift_ppm,
+                row.br_latency_ms,
                 row.osc_sets_a,
                 row.osc_sets_b,
                 row.fanout_rx,
@@ -1304,6 +1447,12 @@ mod mac {
         let mut lim = a.limits.clone();
         lim.window_s = lim.window_s.min(a.minutes * 60.0 / 4.0).max(60.0);
         lim.max_lead_change_frames = a.buffer as i64;
+        if a.bridge {
+            lim.bridges = BRIDGES as u32;
+            // a device faster by P ppm takes P ppm fewer engine frames per device frame: the
+            // drift estimate (and the correction) settle at 1 / (1 + P) - 1
+            lim.bridge_ppm = (1.0 / (1.0 + a.bridge_ppm * 1e-6) - 1.0) * 1e6;
+        }
         let s = soak::evaluate(&rows, &tot, &lim);
         let md = s.markdown(&title, &tot);
         say(&format!("\n{md}"));
