@@ -2,7 +2,7 @@
 id: X052
 title: A/B scenes + save console-compatible .scn
 stage: S5
-status: review
+status: done
 owner: agent-X052
 depends: [X011, X03C]
 branch: task/X052
@@ -35,3 +35,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   Human check: (1) `make app`, start x32-sim from the menu with REAPER playing the Rivers multitrack; A/B row: Load rivers-reaper.scn into A, riversxsam.scn into B, Toggle: mix switches with no clicks; move a fader in X32-Edit on B, toggle A and back: the move is kept. (2) Save B as Scene…, open the file in X32-Edit offline (File > Load Scene) and on the real console: loads without errors, values as heard.
   Proposed follow-ups: (1) persist slots across daemon restarts (state-dir ab/A.scn, B.scn); (2) `--ab-a/--ab-b` start flags; (3) per-slot "edited since load/save" flag in status (ChangeCounter while active); (4) optional OSC/MIDI trigger (e.g. a simulator-only `/-sim/ab` address or a MIDI note on the X32 Simulator MIDI port).
 
+- 2026-11-01 coordinator: merged. make check post-merge: only fx harness CPU-budget flake (ulc_generic) at load avg 48 -> X064. Follow-ups: persist slots, --ab-a/--ab-b, edited flag, MIDI toggle.
