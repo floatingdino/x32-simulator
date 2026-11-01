@@ -415,7 +415,9 @@ impl PortMeters {
 /// [`crate::Console`] registers them (inputs, buses, main, M/C, matrices, FX); `u32::MAX` for
 /// nodes without strip cells (FX).
 pub(crate) fn telemetry_strips(t: &Topology) -> Vec<u32> {
-    let mut v: Vec<u32> = (0..t.inputs.len()).map(|i| (strip::CH + i) as u32).collect();
+    let mut v: Vec<u32> = (0..t.inputs.len())
+        .map(|i| (strip::CH + i) as u32)
+        .collect();
     v.extend((0..t.buses.len()).map(|b| (strip::BUS + b) as u32));
     v.extend([strip::LR as u32, strip::MC as u32]);
     v.extend((0..t.matrices.len()).map(|m| (strip::MTX + m) as u32));
@@ -460,7 +462,10 @@ mod tests {
     #[test]
     fn layout_is_dense_and_x32_ordered() {
         assert_eq!(STRIPS, 72);
-        assert_eq!((strip::BUS, strip::MTX, strip::LR, strip::MC), (48, 64, 70, 71));
+        assert_eq!(
+            (strip::BUS, strip::MTX, strip::LR, strip::MC),
+            (48, 64, 70, 71)
+        );
         assert_eq!(strip_cell(STRIPS - 1, STRIP_WORDS - 1) + 1, INPUT_BASE);
         assert_eq!(input_cell(INPUTS - 1) + 1, OUTPUT_BASE);
         assert_eq!(output_cell(OUTPUTS - 1) + 1, FX_BASE);
