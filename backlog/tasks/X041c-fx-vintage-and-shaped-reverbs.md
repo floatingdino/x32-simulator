@@ -2,10 +2,10 @@
 id: X041c
 title: FX family: Vintage and shaped reverbs
 stage: S4
-status: todo
-owner: -
+status: in_progress
+owner: agent-X041c
 depends: [X030, X040, X007, X006, X041b]
-branch: -
+branch: task/X041c
 ---
 
 ## Goal
@@ -25,3 +25,8 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
 - 2026-11-01 coordinator: created from X004 models.md §9 decomposition.
 - 2026-11-01 coordinator (from X040, docs/research/fx-framework.md): follow the 'adding a model' checklist; pass fx::harness::check_type per type; each slot preallocates one instance per offered type — keep model memory modest, or build the per-slot pool described in the doc if your family needs large buffers (reverbs/delays/pitch).
 - 2026-11-01 coordinator: reuse models::reverb::core (X041b; keeps WING rear-output, 4-band decay, chorus); use fx::pool ArenaStorage (docs/research/fx-framework.md §6).
+- 2026-11-01 agent-X041c: started in worktree .claude/worktrees/x041c (branch task/X041c). Plan: new family module
+  `models/vintage/` (`pub mod vintage;`): VREV / VRM = fork of WING `fx_reverb/vintage.rs` (V-REV / V-ROOM wrapper:
+  band-limit, transformer, freeze) on the X041b `reverb::core` (arena-backed); GATE / RVRS = linear shaped
+  tapped-delay-line reverbs (input-independent envelope, Lexicon/AMS nonlin/reverse style) with their ring in an
+  `ArenaStorage`. Tests tests/fx_vintage.rs, bench benches/fx_vintage.rs.
