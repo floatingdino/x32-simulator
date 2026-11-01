@@ -4,6 +4,11 @@
 //! worker pool, both hot (cycles back to back) and paced (one cycle per period, RT policy,
 //! workers parking between cycles: the production regime). Its own test binary so nothing
 //! else competes for cores.
+//!
+//! The strict p50/p99 assertions only mean something on an idle machine, so they live in the
+//! perf suite (`perf_*`, `#[ignore]`, run by `make perf`, X064). `make check` keeps a functional
+//! variant that holds under any load: the pool really parallelises the graph (its best cycle
+//! beats the serial floor) and the paced RT regime completes every cycle.
 
 use std::time::{Duration, Instant};
 
@@ -45,8 +50,59 @@ fn pctl(v: &mut [Duration], p: f64) -> Duration {
     v[((v.len() - 1) as f64 * p) as usize]
 }
 
+/// Load-independent variant (X064): serial cycles cannot be faster than the busy time (spin
+/// loads are wall-clock), the worker pool's best cycle is well below it (the work is spread over
+/// the workers, whatever else runs), and paced RT cycles all complete.
 #[test]
-fn synthetic_48_strip_load_meets_48k_64_deadline() {
+fn synthetic_48_strip_load_runs_in_parallel() {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    if cores < 4 {
+        eprintln!("only {cores} cores: deadline test skipped");
+        return;
+    }
+    let workers = (cores - 1).min(7);
+    let busy = Duration::from_micros(48 * STRIP_US);
+
+    let mut c = console(0, false);
+    let serial_min = (0..5).map(|_| cycle(&mut c)).min().unwrap();
+    assert!(serial_min >= busy, "serial {serial_min:?} < busy {busy:?}");
+    drop(c);
+
+    let mut c = console(workers, false);
+    let hot_min = (0..300).map(|_| cycle(&mut c)).min().unwrap();
+    drop(c);
+    eprintln!("{workers} workers: serial min {serial_min:?}, hot min {hot_min:?}");
+    assert!(
+        hot_min < busy.mul_f64(0.75),
+        "best parallel cycle {hot_min:?} vs {busy:?} of serial work"
+    );
+
+    let n = std::thread::spawn(move || {
+        let _ = rt::set_current_thread_time_constraint(TimeConstraint::for_period(
+            PERIOD.as_nanos() as u64,
+        ));
+        let mut c = console(workers, true);
+        c.warm_up(10);
+        let mut next = Instant::now();
+        let mut n = 0;
+        for _ in 0..100 {
+            next += PERIOD;
+            assert!(cycle(&mut c) >= Duration::from_micros(STRIP_US));
+            n += 1;
+            while Instant::now() < next {
+                std::thread::sleep(Duration::from_micros(100));
+            }
+        }
+        n
+    })
+    .join()
+    .unwrap();
+    assert_eq!(n, 100);
+}
+
+#[test]
+#[ignore = "perf: strict timing, run with `make perf` on an idle machine"]
+fn perf_synthetic_48_strip_load_meets_48k_64_deadline() {
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     if cores < 4 {
         eprintln!("only {cores} cores: deadline test skipped");
