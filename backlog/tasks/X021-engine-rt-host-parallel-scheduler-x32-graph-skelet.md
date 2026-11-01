@@ -2,10 +2,10 @@
 id: X021
 title: Engine RT host + parallel scheduler (X32 graph skeleton)
 stage: S2
-status: todo
-owner: -
+status: in_progress
+owner: agent-X021
 depends: [X001]
-branch: -
+branch: task/X021
 ---
 
 ## Goal
@@ -21,3 +21,6 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 
 ## Log
 - 2026-11-01 coordinator: created.
+- 2026-11-01 agent-X021: started on task/X021 (worktree .claude/worktrees/x021). Plan: `topology` (X32 DAG of
+  strip/mix/FX/output-patch nodes), `strip` (StripBlock trait + chain, placeholder unity blocks), `param` (stub
+  ParamId + SPSC queue for X03A), `console` (engine + cycle I/O), daemon driver/dummy-clock loops in apps/x32-sim.
