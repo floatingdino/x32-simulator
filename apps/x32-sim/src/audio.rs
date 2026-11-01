@@ -98,7 +98,11 @@ impl AudioOptions {
     /// Build the console for this service with the real X32 strip blocks (X035
     /// `x32_blocks::assembly::build_console`: input/low cut, gate, dyn, EQ, inserts) and attach
     /// the meter bank.
-    fn build_console(&self, rate: u32, wi: Option<&WorkInterval>) -> Result<Console, String> {
+    pub(crate) fn build_console(
+        &self,
+        rate: u32,
+        wi: Option<&WorkInterval>,
+    ) -> Result<Console, String> {
         // the key bank lives on in the strips that publish / read it
         let (mut c, _keys) = x32_blocks::assembly::build_console(self.console_config(rate, wi))
             .map_err(|e| format!("building the console: {e}"))?;
