@@ -31,15 +31,21 @@
 //!
 //! Sources:
 //! * [`BankMeters`]: real levels from the engine's lock-free [`LevelBank`]
-//!   ([`x32_engine::meters`]), with peak-hold-and-decay ballistics.
+//!   ([`x32_engine::meters`]), with peak-hold-and-decay ballistics, and the RTA (X039): while
+//!   `/meters/15` is subscribed, the bank's RTA ring ([`LevelBank::rta`]) runs through the
+//!   100-band [`RtaAnalyser`] on the meter thread; with a store ([`BankMeters::with_store`]) the
+//!   source, detector and decay follow `/-stat/rtasource` and `/-prefs/rta`
+//!   ([`RtaControl`]: `/-action/setrtasrc` and the prefs keep `/-stat/rtasource` current).
 //! * [`SyntheticMeters`]: moving test values for every slot (`x32-sim --synthetic-meters`), for
 //!   checking X32-Edit's meter views before the DSP exists.
 //! * [`ZeroMeters`]: silence (correct sizes; GR meters read full reduction).
 
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use x32_engine::meters::{self as cells, LevelBank};
+use x32_engine::rta::{RtaAnalyser, RtaControl, RtaReader, RtaSettings, RTA_FLOOR_DB};
+use x32_model::ParamStore;
 
 /// 32-bit words per `/meters/N` blob (protocol.md 7.3; `/meters/15` and `/16` carry packed LE
 /// int16 pairs, the word count is still what goes in the header).
@@ -316,9 +322,10 @@ pub const REFRESH: std::time::Duration = std::time::Duration::from_millis(10);
 
 /// Real meters: reads the engine's [`LevelBank`] (peaks since the last read, GR latest) and
 /// applies peak-hold-and-decay ballistics, so a 50 ms blob shows the loudest peak of its
-/// interval and levels fall at [`DECAY_DB_PER_S`].
+/// interval and levels fall at [`DECAY_DB_PER_S`]. Also runs the RTA (see the module docs).
 pub struct BankMeters {
     bank: Arc<LevelBank>,
+    store: Option<Arc<ParamStore>>,
     state: Mutex<BankState>,
 }
 
@@ -326,18 +333,102 @@ struct BankState {
     held: Box<[f32]>,
     frame: MeterFrame,
     last: Option<Instant>,
+    rta: RtaState,
+}
+
+/// The RTA analyser is only run while `/meters/15` was requested this recently.
+pub const RTA_IDLE: Duration = Duration::from_secs(2);
+
+#[derive(Default)]
+struct RtaState {
+    control: Option<RtaControl>,
+    analyser: Option<RtaAnalyser>,
+    reader: Option<RtaReader>,
+    epoch: u32,
+    wanted: Option<Instant>,
+    buf: Vec<f32>,
+}
+
+impl RtaState {
+    /// Bring the frame's RTA bands up to date (meter thread; allocation-free after the first
+    /// call at a sample rate).
+    fn refresh(
+        &mut self,
+        bank: &LevelBank,
+        store: Option<&ParamStore>,
+        now: Instant,
+        dt: f32,
+        out: &mut [f32; RTA_BANDS],
+    ) {
+        let feed = bank.rta();
+        let settings = match (store, &mut self.control) {
+            (Some(st), Some(c)) => c.sync(st),
+            _ => RtaSettings {
+                sel: feed.requested(),
+                ..RtaSettings::default()
+            },
+        };
+        if store.is_some() {
+            feed.request(settings.sel);
+        }
+        let wanted = self
+            .wanted
+            .is_some_and(|t| now.saturating_duration_since(t) < RTA_IDLE);
+        let fs = feed.sample_rate() as f64;
+        if !wanted || !feed.is_attached() || fs <= 0.0 {
+            self.reader = None;
+            *out = [RTA_FLOOR_DB; RTA_BANDS];
+            return;
+        }
+        if self.analyser.as_ref().is_none_or(|a| a.sample_rate() != fs) {
+            self.analyser = Some(RtaAnalyser::new(fs));
+            self.reader = None;
+        }
+        let a = self.analyser.as_mut().expect("analyser");
+        if self.reader.is_none() || feed.epoch() != self.epoch {
+            // new source (or first read): start from the newest audio with a clean display
+            self.epoch = feed.epoch();
+            self.reader = Some(RtaReader::at_end(feed));
+            a.reset();
+        }
+        a.configure(&settings);
+        if self.buf.len() < 4096 {
+            self.buf = vec![0.0; 4096];
+        }
+        let rd = self.reader.as_mut().expect("reader");
+        loop {
+            let n = rd.read(feed, &mut self.buf);
+            if n == 0 {
+                break;
+            }
+            a.process(&self.buf[..n]);
+        }
+        *out = *a.frame(dt);
+    }
 }
 
 impl BankMeters {
     pub fn new(bank: Arc<LevelBank>) -> Self {
         Self {
             bank,
+            store: None,
             state: Mutex::new(BankState {
                 held: vec![0.0; cells::CELLS].into(),
                 frame: MeterFrame::default(),
                 last: None,
+                rta: RtaState::default(),
             }),
         }
+    }
+
+    /// RTA source and settings from `store` (`/-stat/rtasource`, `/-prefs/rta`, kept current
+    /// by [`RtaControl`]). Without a store the RTA analyses whatever the bank's feed was asked
+    /// for ([`x32_engine::rta::RtaFeed::request`]).
+    pub fn with_store(mut self, store: Arc<ParamStore>) -> Self {
+        let st = self.state.get_mut().unwrap_or_else(|e| e.into_inner());
+        st.rta.control = Some(RtaControl::new(&store));
+        self.store = Some(store);
+        self
     }
 
     /// The bank read.
@@ -352,6 +443,12 @@ impl BankMeters {
         st.frame.clone()
     }
 
+    /// Mark the RTA as subscribed at `now` (it is analysed for [`RTA_IDLE`] after).
+    pub fn want_rta(&self, now: Instant) {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        st.rta.wanted = Some(now);
+    }
+
     fn refresh(&self, st: &mut BankState, now: Instant) {
         let dt = match st.last {
             Some(t) if now.saturating_duration_since(t) < REFRESH => return,
@@ -360,15 +457,8 @@ impl BankMeters {
         };
         st.last = Some(now);
         let decay = 10f32.powf(-DECAY_DB_PER_S * dt / 20.0);
-        let gr = |c: usize| {
-            c < cells::INPUT_BASE
-                && matches!(
-                    c % cells::STRIP_WORDS,
-                    cells::word::GATE_GR | cells::word::DYN_GR
-                )
-        };
         for (c, h) in st.held.iter_mut().enumerate() {
-            *h = if gr(c) {
+            *h = if cells::is_latest(c) {
                 self.bank.get(c)
             } else {
                 let v = self.bank.take(c).max(*h * decay);
@@ -383,37 +473,80 @@ impl BankMeters {
         let f = &mut st.frame;
         let sc = |s: usize, w: usize| h[cells::strip_cell(s, w)];
         let gain = |db: f32| 10f32.powf(-db.max(0.0) / 20.0);
-        use cells::word;
+        use cells::{out, word};
         for s in 0..STRIPS {
             f.pre[s] = sc(s, word::PRE_L).max(sc(s, word::PRE_R));
             f.post[s] = sc(s, word::POST_L).max(sc(s, word::POST_R));
             f.input[s] = sc(s, word::IN);
-            f.gate_gain[s] = gain(sc(s, word::GATE_GR));
+            let open = 1.0 - sc(s, word::GATE_STATE).clamp(0.0, 1.0);
+            f.gate_gain[s] = gain(sc(s, word::GATE_GR)).min(open);
             f.dyn_gain[s] = gain(sc(s, word::DYN_GR));
         }
         f.lr_post = [sc(strip::LR, word::POST_L), sc(strip::LR, word::POST_R)];
         for k in 0..cells::INPUTS {
             f.sources[k] = h[cells::input_cell(k)];
         }
+        let o = |k: usize| h[cells::output_cell(k)];
         for k in 0..16 {
-            f.outputs[k] = h[cells::output_cell(cells::out::LOCAL + k)];
+            f.outputs[k] = o(out::LOCAL + k);
+            f.p16[k] = o(out::P16 + k);
         }
         for k in 0..6 {
-            f.aux_out[k] = h[cells::output_cell(cells::out::AUX + k)];
+            f.aux_out[k] = o(out::AUX + k);
         }
+        f.aes = [o(out::AES), o(out::AES + 1)];
+        f.monitor_out = [o(out::MON), o(out::MON + 1)];
+        let m = |k: usize| h[cells::misc_cell(k)];
+        f.monitor = [
+            o(out::MON),
+            o(out::MON + 1),
+            m(cells::misc::TALK_A),
+            m(cells::misc::TALK_B),
+            m(cells::misc::OSC),
+        ];
+        // recorder: what goes to the USB recorder, and the USB player (aux in 7/8)
+        let play = x32_engine::topology::CARD_CHANNELS + 6;
+        f.recorder = [
+            o(out::REC),
+            o(out::REC + 1),
+            h[cells::input_cell(play)],
+            h[cells::input_cell(play + 1)],
+        ];
         for (k, fx) in f.fx.iter_mut().enumerate() {
             for (w, v) in fx.iter_mut().enumerate() {
                 *v = h[cells::fx_cell(k, w)];
             }
         }
+        for k in 0..cells::FX_SLOTS {
+            for w in 0..cells::FX10_WORDS {
+                f.fx10[k * cells::FX10_WORDS + w] = h[cells::fx10_cell(k, w)];
+            }
+            for w in 0..cells::FX14_WORDS {
+                f.fx14[k * cells::FX14_WORDS + w] = h[cells::fx14_cell(k, w)];
+            }
+        }
+        for (k, a) in f.automix.iter_mut().enumerate() {
+            *a = gain(h[cells::automix_cell(k)]);
+        }
+        st.rta.refresh(
+            &self.bank,
+            self.store.as_deref(),
+            now,
+            dt.min(1.0),
+            &mut st.frame.rta_db,
+        );
     }
 }
 
-impl FrameSource for BankMeters {
-    fn with_frame(&self, f: &mut dyn FnMut(&MeterFrame)) {
+impl MeterSource for BankMeters {
+    fn fill(&self, meter: usize, args: [i32; 2], out: &mut [u8]) {
+        let now = Instant::now();
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        self.refresh(&mut st, Instant::now());
-        f(&st.frame);
+        if meter == 15 {
+            st.rta.wanted = Some(now);
+        }
+        self.refresh(&mut st, now);
+        encode(&st.frame, meter, args, out);
     }
 }
 
@@ -708,6 +841,97 @@ mod tests {
         bank.peak(cells::strip_cell(2, word::PRE_L), 0.9);
         let f = src.frame_at(t0 + std::time::Duration::from_secs(2));
         assert_eq!(f.pre[2], 0.9);
+    }
+
+    /// X039 cells: P16 / AES / recorder / talkback outputs, gate state, FX words, automix.
+    #[test]
+    fn bank_meters_read_x039_cells() {
+        use cells::{out, word};
+        let bank = LevelBank::shared();
+        let src = BankMeters::new(bank.clone());
+        bank.peak(cells::output_cell(out::P16 + 15), 0.11);
+        bank.peak(cells::output_cell(out::AES + 1), 0.12);
+        bank.peak(cells::output_cell(out::REC), 0.13);
+        bank.peak(cells::output_cell(out::MON + 1), 0.14);
+        bank.peak(cells::misc_cell(cells::misc::TALK_B), 0.15);
+        bank.peak(cells::input_cell(39), 0.16); // USB player R
+        bank.set(cells::strip_cell(4, word::GATE_STATE), 0.9); // gate 90 % closed
+        bank.set(cells::strip_cell(5, word::GATE_GR), 6.0);
+        bank.set(cells::strip_cell(5, word::GATE_STATE), 0.1);
+        let w = cells::FxMeterWords::new(&bank, 2);
+        w.m10(1, 0.5);
+        w.m14(9, 0.25);
+        w.send(0.3, 0.2);
+        bank.set(cells::automix_cell(3), 6.0);
+        let f = src.frame_at(Instant::now());
+        assert_eq!((f.p16[15], f.aes[1], f.monitor_out[1]), (0.11, 0.12, 0.14));
+        assert_eq!(f.recorder, [0.13, 0.0, 0.0, 0.16]);
+        assert_eq!(f.monitor, [0.0, 0.14, 0.0, 0.15, 0.0]);
+        assert!((f.gate_gain[4] - 0.1).abs() < 1e-6);
+        // the smaller gain wins: 6 dB GR (0.501) vs state 0.9 open
+        assert!((f.gate_gain[5] - 0.501).abs() < 1e-3);
+        assert_eq!(f.gate_gain[6], 1.0);
+        assert_eq!((f.fx10[2 * 4 + 1], f.fx14[2 * 10 + 9]), (0.5, 0.25));
+        assert_eq!((f.fx[2][0], f.fx[2][1]), (0.3, 0.2));
+        assert!((f.automix[3] - 0.501).abs() < 1e-3);
+        assert_eq!(f.automix[0], 1.0);
+        // wire: /meters/4 P16 16, /meters/12, /meters/10 and /14 slot words, /meters/16 automix
+        let m = |n| encode_vec(&f, n);
+        assert_eq!(f32s(&m(4))[71], 0.11);
+        assert_eq!(f32s(&m(12)), [0.13, 0.0, 0.0, 0.16]);
+        assert_eq!(f32s(&m(10))[9], 0.5);
+        assert_eq!(f32s(&m(14))[29], 0.25);
+        assert!((i16s(&m(16))[88 + 3] + 255).abs() <= 1); // log2(0.501) * 256
+    }
+
+    fn encode_vec(f: &MeterFrame, n: usize) -> Vec<u8> {
+        let mut b = vec![0u8; 4 * METER_WORDS[n]];
+        encode(f, n, [0, 0], &mut b);
+        b
+    }
+
+    /// The RTA end to end on the meter side: a 1 kHz tone in the bank's RTA ring (as the RT
+    /// capture writes it) shows in band 57 (1.01 kHz) of `/meters/15` once it is subscribed.
+    #[test]
+    fn bank_meters_rta_from_feed() {
+        use x32_engine::rta::{band_freq, RtaSel};
+        let bank = LevelBank::shared();
+        let src = BankMeters::new(bank.clone());
+        let feed = bank.rta();
+        feed.request(RtaSel::new(0, false));
+        feed.set_sample_rate(48_000);
+        let t0 = Instant::now();
+        // not subscribed: floor
+        assert!(src.frame_at(t0).rta_db.iter().all(|&d| d == RTA_FLOOR_DB));
+        src.want_rta(t0);
+        let f0 = band_freq(57);
+        let mut phase = 0u64;
+        let mut last = MeterFrame::default();
+        for tick in 1..=10u32 {
+            // 50 ms of a 0.5-peak tone per tick
+            let blk: Vec<f32> = (0..2400)
+                .map(|i| {
+                    let n = phase + i;
+                    0.5 * (std::f64::consts::TAU * f0 * n as f64 / 48_000.0).sin() as f32
+                })
+                .collect();
+            phase += 2400;
+            feed.push_mono(&blk);
+            last = src.frame_at(t0 + Duration::from_millis(50 * tick as u64));
+        }
+        let (best, &db) = last
+            .rta_db
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .unwrap();
+        assert_eq!(best, 57);
+        assert!((db + 6.02).abs() < 0.3, "{db}");
+        let r = i16s(&encode_vec(&last, 15));
+        assert!((r[57] as f32 / 256.0 + 6.02).abs() < 0.3);
+        // unsubscribed for longer than RTA_IDLE: back to the floor
+        let f = src.frame_at(t0 + RTA_IDLE + Duration::from_secs(1));
+        assert!(f.rta_db.iter().all(|&d| d == RTA_FLOOR_DB));
     }
 
     #[test]

@@ -114,12 +114,17 @@ impl ConsoleState {
     }
 }
 
-/// The `/meters/N` source: the engine's level bank, or synthetic test values.
-pub fn meter_source(opts: &OscOptions, bank: &Arc<LevelBank>) -> Arc<dyn MeterSource> {
+/// The `/meters/N` source: the engine's level bank (with the RTA following `store`'s
+/// `/-stat/rtasource` and `/-prefs/rta`, X039), or synthetic test values.
+pub fn meter_source(
+    opts: &OscOptions,
+    bank: &Arc<LevelBank>,
+    store: &Arc<ParamStore>,
+) -> Arc<dyn MeterSource> {
     if opts.synthetic_meters {
         Arc::new(SyntheticMeters::new())
     } else {
-        Arc::new(BankMeters::new(bank.clone()))
+        Arc::new(BankMeters::new(bank.clone()).with_store(store.clone()))
     }
 }
 
@@ -206,7 +211,7 @@ pub fn start_with(
         advertise_ip: opts.ip,
         service: ServiceConfig {
             library: Some(library.clone()),
-            meters: meter_source(opts, bank),
+            meters: meter_source(opts, bank, &store),
             ..Default::default()
         },
         ..Default::default()

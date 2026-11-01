@@ -20,6 +20,13 @@ pub mod kind {
     pub const GATE_STATE: u8 = 2;
     /// Dynamics key/envelope level in dB at the detector (for the X32 dynamics meter).
     pub const DYN_KEY_DB: u8 = 3;
+    /// FX-type-specific `/meters/10` word (protocol units); `block` = `slot << 4 | word`
+    /// (X039: prefer [`super::TelemetryWriter::fx_meter_words`]).
+    pub const FX_METER10: u8 = 4;
+    /// FX-type-specific `/meters/14` word (protocol units); `block` = `slot << 4 | word`.
+    pub const FX_METER14: u8 = 5;
+    /// Automix gain reduction in dB (>= 0) of automix channel `block` (`0..8`, ch 1-8; X03B).
+    pub const AUTOMIX_GR_DB: u8 = 6;
 }
 
 /// One telemetry record (16 bytes, `Copy`).
@@ -80,6 +87,22 @@ impl TelemetryWriter<'_> {
         if self.shared.queue.push(t).is_err() {
             self.shared.dropped.fetch_add(1, Relaxed);
         }
+    }
+
+    /// Meter words of FX slot `slot` (`0..8`), if metering is on: for an FX that runs as a strip
+    /// insert (X040) and reports into its rack slot's words. RT-safe.
+    #[inline]
+    pub fn fx_meter_words(&self, slot: usize) -> Option<crate::meters::FxMeterWords<'_>> {
+        let m = self.meter.as_ref()?;
+        (slot < crate::meters::FX_SLOTS).then(|| crate::meters::FxMeterWords::new(m.bank, slot))
+    }
+
+    /// The meter words of the FX slot this writer belongs to (an FX node), if metering is on.
+    #[inline]
+    pub fn own_fx_meter_words(&self) -> Option<crate::meters::FxMeterWords<'_>> {
+        let m = self.meter.as_ref()?;
+        let k = m.strip.checked_sub(crate::meters::FX_OWNER)?;
+        self.fx_meter_words(k)
     }
 }
 

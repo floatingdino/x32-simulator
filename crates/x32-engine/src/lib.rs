@@ -34,7 +34,9 @@
 //! * [`console`]: [`console::Console`]: graph + engine + per-cycle card I/O contract (used by the
 //!   `x32-sim` daemon's driver and dummy-clock loops).
 //! * [`meters`]: [`meters::LevelBank`], the lock-free RT -> OSC meter cells (X013), filled by
-//!   [`console::Console::set_meters`] (strip taps, I/O ports, GR telemetry).
+//!   [`console::Console::set_meters`] (strip taps, I/O ports, GR telemetry, FX meter words,
+//!   automix), and [`rta`] (X039: the RTA capture ring, 100-band analyser, `/-stat/rtasource`
+//!   glue).
 //! * [`latency`], [`dummy`] (synthetic loads), [`rt`] (time-constraint policy, workgroups),
 //!   [`clock`] ([`LiveClock`], [`OfflineClock`]), [`stats`], [`queue`] (bounded MPMC ring),
 //!   [`swap`] (lock-free table hand-over for routing tables).
@@ -49,6 +51,7 @@ pub mod params;
 pub mod queue;
 pub mod routing;
 pub mod rt;
+pub mod rta;
 pub mod sched;
 pub mod stats;
 pub mod strip;

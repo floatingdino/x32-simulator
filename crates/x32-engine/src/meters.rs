@@ -1,5 +1,7 @@
-//! Real-time meter publication (X013): per-cycle peak levels and gain reduction measured on the
-//! RT driver thread and handed to the OSC meter sender through a lock-free [`LevelBank`].
+//! Real-time meter publication (X013, X039): per-cycle peak levels, gain reduction, gate state,
+//! FX meter words and automix gains measured on the RT driver thread and handed to the OSC meter
+//! sender through a lock-free [`LevelBank`], which also owns the RTA capture ring
+//! ([`LevelBank::rta`], [`crate::rta`]).
 //!
 //! Forked from wing-simulator wing-engine `meters.rs` @ 957b406 (`LevelBank`, `abs_max`,
 //! `PortMeters`); the cell layout is new and follows the X32 meter catalogue
@@ -10,6 +12,8 @@
 //! RT driver thread, after each cycle (Console::end_cycle)            OSC server thread (20 Hz)
 //!   PortMeters::capture: abs_max of each metered port ─ fetch_max ─▶ LevelBank ─ take (swap 0) ─▶
 //!   ParamPipeline::publish_telemetry: gate / dyn GR, GATE_STATE ─ store ─▶   x32_proto BankMeters
+//!   FX sends, FX meter words, automix ─ telemetry ─ store / fetch_max ─▶       (+ RTA analyser)
+//!   RtaPorts::capture: the RTA source's block ─▶ RtaFeed ring ─────────────────▶
 //! ```
 //!
 //! * **What is measured**: the absolute block peak ([`abs_max`]), folded into the cell with an
@@ -20,17 +24,33 @@
 //!   [`crate::Processor::telemetry`] ([`crate::params::telemetry_kind::GAIN_REDUCTION_DB`] from
 //!   block `strip::block::slot(Gate | Dyn)`, or the gate's `GATE_STATE` gain as dB), stored as-is (telemetry runs every
 //!   `telemetry_every` cycles; a latest-value cell does not flicker between polls).
-//! * **Cost**: one integer max reduction per metered port and one `fetch_max` per non-silent
-//!   cell; zero cells cost nothing. No locks, no allocation.
+//! * **Gate state** has its own cell ([`word::GATE_STATE`], stored as the gate's closure
+//!   `1 - gain`, so a cleared bank reads "open"); the reader combines it with the gate GR
+//!   (smaller gain wins), so a gate may report either or both without the two fighting.
+//! * **FX meter words** ([`FxMeterWords`], X039 interface for X040/X041): each FX slot owns
+//!   [`FX10_WORDS`] words of `/meters/10` and [`FX14_WORDS`] of `/meters/14` (the banks' 32 / 80
+//!   words split evenly over 8 slots [L]: the per-type layouts are an open question, protocol.md
+//!   12.6), plus its `/meters/9` send / return levels. Models write protocol units (levels and
+//!   gains linear, 1.0 = 0 dBFS / no reduction) through [`crate::strip::StripBlock::fx_meters`]
+//!   (called on FX nodes every telemetry poll) or, for an FX running as a strip insert,
+//!   [`crate::TelemetryWriter::fx_meter_words`].
+//! * **Automix** (X03B interface): [`automix_cell`] holds automix channel `k`'s gain reduction
+//!   (dB, latest), written with [`LevelBank::set`] or pushed as
+//!   [`crate::params::telemetry_kind::AUTOMIX_GR_DB`] telemetry (block = channel `0..8`).
+//! * **Cost**: one integer max reduction per metered port, one `fetch_max` per non-silent
+//!   cell and one block copy for the RTA; zero cells cost nothing. No locks, no allocation.
 //!
 //! # Cell layout
 //!
 //! | cells | what | source |
 //! |---|---|---|
-//! | [`STRIPS`] x [`STRIP_WORDS`] | per strip in X32 meter order ([`strip`]: ch 1-32, aux 1-8, fxrtn 1-8, bus 1-16, mtx 1-6, LR, M/C): [`word`] IN, PRE L/R, POST L/R, gate GR, dyn GR | strip taps IN, PRE, POST; telemetry |
-//! | [`INPUTS`] | input sources: card in 1-32, aux in 1-8 | engine externals |
-//! | [`OUTPUTS`] | outputs: local out 1-16, aux out 1-6, card out 1-32 | output-patch ports |
-//! | [`FX_SLOTS`] x [`FX_WORDS`] | FX slot return L/R (send L/R: X039/X040) | FX node outputs |
+//! | [`STRIPS`] x [`STRIP_WORDS`] | per strip in X32 meter order ([`strip`]: ch 1-32, aux 1-8, fxrtn 1-8, bus 1-16, mtx 1-6, LR, M/C): [`word`] IN, PRE L/R, POST L/R, gate GR, dyn GR, gate state | strip taps IN, PRE, POST; telemetry |
+//! | [`INPUTS`] | input sources: card in 1-32, aux in 1-8 (aux 7/8 = USB player L/R) | engine externals |
+//! | [`MISC`] | [`misc`]: talkback int / ext mic, oscillator | externals; oscillator: X038 |
+//! | [`OUTPUTS`] | [`out`]: local out 1-16, aux out 1-6, card out 1-32, P16 1-16, AES/EBU L/R, USB recorder L/R, monitor L/R | output-patch ports; monitor: X038 |
+//! | [`FX_SLOTS`] x [`FX_WORDS`] | FX slot send L/R, return L/R | FX node input (telemetry), outputs |
+//! | [`FX_SLOTS`] x ([`FX10_WORDS`] + [`FX14_WORDS`]) | FX-type-specific words (latest) | [`FxMeterWords`] |
+//! | [`AUTOMIX`] | automix ch 1-8 gain reduction (dB, latest) | X03B |
 //!
 //! Mono strips write only the `_L` words; the main LR writes both.
 
@@ -38,11 +58,12 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 
 use crate::graph::Port;
+use crate::rta::{RtaFeed, RtaPorts};
 use crate::sched::Engine;
 use crate::strip::tap;
 use crate::topology::{
-    Topology, AUX_INS, AUX_OUTS, BUSES, CARD_CHANNELS, EXT_AUX_IN, EXT_CARD_IN, INPUT_STRIPS,
-    LOCAL_OUTS, MATRICES, OUT_AUX, OUT_CARD, OUT_LOCAL,
+    Topology, AUX_INS, AUX_OUTS, BUSES, CARD_CHANNELS, EXT_AUX_IN, EXT_CARD_IN, EXT_TALKBACK,
+    INPUT_STRIPS, LOCAL_OUTS, MATRICES, OUT_AES, OUT_AUX, OUT_CARD, OUT_LOCAL, OUT_P16, OUT_REC,
 };
 
 /// Strips in X32 meter order (`/meters/6` strip index `0..72`).
@@ -69,7 +90,7 @@ pub mod strip {
 }
 
 /// Cells per strip.
-pub const STRIP_WORDS: usize = 7;
+pub const STRIP_WORDS: usize = 8;
 
 /// Word offsets within a strip.
 pub mod word {
@@ -85,20 +106,42 @@ pub mod word {
     pub const GATE_GR: usize = 5;
     /// Dynamics gain reduction (dB, latest).
     pub const DYN_GR: usize = 6;
+    /// Gate state: closure `1 - gain` (0 = open; latest).
+    pub const GATE_STATE: usize = 7;
 }
 
 /// Input source cells (card in 1-32, aux in 1-8).
 pub const INPUTS: usize = CARD_CHANNELS + AUX_INS;
-/// Output cells (local out 1-16, aux out 1-6, card out 1-32).
-pub const OUTPUTS: usize = LOCAL_OUTS + AUX_OUTS + CARD_CHANNELS;
+/// Miscellaneous source cells ([`misc`]).
+pub const MISC: usize = 3;
+/// Miscellaneous source cell offsets (relative to [`MISC_BASE`]).
+pub mod misc {
+    /// Talkback microphone, internal (`/meters/11` talk A) [L].
+    pub const TALK_A: usize = 0;
+    /// Talkback microphone, external (`/meters/11` talk B) [L].
+    pub const TALK_B: usize = 1;
+    /// Oscillator (not modelled yet: X038).
+    pub const OSC: usize = 2;
+}
+/// Output cells ([`out`]).
+pub const OUTPUTS: usize = LOCAL_OUTS + AUX_OUTS + CARD_CHANNELS + 16 + 2 + 2 + 2;
 /// FX slots.
 pub const FX_SLOTS: usize = crate::topology::FX_SLOTS;
 /// Cells per FX slot ([`fx_word`]).
 pub const FX_WORDS: usize = 4;
+/// `/meters/10` words per FX slot (32 / 8) [L].
+pub const FX10_WORDS: usize = 4;
+/// `/meters/14` words per FX slot (80 / 8) [L].
+pub const FX14_WORDS: usize = 10;
+/// FX-type-specific cells per FX slot.
+pub const FX_SPEC_WORDS: usize = FX10_WORDS + FX14_WORDS;
+/// Automix channels (ch 1-8).
+pub const AUTOMIX: usize = 8;
 
 /// FX slot cell offsets.
 pub mod fx_word {
-    /// Signal into the effect (send), left / right. Not measured yet (X039/X040).
+    /// Signal into the effect (send), left / right (FX nodes: the selected source, measured by
+    /// the node; inserts: the FX rack, X040).
     pub const SEND_L: usize = 0;
     pub const SEND_R: usize = 1;
     /// Effect output (return), left / right.
@@ -108,12 +151,18 @@ pub mod fx_word {
 
 /// First input-source cell.
 pub const INPUT_BASE: usize = STRIPS * STRIP_WORDS;
+/// First miscellaneous cell.
+pub const MISC_BASE: usize = INPUT_BASE + INPUTS;
 /// First output cell.
-pub const OUTPUT_BASE: usize = INPUT_BASE + INPUTS;
+pub const OUTPUT_BASE: usize = MISC_BASE + MISC;
 /// First FX cell.
 pub const FX_BASE: usize = OUTPUT_BASE + OUTPUTS;
+/// First FX-type-specific cell.
+pub const FX_SPEC_BASE: usize = FX_BASE + FX_SLOTS * FX_WORDS;
+/// First automix cell.
+pub const AUTOMIX_BASE: usize = FX_SPEC_BASE + FX_SLOTS * FX_SPEC_WORDS;
 /// Total cells.
-pub const CELLS: usize = FX_BASE + FX_SLOTS * FX_WORDS;
+pub const CELLS: usize = AUTOMIX_BASE + AUTOMIX;
 
 /// Output cell offsets (relative to [`OUTPUT_BASE`]).
 pub mod out {
@@ -124,6 +173,14 @@ pub mod out {
     pub const AUX: usize = LOCAL + LOCAL_OUTS;
     /// Card out 1.
     pub const CARD: usize = AUX + AUX_OUTS;
+    /// P16 (Ultranet) out 1.
+    pub const P16: usize = CARD + super::CARD_CHANNELS;
+    /// AES/EBU out L, R.
+    pub const AES: usize = P16 + 16;
+    /// USB recorder in L, R (the `/outputs/rec` patch).
+    pub const REC: usize = AES + 2;
+    /// Monitor (control room) out L, R (not modelled yet: X038 adds the port).
+    pub const MON: usize = REC + 2;
 }
 
 /// Cell of strip word `w`.
@@ -138,6 +195,12 @@ pub const fn input_cell(k: usize) -> usize {
     INPUT_BASE + k
 }
 
+/// Cell of miscellaneous source `k` ([`misc`] offsets).
+#[inline]
+pub const fn misc_cell(k: usize) -> usize {
+    MISC_BASE + k
+}
+
 /// Cell of output `k` ([`out`] offsets).
 #[inline]
 pub const fn output_cell(k: usize) -> usize {
@@ -148,6 +211,38 @@ pub const fn output_cell(k: usize) -> usize {
 #[inline]
 pub const fn fx_cell(slot: usize, w: usize) -> usize {
     FX_BASE + slot * FX_WORDS + w
+}
+
+/// Cell of `/meters/10` word `w` (`0..FX10_WORDS`) of FX slot `slot`.
+#[inline]
+pub const fn fx10_cell(slot: usize, w: usize) -> usize {
+    FX_SPEC_BASE + slot * FX_SPEC_WORDS + w
+}
+
+/// Cell of `/meters/14` word `w` (`0..FX14_WORDS`) of FX slot `slot`.
+#[inline]
+pub const fn fx14_cell(slot: usize, w: usize) -> usize {
+    FX_SPEC_BASE + slot * FX_SPEC_WORDS + FX10_WORDS + w
+}
+
+/// Cell of automix channel `k` (`0..8`): gain reduction in dB (latest).
+#[inline]
+pub const fn automix_cell(k: usize) -> usize {
+    AUTOMIX_BASE + k
+}
+
+/// Latest-value cells (read with [`LevelBank::get`]: GR, gate state, FX-specific words,
+/// automix); every other cell is a peak cell (read with [`LevelBank::take`]).
+#[inline]
+pub const fn is_latest(cell: usize) -> bool {
+    if cell < INPUT_BASE {
+        matches!(
+            cell % STRIP_WORDS,
+            word::GATE_GR | word::DYN_GR | word::GATE_STATE
+        )
+    } else {
+        cell >= FX_SPEC_BASE && cell < CELLS
+    }
 }
 
 /// Absolute peak of a block. Works on the IEEE bit patterns (`|x|` = sign bit cleared; for
@@ -169,6 +264,7 @@ pub struct LevelBank {
     cells: Box<[AtomicU32]>,
     attached: AtomicBool,
     cycles: AtomicU64,
+    rta: RtaFeed,
 }
 
 impl Default for LevelBank {
@@ -194,7 +290,13 @@ impl LevelBank {
             cells: (0..CELLS).map(|_| AtomicU32::new(0)).collect(),
             attached: AtomicBool::new(false),
             cycles: AtomicU64::new(0),
+            rta: RtaFeed::default(),
         }
+    }
+
+    /// The RTA capture ring of the console feeding this bank ([`crate::rta`]).
+    pub fn rta(&self) -> &RtaFeed {
+        &self.rta
     }
 
     /// `Arc::new(LevelBank::new())`.
@@ -270,7 +372,11 @@ impl LevelBank {
     }
 }
 
-/// Where a telemetry source's gain-reduction records go: the strip's cells.
+/// Telemetry owner tag of FX slot `k` in [`GrTarget::strip`] (strip indices are `< STRIPS`).
+pub(crate) const FX_OWNER: usize = 0x1000;
+
+/// Where a telemetry source's meter records go: a strip's cells, or (`strip >= FX_OWNER`) an
+/// FX slot's.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct GrTarget<'a> {
     pub bank: &'a LevelBank,
@@ -278,22 +384,112 @@ pub(crate) struct GrTarget<'a> {
 }
 
 impl GrTarget<'_> {
-    /// Fold one telemetry record (strip slot block numbering, [`crate::strip::block`]). RT-safe.
-    /// `GAIN_REDUCTION_DB` of the gate / dyn slot -> `GATE_GR` / `DYN_GR`; `GATE_STATE` (gate
-    /// gain, 1 = open) -> `GATE_GR` as `-20 log10(gain)` dB, so a gate that reports either kind
-    /// drives the gate meters (`/meters/1`, `/6`, `/16`). Other kinds are ignored.
+    /// Fold one telemetry record. RT-safe.
+    ///
+    /// Strips (block = [`crate::strip::block`] slot numbering): `GAIN_REDUCTION_DB` of the gate
+    /// / dyn slot -> `GATE_GR` / `DYN_GR`; `GATE_STATE` (gate gain, 1 = open) of the gate slot
+    /// -> `GATE_STATE` (closure). FX slots: `TAP_PEAK` with block 0 / 1 -> send L / R
+    /// ([`crate::strip::FxNode`] measures its input). Any owner: `FX_METER10` / `FX_METER14`
+    /// (block = `slot << 4 | word`) -> that FX slot's word, `AUTOMIX_GR_DB` (block = channel)
+    /// -> automix cell. Other kinds are ignored.
     #[inline]
     pub fn record(&self, block: u8, kind: u8, value: f32) {
-        use crate::params::telemetry_kind::{GAIN_REDUCTION_DB, GATE_STATE};
+        use crate::params::telemetry_kind::{
+            AUTOMIX_GR_DB, FX_METER10, FX_METER14, GAIN_REDUCTION_DB, GATE_STATE, TAP_PEAK,
+        };
         use crate::strip::{block as blk, Slot};
+        let (slot, w) = ((block >> 4) as usize, (block & 0xF) as usize);
+        match kind {
+            FX_METER10 if slot < FX_SLOTS && w < FX10_WORDS => {
+                return self.bank.set(fx10_cell(slot, w), value)
+            }
+            FX_METER14 if slot < FX_SLOTS && w < FX14_WORDS => {
+                return self.bank.set(fx14_cell(slot, w), value)
+            }
+            AUTOMIX_GR_DB if (block as usize) < AUTOMIX => {
+                return self.bank.set(automix_cell(block as usize), value.max(0.0))
+            }
+            _ => {}
+        }
+        if let Some(k) = self.strip.checked_sub(FX_OWNER) {
+            if kind == TAP_PEAK && block < 2 && k < FX_SLOTS {
+                self.bank
+                    .peak(fx_cell(k, fx_word::SEND_L + block as usize), value);
+            }
+            return;
+        }
         let gate = block == blk::slot(Slot::Gate);
-        let (w, db) = match kind {
-            GAIN_REDUCTION_DB if gate => (word::GATE_GR, value),
-            GAIN_REDUCTION_DB if block == blk::slot(Slot::Dyn) => (word::DYN_GR, value),
-            GATE_STATE if gate => (word::GATE_GR, -20.0 * value.clamp(1e-6, 1.0).log10()),
+        let (w, v) = match kind {
+            GAIN_REDUCTION_DB if gate => (word::GATE_GR, value.max(0.0)),
+            GAIN_REDUCTION_DB if block == blk::slot(Slot::Dyn) => (word::DYN_GR, value.max(0.0)),
+            GATE_STATE if gate => (word::GATE_STATE, 1.0 - value.clamp(0.0, 1.0)),
             _ => return,
         };
-        self.bank.set(strip_cell(self.strip, w), db.max(0.0));
+        self.bank.set(strip_cell(self.strip, w), v);
+    }
+}
+
+/// An FX slot's meter words (X039 interface; X040 FX rack / X041 models fill it): the slot's
+/// share of `/meters/10` and `/meters/14` and its `/meters/9` send / return levels. Values in
+/// protocol units: levels linear (1.0 = 0 dBFS), gains linear (1.0 = no reduction); the
+/// FX-specific words hold the latest value written (the model applies its own ballistics),
+/// levels written with [`FxMeterWords::send`] / [`FxMeterWords::ret`] are peaks since the last
+/// meter read. RT-safe (atomic stores).
+#[derive(Clone, Copy, Debug)]
+pub struct FxMeterWords<'a> {
+    bank: &'a LevelBank,
+    slot: usize,
+}
+
+impl<'a> FxMeterWords<'a> {
+    /// Words of FX slot `slot` (`0..8`) in `bank`.
+    pub fn new(bank: &'a LevelBank, slot: usize) -> Self {
+        Self {
+            bank,
+            slot: slot.min(FX_SLOTS - 1),
+        }
+    }
+
+    /// The FX slot (`0..8`).
+    pub fn slot(&self) -> usize {
+        self.slot
+    }
+
+    /// `/meters/10` word `w` (`0..FX10_WORDS`) of this slot; out-of-range words are ignored.
+    #[inline]
+    pub fn m10(&self, w: usize, v: f32) {
+        if w < FX10_WORDS {
+            self.bank.set(fx10_cell(self.slot, w), v);
+        }
+    }
+
+    /// `/meters/14` word `w` (`0..FX14_WORDS`) of this slot; out-of-range words are ignored.
+    #[inline]
+    pub fn m14(&self, w: usize, v: f32) {
+        if w < FX14_WORDS {
+            self.bank.set(fx14_cell(self.slot, w), v);
+        }
+    }
+
+    /// A gain-reduction word from dB (>= 0): stores the gain `10^(-db/20)` (1.0 = none).
+    #[inline]
+    pub fn gr_db(db: f32) -> f32 {
+        x32_dsp::gain::db_to_lin(-db.max(0.0))
+    }
+
+    /// Send (effect input) peak levels L / R (`/meters/9`).
+    #[inline]
+    pub fn send(&self, l: f32, r: f32) {
+        self.bank.peak(fx_cell(self.slot, fx_word::SEND_L), l);
+        self.bank.peak(fx_cell(self.slot, fx_word::SEND_R), r);
+    }
+
+    /// Return (effect output) peak levels L / R (`/meters/9`; FX nodes are measured by the
+    /// console already, inserts report theirs).
+    #[inline]
+    pub fn ret(&self, l: f32, r: f32) {
+        self.bank.peak(fx_cell(self.slot, fx_word::RTN_L), l);
+        self.bank.peak(fx_cell(self.slot, fx_word::RTN_R), r);
     }
 }
 
@@ -304,6 +500,7 @@ const NO_CELL: u32 = u32::MAX;
 pub struct PortMeters {
     bank: Arc<LevelBank>,
     entries: Box<[(Port, [u32; 2])]>,
+    rta: Option<RtaPorts>,
 }
 
 impl PortMeters {
@@ -322,7 +519,14 @@ impl PortMeters {
         Self {
             bank,
             entries: out.into_boxed_slice(),
+            rta: None,
         }
+    }
+
+    /// Also capture the RTA source ([`crate::rta`]) into the bank's [`LevelBank::rta`] feed.
+    pub fn with_rta(mut self, ports: RtaPorts) -> Self {
+        self.rta = Some(ports);
+        self
     }
 
     /// Every level the X32 graph exposes as a port (see the module docs' cell table). Allocates.
@@ -375,11 +579,30 @@ impl PortMeters {
                 output_cell(out::AUX + k),
             ));
         }
+        let outs = [
+            (OUT_P16, out::P16, 16),
+            (OUT_AES, out::AES, 2),
+            (OUT_REC, out::REC, 2),
+        ];
+        for (first, cell, n) in outs {
+            for k in 0..n {
+                e.push((
+                    Port::node(t.output, (first + k) as u32),
+                    output_cell(cell + k),
+                ));
+            }
+        }
+        for k in 0..2 {
+            e.push((
+                Port::External((EXT_TALKBACK + k) as u32),
+                misc_cell(misc::TALK_A + k),
+            ));
+        }
         for (k, &n) in t.fx.iter().enumerate() {
             e.push((Port::node(n, 0), fx_cell(k, fx_word::RTN_L)));
             e.push((Port::node(n, 1), fx_cell(k, fx_word::RTN_R)));
         }
-        Self::new(bank, e)
+        Self::new(bank, e).with_rta(RtaPorts::for_console(t))
     }
 
     /// Ports measured per cycle.
@@ -397,7 +620,8 @@ impl PortMeters {
         &self.bank
     }
 
-    /// Measure every entry from the last cycle's buffers and count the cycle. RT-safe.
+    /// Measure every entry from the last cycle's buffers, push the RTA source's block and count
+    /// the cycle. RT-safe.
     #[inline]
     pub fn capture(&self, engine: &Engine) {
         for &(p, [c0, c1]) in self.entries.iter() {
@@ -407,13 +631,16 @@ impl PortMeters {
                 self.bank.peak(c1 as usize, v);
             }
         }
+        if let Some(r) = &self.rta {
+            r.capture(&self.bank.rta, engine);
+        }
         self.bank.tick();
     }
 }
 
 /// Meter strip index of each telemetry node of a [`Topology`], in the order
-/// [`crate::Console`] registers them (inputs, buses, main, M/C, matrices, FX); `u32::MAX` for
-/// nodes without strip cells (FX).
+/// [`crate::Console`] registers them (inputs, buses, main, M/C, matrices, FX); FX nodes get
+/// [`FX_OWNER`] + slot.
 pub(crate) fn telemetry_strips(t: &Topology) -> Vec<u32> {
     let mut v: Vec<u32> = (0..t.inputs.len())
         .map(|i| (strip::CH + i) as u32)
@@ -421,7 +648,7 @@ pub(crate) fn telemetry_strips(t: &Topology) -> Vec<u32> {
     v.extend((0..t.buses.len()).map(|b| (strip::BUS + b) as u32));
     v.extend([strip::LR as u32, strip::MC as u32]);
     v.extend((0..t.matrices.len()).map(|m| (strip::MTX + m) as u32));
-    v.extend(t.fx.iter().map(|_| u32::MAX));
+    v.extend((0..t.fx.len()).map(|k| (FX_OWNER + k) as u32));
     v
 }
 
@@ -467,14 +694,31 @@ mod tests {
             (48, 64, 70, 71)
         );
         assert_eq!(strip_cell(STRIPS - 1, STRIP_WORDS - 1) + 1, INPUT_BASE);
-        assert_eq!(input_cell(INPUTS - 1) + 1, OUTPUT_BASE);
+        assert_eq!(input_cell(INPUTS - 1) + 1, MISC_BASE);
+        assert_eq!(misc_cell(MISC - 1) + 1, OUTPUT_BASE);
+        assert_eq!(output_cell(out::MON + 1) + 1, FX_BASE);
         assert_eq!(output_cell(OUTPUTS - 1) + 1, FX_BASE);
-        assert_eq!(fx_cell(FX_SLOTS - 1, FX_WORDS - 1) + 1, CELLS);
+        assert_eq!(fx_cell(FX_SLOTS - 1, FX_WORDS - 1) + 1, FX_SPEC_BASE);
+        assert_eq!(fx10_cell(0, FX10_WORDS - 1) + 1, fx14_cell(0, 0));
+        assert_eq!(fx14_cell(FX_SLOTS - 1, FX14_WORDS - 1) + 1, AUTOMIX_BASE);
+        assert_eq!(automix_cell(AUTOMIX - 1) + 1, CELLS);
+        // the FX-specific words split /meters/10 (32) and /meters/14 (80) over 8 slots
+        assert_eq!((FX_SLOTS * FX10_WORDS, FX_SLOTS * FX14_WORDS), (32, 80));
+        // latest-value cells: GR, gate state, FX words, automix; the rest are peaks
+        assert!(is_latest(strip_cell(3, word::GATE_GR)));
+        assert!(is_latest(strip_cell(3, word::DYN_GR)));
+        assert!(is_latest(strip_cell(3, word::GATE_STATE)));
+        assert!(!is_latest(strip_cell(3, word::POST_R)));
+        assert!(!is_latest(input_cell(0)) && !is_latest(fx_cell(7, fx_word::SEND_R)));
+        assert!(is_latest(fx10_cell(0, 0)) && is_latest(automix_cell(7)));
+        assert!(!is_latest(CELLS));
     }
 
     #[test]
     fn gr_target_maps_slots() {
-        use crate::params::telemetry_kind::{GAIN_REDUCTION_DB, GATE_STATE, TAP_PEAK};
+        use crate::params::telemetry_kind::{
+            AUTOMIX_GR_DB, FX_METER10, FX_METER14, GAIN_REDUCTION_DB, GATE_STATE, TAP_PEAK,
+        };
         use crate::strip::{block, Slot};
         let b = LevelBank::new();
         let g = GrTarget { bank: &b, strip: 5 };
@@ -485,9 +729,46 @@ mod tests {
         g.record(block::slot(Slot::Dyn), GATE_STATE, 0.1);
         assert_eq!(b.get(strip_cell(5, word::GATE_GR)), 12.0);
         assert_eq!(b.get(strip_cell(5, word::DYN_GR)), 3.0);
-        g.record(block::slot(Slot::Gate), GATE_STATE, 0.1);
-        assert!((b.get(strip_cell(5, word::GATE_GR)) - 20.0).abs() < 1e-4);
+        assert_eq!(b.get(strip_cell(5, word::GATE_STATE)), 0.0);
+        // gate state has its own cell: it no longer overwrites the gate GR
+        g.record(block::slot(Slot::Gate), GATE_STATE, 0.25);
+        assert_eq!(b.get(strip_cell(5, word::GATE_STATE)), 0.75);
+        assert_eq!(b.get(strip_cell(5, word::GATE_GR)), 12.0);
         g.record(block::slot(Slot::Gate), GATE_STATE, 1.0);
-        assert_eq!(b.get(strip_cell(5, word::GATE_GR)), 0.0);
+        assert_eq!(b.get(strip_cell(5, word::GATE_STATE)), 0.0);
+        // FX words and automix from any owner
+        g.record(2 << 4 | 3, FX_METER10, 0.5);
+        g.record(7 << 4 | 9, FX_METER14, 0.25);
+        g.record(7 << 4 | 10, FX_METER14, 9.0); // out of range: ignored
+        g.record(4, AUTOMIX_GR_DB, 6.0);
+        assert_eq!(b.get(fx10_cell(2, 3)), 0.5);
+        assert_eq!(b.get(fx14_cell(7, 9)), 0.25);
+        assert_eq!(b.get(automix_cell(4)), 6.0);
+        // FX owner: TAP_PEAK block 0/1 = send L/R; strip kinds ignored
+        let f = GrTarget {
+            bank: &b,
+            strip: FX_OWNER + 3,
+        };
+        f.record(1, TAP_PEAK, 0.4);
+        f.record(0, GAIN_REDUCTION_DB, 5.0);
+        assert_eq!(b.take(fx_cell(3, fx_word::SEND_R)), 0.4);
+        assert_eq!(b.get(fx_cell(3, fx_word::SEND_L)), 0.0);
+    }
+
+    #[test]
+    fn fx_meter_words_write_their_slot() {
+        let b = LevelBank::new();
+        let w = FxMeterWords::new(&b, 6);
+        w.m10(0, 0.3);
+        w.m10(FX10_WORDS, 1.0);
+        w.m14(9, FxMeterWords::gr_db(6.0));
+        w.send(0.2, 0.1);
+        w.ret(0.5, 0.6);
+        assert_eq!(b.get(fx10_cell(6, 0)), 0.3);
+        assert_eq!(b.get(fx14_cell(6, 0)), 0.0);
+        assert!((b.get(fx14_cell(6, 9)) - 0.501).abs() < 1e-3);
+        assert_eq!(b.take(fx_cell(6, fx_word::SEND_L)), 0.2);
+        assert_eq!(b.take(fx_cell(6, fx_word::RTN_R)), 0.6);
+        assert_eq!(b.get(fx10_cell(7, 0)), 0.0);
     }
 }

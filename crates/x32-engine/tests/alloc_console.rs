@@ -1,6 +1,7 @@
 //! Zero-allocation proof for the X32 console cycle path (X021): parameter apply + Commit, card
 //! I/O, the parallel cycle over the full X32 graph (driver *and* workers), FX-return feedback
-//! telemetry polling and meter publication (X013). A counting global allocator sees every allocation in the process; this
+//! telemetry polling and meter publication (X013; X039: RTA capture with a moving source, FX
+//! send levels). A counting global allocator sees every allocation in the process; this
 //! file holds a single test so nothing else runs concurrently in this binary.
 
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -115,6 +116,11 @@ fn zero_allocations_per_console_cycle() {
             let _ = tx.set(t.inputs[k], block::slot(Slot::Dyn), 0, 0.5 + g);
         }
         let _ = tx.set(t.main, block::MIX, param::FADER, 0.8);
+        if cy % 100 == 0 {
+            // X039: the RTA source moves (strips pre/post EQ, main LR, monitor, GEQ, silent)
+            let v = [0, 98 + 5, 70, 98 + 72, 98 + 90, 73, 98 + 48][(cy / 100) % 7];
+            bank.rta().request(x32_engine::rta::RtaSel::from_index(v));
+        }
         if cy % 500 == 0 {
             // paced: workers park and are woken
             std::thread::sleep(Duration::from_micros(400));
@@ -135,5 +141,9 @@ fn zero_allocations_per_console_cycle() {
     assert!(bank.take(strip_cell(0, word::IN)) > 0.0);
     assert!(bank.get(strip_cell(0, word::DYN_GR)) > 0.0);
     assert!(bank.cycles() >= 3200);
+    // X039: FX 1 (bus 13) send level from the FX node, RTA ring fed
+    use x32_engine::meters::{fx_cell, fx_word};
+    assert!(bank.take(fx_cell(0, fx_word::SEND_L)) > 0.0);
+    assert!(bank.rta().written() > 1000 * 64);
     assert!(c.stats().snapshot().cycles >= 3200);
 }
