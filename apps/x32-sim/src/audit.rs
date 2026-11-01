@@ -1650,7 +1650,7 @@ fn fx_return_strips_with_bypassed_fx() {
     let a = 0.1;
     let m = r.measure(8);
     eprintln!(
-        "fx return 1L IN/LC {:.2} dB, main L {:.2} dB (FX bypassed until X040)",
+        "fx return 1L IN/LC {:.2} dB, main L {:.2} dB (FX 1 = VRM, no model yet: dry)",
         m.db(out(7), a),
         m.db(out(1), a)
     );
@@ -1965,4 +1965,47 @@ fn console_at_44k1_keeps_times_and_frequencies() {
         Some(441),
         "10 ms = 441 samples at 44.1 kHz"
     );
+}
+
+/// FX rack (X040) through the daemon: an FX type chosen from X32-Edit, its parameters, the slot as
+/// send / return (bus 13 -> FX 1 -> FX return 1L) and as a channel insert (`FX1L`). Uses the
+/// X040 reference model GEQ (stereo graphic EQ; `par/32` = `Lvl`).
+#[test]
+fn fx_rack_send_return_and_insert() {
+    let mut r = ch1_rig(
+        "PRE",
+        &[
+            "/ch/01/mix ON 0 OFF +0 OFF -oo",
+            "/ch/01/mix/13 ON 0 +0 POST 0",
+            "/bus/13/mix ON 0 OFF +0 OFF -oo",
+            "/outputs/main/07 66 IN/LC OFF",
+        ],
+    );
+    let a = 0.1;
+    r.t("/fx/1/type GEQ");
+    r.t("/fx/1/par/32 -6.0");
+    let m = r.measure(EQ_SETTLE);
+    near(
+        m.db(out(7), a),
+        -6.0 + 2.0 * FADER0_DB,
+        0.1,
+        "send -> GEQ Lvl -6 -> return",
+    );
+    // a band: +12 dB at 1 kHz (band 18 of 31, ISO 20 Hz .. 20 kHz)
+    r.t("/fx/1/par/32 0.0");
+    r.t("/fx/1/par/18 +12.0");
+    near(
+        r.measure(EQ_SETTLE).db(out(7), a),
+        12.0,
+        0.5,
+        "GEQ 1 kHz band",
+    );
+    // insert: FX 1 into ch 1 (POST insert -> ch 1 PRE tap carries it)
+    r.i("/ch/01/insert/sel", 1); // FX1L
+    r.i("/ch/01/insert/pos", 1);
+    r.i("/ch/01/insert/on", 1);
+    let m = r.measure(EQ_SETTLE);
+    near(m.db(out(6), a), 12.0, 0.5, "GEQ as ch 1 insert");
+    r.i("/ch/01/insert/on", 0);
+    near(r.measure(EQ_SETTLE).db(out(6), a), 0.0, 0.05, "insert off");
 }

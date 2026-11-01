@@ -69,10 +69,10 @@ fn rule(pattern: &str, field: &str) -> Option<Class> {
 /// Notes on bound parameters whose block is still a placeholder.
 fn note(pattern: &str, field: &str) -> Option<&'static str> {
     if pattern.starts_with("/fx/") && !pattern.ends_with("/source") {
-        return Some("FX rack X040 (FX bypassed)");
+        return Some("FX rack (X040); types without a model yet (X041a-l) pass dry");
     }
     if pattern.ends_with("/insert") && field == "sel" {
-        return Some("insert source: pass-through until X040");
+        return Some("FX 1-8 halves via the FX rack (X040); AUX 1-6 inserts pass through");
     }
     None
 }
