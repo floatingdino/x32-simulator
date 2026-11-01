@@ -2,7 +2,7 @@
 id: X040
 title: FX rack framework (8 slots, send/insert, stereo/dual)
 stage: S4
-status: review
+status: done
 owner: agent-X040
 depends: [X036, X03A]
 branch: task/X040
@@ -53,3 +53,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   passes. X038's note (FX 5-8 outputs for soloing an inserted FX): X038 has no FX-slot solo source yet; feeding one
   needs a monitor/solo input per FX slot plus the rack copying insert output into the FX 5-8 node outputs (one block
   late for slots 1-4). Left as a proposed follow-up. Status stays review.
+- 2026-11-01 coordinator: merged (make check passes).
