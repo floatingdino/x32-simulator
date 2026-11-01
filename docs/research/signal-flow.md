@@ -256,6 +256,9 @@ Order per manual [M]: **Insert (pre/post-EQ) -> 6-band parametric EQ -> compress
 - **Send / mono / talk / solo levels**: 161-step "level" table, -oo..+10 dB [O appendix].
 - **Pan law**: not documented. Working assumption: constant-power (-3 dB at centre) for mono channels into LR, balance
   (attenuate the opposite side only, 0 dB at centre) for linked pairs and stereo busses [I] - measure (section 16).
+  X036 decision (`crates/x32-engine/src/mix/law.rs`): a console-written scene stores each side of a linked pair as
+  its own pan at -100 / +100 (Rivers.scn), so every mono strip uses one constant-power law (`PAN_LAW`) and a linked
+  pair is unity per side without a separate balance law; main LR `pan` is a balance (`MAIN_BALANCE_LAW`).
 
 ## 13. Linking rules
 

@@ -13,6 +13,7 @@ use x32_model::{Kind as FieldKind, ParamId, Schema};
 
 use super::values::{Conv, TableRef, ValueTables, ValueTablesBuilder};
 use crate::graph::NodeId;
+use crate::mix::{MixField, MixLogic, MixNodes};
 
 /// Parameter ids at or above this value address model targets: `/fx/N/par/NN` is
 /// `TARGET_BASE + NN - 1` of the FX node's effect block.
@@ -78,6 +79,11 @@ pub(crate) enum Kind {
     Send {
         group: u32,
         part: SendPart,
+        table: TableRef,
+    },
+    /// A mix field composed by the pipeline's [`crate::mix::MixLogic`] (X036).
+    Mix {
+        field: MixField,
         table: TableRef,
     },
     /// One parameter delivered to several `(node, block, param)` targets
@@ -189,6 +195,8 @@ pub struct ParamMap {
     pub(crate) bound: Box<[ParamId]>,
     /// 1 + highest graph node index referenced.
     pub(crate) num_graph_nodes: usize,
+    /// The mix composer, when mix fields are bound (X036).
+    pub(crate) mix: Option<MixLogic>,
 }
 
 impl ParamMap {
@@ -223,9 +231,27 @@ impl ParamMap {
                 let t = self.fanout[first as usize];
                 return Some((NodeId(t.node), t.block, Some(t.param)));
             }
-            Kind::Selector { .. } | Kind::Send { .. } => None,
+            Kind::Selector { .. } | Kind::Send { .. } | Kind::Mix { .. } => None,
         };
         Some((NodeId(b.node), b.block, p))
+    }
+
+    /// The mix field a parameter is bound to, if any.
+    pub fn mix_field(&self, id: ParamId) -> Option<MixField> {
+        let b = *self.node_map.get(id.index())?;
+        match self.bindings.get(b as usize)?.kind {
+            Kind::Mix { field, .. } => Some(field),
+            _ => None,
+        }
+    }
+
+    /// The decoded value a mix binding delivers for raw step `raw` (tests, tools).
+    pub fn mix_value(&self, id: ParamId, raw: i32) -> Option<f32> {
+        let b = *self.node_map.get(id.index())?;
+        match self.bindings.get(b as usize)?.kind {
+            Kind::Mix { table, .. } => Some(self.values.decode(table, raw)),
+            _ => None,
+        }
     }
 
     /// The value a plain binding delivers for raw step `raw` (tests, tools).
@@ -257,6 +283,7 @@ pub struct ParamMapBuilder {
     mirror_ids: Vec<ParamId>,
     bound: Vec<ParamId>,
     max_node: usize,
+    mix: Option<MixLogic>,
 }
 
 impl Default for ParamMapBuilder {
@@ -279,6 +306,7 @@ impl ParamMapBuilder {
             mirror_ids: Vec::new(),
             bound: Vec::new(),
             max_node: 0,
+            mix: None,
         }
     }
 
@@ -519,6 +547,31 @@ impl ParamMapBuilder {
         )
     }
 
+    /// Enable the mix composer writing to `nodes` (X036). Bind its fields with
+    /// [`ParamMapBuilder::bind_mix`].
+    pub fn enable_mix(&mut self, nodes: MixNodes) {
+        for &n in &nodes.strip {
+            self.max_node = self.max_node.max(n as usize + 1);
+        }
+        self.mix = Some(MixLogic::new(nodes));
+    }
+
+    /// Bind parameter `path` as mix field `field`, decoded with `conv` (levels and faders
+    /// `Conv::DbToGain`, everything else `Conv::Eng`). Requires [`ParamMapBuilder::enable_mix`].
+    pub fn bind_mix(&mut self, path: &str, field: MixField, conv: Conv) -> Result<(), BindError> {
+        let id = self.lookup(path)?;
+        let def = self.numeric_def(id)?;
+        let table = self.values.table(def, conv);
+        self.bind(
+            id,
+            Binding {
+                node: 0,
+                block: crate::strip::block::MIX,
+                kind: Kind::Mix { field, table },
+            },
+        )
+    }
+
     pub fn build(self) -> ParamMap {
         ParamMap {
             schema: self.schema,
@@ -532,6 +585,7 @@ impl ParamMapBuilder {
             mirror_ids: self.mirror_ids.into(),
             bound: self.bound.into(),
             num_graph_nodes: self.max_node,
+            mix: self.mix,
         }
     }
 }

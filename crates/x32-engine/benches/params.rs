@@ -4,6 +4,9 @@
 //!
 //! * `idle`: nothing queued (the per-cycle floor).
 //! * `faders_10`, `mixed_100`, `sends_512`: control bursts of that many changed parameters.
+//! * `mix_pan_32`, `mix_buslink`, `mix_dca_mute` (X036 mix composer): 32 channel pans (32 strips
+//!   recomputed), a bus-link toggle (48 input strips x 16 bus sends re-derived), a DCA mute toggle
+//!   (all 72 strips re-derived, every send gain re-emitted).
 //! * `fx_type`: one FX type switch (type + 64 parameter reloads -> Model + full parameter set).
 //! * `rivers_recall`: a full Rivers.scn recall (≈5.9k changes, one cycle at the default budget),
 //!   alternating with a recall of the default state.
@@ -94,6 +97,41 @@ fn bench(c: &mut Criterion) {
                 let mut t = Duration::ZERO;
                 for _ in 0..iters {
                     burst(list, n, &mut flip);
+                    let t0 = Instant::now();
+                    black_box(pl.apply(&mut e));
+                    t += t0.elapsed();
+                }
+                t
+            })
+        });
+    }
+    let pans = ids(&st, (1..=32).map(|k| format!("/ch/{k:02}/mix/pan")));
+    let buslink = ids(&st, ["/config/buslink/1-2".to_string()]);
+    let dca = ids(&st, ["/dca/1/on".to_string()]);
+    // give every channel live sends so the re-derived gains are real messages
+    for k in 1..=32 {
+        st.apply_line(&format!("/ch/{k:02}/mix ON +0.0 ON +0 OFF -oo"), 1)
+            .unwrap();
+        st.apply_line(&format!("/ch/{k:02}/grp %00000001 %000000"), 1)
+            .unwrap();
+        for b in (1..=16).step_by(2) {
+            st.apply_line(&format!("/ch/{k:02}/mix/{b:02} ON -6.0 -30 PRE 0"), 1)
+                .unwrap();
+        }
+    }
+    while pl.apply(&mut e).changes > 0 {}
+    for (name, list, range) in [
+        ("mix_pan_32", &pans, 101),
+        ("mix_buslink", &buslink, 2),
+        ("mix_dca_mute", &dca, 2),
+    ] {
+        g.bench_function(name, |b| {
+            b.iter_custom(|iters| {
+                let mut t = Duration::ZERO;
+                for k in 0..iters {
+                    for &id in list.iter() {
+                        st.set_raw(id, (k as i32 * 37 + 1) % range, 1).unwrap();
+                    }
                     let t0 = Instant::now();
                     black_box(pl.apply(&mut e));
                     t += t0.elapsed();

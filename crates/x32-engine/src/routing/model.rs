@@ -8,6 +8,7 @@ use crate::topology::{StripRef, Topology, AUX_INS, CHANNELS, FX_RETURNS};
 use super::addr::{mute_strip, MUTE_STRIPS};
 use super::table::{InBlocks, OutCfg, RoutSwitch, RoutingConfig, RoutingTable};
 use super::RoutingSender;
+use crate::mix::MuteState;
 
 /// Every parameter id the routing depends on, looked up once.
 struct Ids {
@@ -212,16 +213,7 @@ impl RoutingControl {
             pos: g(f[1]),
             invert: f.get(2).is_some_and(|&i| g(i) != 0),
         };
-        let mute_groups = ids
-            .mute_groups
-            .iter()
-            .enumerate()
-            .fold(0, |m, (k, &i)| m | ((g(i) != 0) as i32) << k);
-        let dca_muted = ids
-            .dca_on
-            .iter()
-            .enumerate()
-            .fold(0, |m, (k, &i)| m | ((g(i) == 0) as i32) << k);
+        let mute = mute_state(ids, store);
         RoutingConfig {
             switch: if g(ids.switch) == 1 {
                 RoutSwitch::Play
@@ -243,9 +235,7 @@ impl RoutingControl {
             out_aes: ids.out_aes.map(|f| out(&f)),
             out_rec: ids.out_rec.map(|f| out(&f)),
             talk_ext: g(ids.talk_source) == 1,
-            muted: ids.strip_mute.map(|[on, dca, mute]| {
-                g(on) == 0 || g(mute) & mute_groups != 0 || g(dca) & dca_muted != 0
-            }),
+            muted: mute.all_muted(),
         }
     }
 
@@ -281,6 +271,25 @@ impl RoutingControl {
     pub fn sender(&mut self) -> &mut RoutingSender {
         &mut self.sender
     }
+}
+
+/// The shared effective-mute inputs ([`crate::mix::MuteState`], the same computation the mix
+/// composer uses for `POST` and sends) read from `store`.
+fn mute_state(ids: &Ids, store: &ParamStore) -> MuteState {
+    let g = |id: ParamId| store.get_raw(id);
+    let mut m = MuteState::default();
+    for (k, &i) in ids.mute_groups.iter().enumerate() {
+        m.groups |= ((g(i) != 0) as u8) << k;
+    }
+    for (k, &i) in ids.dca_on.iter().enumerate() {
+        m.dca_muted |= ((g(i) == 0) as u8) << k;
+    }
+    for (i, &[on, dca, mute]) in ids.strip_mute.iter().enumerate() {
+        m.on[i] = g(on) != 0;
+        m.dca[i] = g(dca) as u8;
+        m.mgrp[i] = g(mute) as u8;
+    }
+    m
 }
 
 /// Input strips the mute table covers (compile-time layout check).

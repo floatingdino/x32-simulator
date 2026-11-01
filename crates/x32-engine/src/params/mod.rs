@@ -27,10 +27,10 @@
 //!   is converted when the map is built ([`values`]: tapers, `exp`, numeric enum tokens, the
 //!   binding's [`Conv`] such as dB -> linear gain), so the RT side decodes with one bounded table
 //!   read. FX parameters decode under the definition the change was stored with (`Change::def`).
-//! * **Send groups**: a send's gain depends on several parameters (`on`, `level`, `type`; LR
-//!   assign `st`; mono assign `mono` + `mlevel`). The dispatcher keeps each group's state and
-//!   writes the node's send-sum gains (`param::SEND + input`), zeroing the previous tap's input on
-//!   a tap change. Allocation-free; the group table is built off-RT.
+//! * **Mix composer** (X036, [`crate::mix::MixLogic`]): fader, mute, pan, sends, assigns, links,
+//!   mute groups and DCAs are `Kind::Mix` bindings; the dispatcher feeds their decoded values to
+//!   the composer, which after the cycle's pops emits only the changed strip / send-sum gains.
+//!   The older generic *send groups* ([`ParamMapBuilder::send_group`]) remain for other callers.
 //! * **Smoothing (RT side)**: the strip skeleton ramps fader/mute/pan and every send gain
 //!   linearly across the next block ([`strip::BlockGain`] semantics in `crate::strip`), so no
 //!   parameter change produces a step in the audio. DSP blocks smooth their own coefficients

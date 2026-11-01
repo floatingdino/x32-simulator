@@ -29,8 +29,8 @@ Status: implemented in `crates/x32-engine/src/routing/` (2026-11-01). Facts and 
   (`invert`) or 0 (`+M` tap of a muted strip). Gain changes on an unchanged source ramp over one block.
 - **+M taps** follow the strip's effective mute at the last refresh: `mix/on` OFF, a member of an active mute group
   (`/config/mute`), or a member of a muted DCA (`/dca/N` `on` = OFF) [I: mute group / DCA effect on `+M`]. The
-  engine's own fader-section mute (`strip::param::MUTE`) only affects `POST`. When X038 lands, the effective mute
-  should come from one place (both the strip and this table).
+  engine's own fader-section mute (`strip::param::MUTE`) only affects `POST`. X036: the effective mute is one
+  computation, `mix::MuteState::muted`, used by this table and by the mix composer (strip `POST`, assigns, sends).
 
 ## Resolution rules
 
@@ -47,8 +47,8 @@ Status: implemented in `crates/x32-engine/src/routing/` (2026-11-01). Facts and 
 | `/outputs/main\|aux\|p16\|aes\|rec/NN` | `src` (OFF, Main L/R, M/C, bus, matrix, direct out ch/aux/FX, monitor, talkback) x `pos` (`IN/LC`..`POST`, `+M`) x `invert`; aux/P16/AES/rec outputs are fixed to their slot |
 
 Monitor L/R (sources 74/75, `AUX/CR` channels 7/8, user-out 207/208) are silence until the monitor section (X038).
-Talkback (source 76) is the microphone selected by `/config/talk` source. Output delay (`/outputs/main/NN/delay`)
-is not implemented yet (follow-up).
+Talkback (source 76) is the microphone selected by `/config/talk` source. Output delay (`/outputs/main/NN/delay`,
+X036) is a delay line per local XLR out inside the `OutputRouter` (bound by `console_map`, not part of the table).
 
 ## Reference: `fixtures/Rivers.scn` (tests/routing.rs)
 

@@ -10,16 +10,19 @@
 //!   strips reach their final gain within two blocks and no output moves by more than a small
 //!   fraction of its total change in one sample.
 
+mod common;
+
 use std::collections::HashMap;
 use std::time::Duration;
 
+use common::mixref::MixRef;
 use x32_engine::graph::{NodeIo, ProcessCtx, Processor};
 use x32_engine::params::console_map::{bind_console, strip_prefix};
 use x32_engine::params::{ParamMsg, ParamPipeline, PipelineConfig, ProcessorAccess, TARGET_BASE};
 use x32_engine::strip::{block, param, tap};
 use x32_engine::topology::{self, Placeholders, StripRef, Topology, BUSES, INPUT_STRIPS};
 use x32_engine::{Console, ConsoleConfig, EngineConfig, NodeId, Port};
-use x32_model::{ParamStore, Value};
+use x32_model::ParamStore;
 
 fn rivers() -> Vec<String> {
     let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/Rivers.scn");
@@ -70,19 +73,6 @@ impl ProcessorAccess for Procs {
     fn num_nodes(&self) -> usize {
         self.0.len()
     }
-}
-
-fn db_gain(st: &ParamStore, path: &str) -> f32 {
-    let id = st.schema().lookup_param(path).unwrap();
-    match st.get(id) {
-        Some(Value::Float(db)) if db <= x32_model::FADER_MIN_DB => 0.0,
-        Some(Value::Float(db)) => 10f32.powf(db / 20.0),
-        v => panic!("{path}: {v:?}"),
-    }
-}
-
-fn raw(st: &ParamStore, path: &str) -> i32 {
-    st.get_raw(st.schema().lookup_param(path).unwrap())
 }
 
 #[test]
@@ -142,46 +132,41 @@ fn rivers_recall_state_within_two_blocks() {
         assert_eq!(p.0[t.fx[slot - 1].index()].model[&block::FX_EFFECT], want);
     }
 
-    // composed sends: gain on the selected tap only
+    // composed sends (X036 mix composer) against the reference rules
     let send =
         |node: NodeId, input: u16| p.0[node.index()].state[&(block::MIX, param::SEND + input)];
-    let taps = [tap::IN, tap::PRE_EQ, tap::POST_EQ, tap::PRE, tap::POST];
+    let r = MixRef(&st);
     let mut on_sends = 0;
     for i in 0..INPUT_STRIPS {
         let pre = strip_prefix(StripRef::input(i));
         for bus in 0..BUSES {
-            let sp = format!("{pre}/mix/{:02}", bus + 1);
-            let odd = format!("{pre}/mix/{:02}", bus / 2 * 2 + 1);
-            let ty = raw(&st, &format!("{odd}/type")) as usize;
-            let g = if raw(&st, &format!("{sp}/on")) != 0 {
-                db_gain(&st, &format!("{sp}/level"))
-            } else {
-                0.0
-            };
-            let grp = if bus % 2 == 0 { tap::L } else { tap::R };
-            for (k, tp) in taps.iter().copied().chain([grp]).enumerate() {
-                let want = if k == ty { g } else { 0.0 };
-                let got = send(t.buses[bus], Topology::bus_send(i, tp));
-                assert!((got - want).abs() <= 1e-6 * want.max(1.0), "{sp} tap {k}");
+            let want = r.send(&pre, "bus", bus);
+            for (tp, &w) in want.iter().enumerate() {
+                let got = send(t.buses[bus], Topology::bus_send(i, tp as u32));
+                assert!(
+                    (got - w).abs() <= 1e-6 * w.max(1.0),
+                    "{pre} -> bus {bus} tap {tp}"
+                );
+                on_sends += (got > 0.0) as usize;
             }
-            on_sends += (g > 0.0) as usize;
         }
-        let (l, r) = Topology::main_send_strip(i);
-        let st_on = raw(&st, &format!("{pre}/mix/st")) as f32;
+        let (l, rr) = Topology::main_send_strip(i);
+        let st_on = (r.on(&format!("{pre}/mix/st")) && !r.muted(&pre)) as u8 as f32;
         assert_eq!(
-            (send(t.main, l), send(t.main, r)),
+            (send(t.main, l), send(t.main, rr)),
             (st_on, st_on),
             "{pre} LR"
         );
-        let mono = if raw(&st, &format!("{pre}/mix/mono")) != 0 {
-            db_gain(&st, &format!("{pre}/mix/mlevel"))
+        let mono = if r.on(&format!("{pre}/mix/mono")) && !r.muted(&pre) {
+            r.gain(&format!("{pre}/mix/mlevel"))
         } else {
             0.0
         };
         let got = send(t.mc, Topology::mc_send_strip(i));
         assert!((got - mono).abs() < 1e-6, "{pre} mono");
     }
-    assert!(on_sends > 100, "{on_sends}");
+    // Rivers as saved has DCAs 1-5, 7, 8 muted: few audible sends
+    assert!(on_sends > 10, "{on_sends}");
 }
 
 fn console() -> Console {
@@ -252,12 +237,7 @@ fn rivers_recall_audio_is_glitch_free() {
     let blk = c.block();
     for (k, y) in out.iter().enumerate().take(32) {
         let pre = strip_prefix(StripRef::Ch(k as u8));
-        let on = raw(&st, &format!("{pre}/mix/on")) != 0;
-        let want = if on {
-            x * db_gain(&st, &format!("{pre}/mix/fader"))
-        } else {
-            0.0
-        };
+        let want = x * MixRef(&st).post(&pre);
         let y = &y[n0 + blk..];
         assert!(
             y.iter().all(|&v| (v - want).abs() <= 1e-6),

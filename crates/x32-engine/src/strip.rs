@@ -15,8 +15,8 @@
 //!
 //! The chain order is a permutation ([`StripChain::set_order`]) so X035 can model the dynamics
 //! pre/post-EQ and insert pre/post positions. Fader, mute and pan ([`FaderPan`]) and the send
-//! sum ([`SendSum`]) are placeholders for X036 (taper, pan law, smoothing, send taps); the
-//! node's output taps ([`tap`], [`stereo_tap`]) are what busses, matrices and the output patch
+//! sum ([`SendSum`]) apply the gains composed by [`crate::mix::MixLogic`] (X036: taper, pan law,
+//! sends, mutes), ramped across one block; the node's output taps ([`tap`], [`stereo_tap`]) are what busses, matrices and the output patch
 //! read.
 //!
 //! # Parameter addressing ([`ParamMsg`] `block` / `param`)
@@ -325,16 +325,18 @@ pub const fn x32_order(dyn_post: bool, insert_post: bool) -> [Slot; SLOTS] {
     }
 }
 
-/// Fader / mute / pan placeholder (X036 replaces the laws and adds smoothing): linear fader
-/// gain, hard mute, and a linear balance (centre = unity on both sides).
+/// Fader / mute / pan targets of a strip (X036: the gains come from [`crate::mix::MixLogic`];
+/// the node ramps every change linearly across the next block).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FaderPan {
-    /// Linear fader gain.
+    /// Linear fader gain (incl. DCA gains).
     pub gain: f32,
-    /// Muted.
+    /// Muted (effective mute).
     pub mute: bool,
-    /// `-1.0..=1.0`.
-    pub pan: f32,
+    /// Left leg gain of the pan (post-pan tap `L`; main LR: left channel).
+    pub pan_l: f32,
+    /// Right leg gain of the pan.
+    pub pan_r: f32,
 }
 
 impl Default for FaderPan {
@@ -342,7 +344,8 @@ impl Default for FaderPan {
         Self {
             gain: 1.0,
             mute: false,
-            pan: 0.0,
+            pan_l: 1.0,
+            pan_r: 1.0,
         }
     }
 }
@@ -358,11 +361,15 @@ impl FaderPan {
         }
     }
 
-    /// `(left, right)` pan gains (placeholder balance law).
+    /// `(left, right)` pan gains.
     #[inline]
     pub fn pan_gains(&self) -> (f32, f32) {
-        let p = self.pan.clamp(-1.0, 1.0);
-        ((1.0 - p).min(1.0), (1.0 + p).min(1.0))
+        (self.pan_l, self.pan_r)
+    }
+
+    /// Set the legs from a pan position `-1..=1` with `law` ([`param::PAN`]).
+    pub fn set_pan(&mut self, law: crate::mix::PanLaw, pan: f32) {
+        (self.pan_l, self.pan_r) = law.gains(pan * 100.0);
     }
 }
 
@@ -518,12 +525,18 @@ pub mod param {
     pub const FADER: u16 = 0;
     /// Strip: mute (`>= 0.5` mutes).
     pub const MUTE: u16 = 1;
-    /// Strip: pan / balance `-1..=1`.
+    /// Strip: pan / balance `-1..=1` through the X32 law (mono strips [`crate::mix::law::PAN_LAW`],
+    /// main LR [`crate::mix::law::MAIN_BALANCE_LAW`]); the console's composer sends the legs
+    /// ([`PAN_L`], [`PAN_R`]) instead.
     pub const PAN: u16 = 2;
     /// Input channel: stereo link with its odd/even partner (`/config/chlink`), `>= 0.5` = on.
     pub const LINK_PAIR: u16 = 3;
     /// Input channel: the pair's gate + dynamics are linked (`/config/linkcfg/dyn`).
     pub const LINK_DYN: u16 = 4;
+    /// Strip: linear gain of the left pan leg (post-pan tap `L`, main LR left) (X036).
+    pub const PAN_L: u16 = 5;
+    /// Strip: linear gain of the right pan leg (X036).
+    pub const PAN_R: u16 = 6;
     /// Strip: linear gain of send-sum input `n` is parameter `SEND + n`.
     pub const SEND: u16 = 16;
     /// FX node / output patch: output `n` (FX: 0 = L, 1 = R) takes node input `value`
@@ -727,7 +740,16 @@ impl Processor for StripNode {
             } => match p {
                 param::FADER if value.is_finite() => self.fader.gain = value,
                 param::MUTE => self.fader.mute = value >= 0.5,
-                param::PAN if value.is_finite() => self.fader.pan = value.clamp(-1.0, 1.0),
+                param::PAN if value.is_finite() => {
+                    let law = if self.stereo {
+                        crate::mix::law::MAIN_BALANCE_LAW
+                    } else {
+                        crate::mix::law::PAN_LAW
+                    };
+                    self.fader.set_pan(law, value.clamp(-1.0, 1.0));
+                }
+                param::PAN_L if value.is_finite() => self.fader.pan_l = value,
+                param::PAN_R if value.is_finite() => self.fader.pan_r = value,
                 param::LINK_PAIR | param::LINK_DYN => {
                     if let Some(pt) = self.partner.as_mut() {
                         let on = value >= 0.5;

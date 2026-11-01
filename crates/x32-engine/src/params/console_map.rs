@@ -4,13 +4,11 @@
 //!
 //! | store parameters | node | block | delivered as |
 //! |---|---|---|---|
-//! | `<strip>/mix/fader` | strip | `MIX` | `param::FADER`, linear gain (`-oo` = 0) |
-//! | `<strip>/mix/on` | strip | `MIX` | `param::MUTE`, 1 = muted |
-//! | `<strip>/mix/pan` | strip | `MIX` | `param::PAN`, `-1..1` |
-//! | `<input>/mix/NN/{on,level,type}` | bus NN | `MIX` | send group: `SEND + bus_send(strip, tap)` gain |
-//! | `<input\|bus>/mix/{st}` | main | `MIX` | send group: LR assign (pan L/R taps, unity) |
-//! | `<input\|bus>/mix/{mono,mlevel}` | M/C | `MIX` | send group: mono assign at `mlevel` |
-//! | `/bus/NN/mix/MM`, `/main/{st,m}/mix/MM` | matrix MM | `MIX` | send group: matrix send (tap = `type`) |
+//! | `<strip>/mix/{on,fader,pan,st,mono,mlevel}`, `<strip>/grp/{dca,mute}` | strip, main, M/C | `MIX` | mix composer ([`crate::mix`]): `param::{FADER, MUTE, PAN_L, PAN_R}`, LR / M/C assign gains |
+//! | `<input>/mix/NN/{on,level,pan,type,panFollow}` | bus NN (pair) | `MIX` | mix composer: `SEND + bus_send(strip, tap)` gains |
+//! | `/bus/NN/mix/MM`, `/main/{st,m}/mix/MM` | matrix MM (pair) | `MIX` | mix composer: matrix send gains |
+//! | `/config/mute/N`, `/dca/N/{on,fader}`, `/config/{bus,mtx}link`, `/config/mono/mode` | (all strips) | `MIX` | mix composer: effective mute, DCA gain, links, LCR |
+//! | `/outputs/main/NN/delay/{on,time}` | output router | `MIX` | `OutputRouter::DELAY_ON / DELAY_MS + NN-1` (0/1, ms) |
 //! | `<strip>/{preamp,delay}` | strip | `slot(Input)` | [`layout::input`] |
 //! | `<strip>/gate[/filter]` | strip | `slot(Gate)` | [`layout::gate`] |
 //! | `<strip>/dyn[/filter]` | strip | `slot(Dyn)` | [`layout::dynamics`] |
@@ -23,18 +21,22 @@
 //! | `/config/linkcfg/dyn` | ch 1-32 | `MIX` | `param::LINK_DYN`, 0/1 (fan-out) |
 //!
 //! Values are engineering units ([`super::Conv::Eng`]) unless the table says otherwise. Not bound
-//! yet (popped and ignored): names/icons/colours, send `pan`/`panFollow` (X036: linked busses),
-//! `/config/{aux,fx,bus,mtx}link` and the other `linkcfg` fields (parameter mirroring is a
-//! control-side store hook, `x32_blocks::assembly::link`), `/config/mono` LCR, `grp` DCA/mute-group bits, `/dca/*`, `/config/mute`
-//! (X038), `automix` (X03B), routing (`/config/routing`, `/outputs`, `/headamp`: X023/X031), and
-//! everything outside the scene (`/-stat`, `/-prefs`, ...).
+//! yet (popped and ignored): names/icons/colours, `/config/{aux,fx}link` and the other `linkcfg`
+//! fields (parameter mirroring is a control-side store hook, `x32_blocks::assembly::link`),
+//! `/config/mono/link`, solo / monitor (X038), `automix` (X03B), routing (`/config/routing`,
+//! `/outputs` src/pos: X023 `RoutingControl`), and everything outside the scene (`/-stat`,
+//! `/-prefs`, ...).
 
-use super::map::{BindError, ParamMap, ParamMapBuilder, SendPart};
+use super::map::{BindError, ParamMap, ParamMapBuilder};
 use super::values::Conv;
+use crate::mix::compose::strip_index;
+use crate::mix::{MixField, MixNodes};
 use crate::routing::nodes::HEADAMPS;
-use crate::routing::InputRouter;
-use crate::strip::{block, param, tap, Slot};
-use crate::topology::{StripRef, Topology, BUSES, CHANNELS, FX_SLOTS, FX_WITH_RETURNS, MATRICES};
+use crate::routing::{InputRouter, OutputRouter};
+use crate::strip::{block, param, Slot};
+use crate::topology::{
+    StripRef, Topology, BUSES, CHANNELS, FX_SLOTS, FX_WITH_RETURNS, LOCAL_OUTS, MATRICES,
+};
 
 /// Parameter numbers of the strip slot blocks (`ParamMsg::Set { block: block::slot(s), param }`).
 /// Field names are x32-model's; a strip type without a field simply never receives it.
@@ -223,31 +225,10 @@ pub fn bind_console(t: &Topology) -> Result<ParamMap, BindError> {
 
 /// [`bind_console`] into an existing builder (callers can add their own bindings).
 pub fn bind_console_into(b: &mut ParamMapBuilder, t: &Topology) -> Result<(), BindError> {
-    let pan = Conv::Affine {
-        scale: 0.01,
-        offset: 0.0,
-    };
+    b.enable_mix(MixNodes::new(t));
     for s in all_strips() {
         let node = t.strip(s);
         let p = strip_prefix(s);
-        // fader / mute / pan
-        b.bind_param(
-            &format!("{p}/mix/fader"),
-            node,
-            block::MIX,
-            param::FADER,
-            Conv::DbToGain,
-        )?;
-        b.bind_param(
-            &format!("{p}/mix/on"),
-            node,
-            block::MIX,
-            param::MUTE,
-            Conv::Invert,
-        )?;
-        if b.has_param(&format!("{p}/mix/pan")) {
-            b.bind_param(&format!("{p}/mix/pan"), node, block::MIX, param::PAN, pan)?;
-        }
         // slot blocks
         let input = block::slot(Slot::Input);
         b.bind_fields(&format!("{p}/preamp"), node, input, layout::input::PREAMP)?;
@@ -284,68 +265,17 @@ pub fn bind_console_into(b: &mut ParamMapBuilder, t: &Topology) -> Result<(), Bi
         b.bind_fields(&format!("{p}/insert"), node, ins, layout::insert::MAIN)?;
     }
 
-    // input strips: bus sends, LR and mono assign
-    for i in 0..crate::topology::INPUT_STRIPS {
-        let p = strip_prefix(StripRef::input(i));
-        for bus in 0..BUSES {
-            let grp = if bus % 2 == 0 { tap::L } else { tap::R };
-            let ins: Vec<[u16; 1]> = [tap::IN, tap::PRE_EQ, tap::POST_EQ, tap::PRE, tap::POST, grp]
-                .iter()
-                .map(|&tp| [Topology::bus_send(i, tp)])
-                .collect();
-            let refs: Vec<&[u16]> = ins.iter().map(|x| &x[..]).collect();
-            b.send_group(t.buses[bus], &refs, 1.0);
-        }
-        let first = b.num_send_groups() as u32 - BUSES as u32;
-        for bus in 0..BUSES {
-            let g = first + bus as u32;
-            let sp = format!("{p}/mix/{:02}", bus + 1);
-            b.bind_send(&format!("{sp}/on"), g, SendPart::On)?;
-            b.bind_send(&format!("{sp}/level"), g, SendPart::Level)?;
-            if bus % 2 == 0 {
-                b.bind_send(&format!("{sp}/type"), g, SendPart::Type { pair: true })?;
-            }
-        }
-        let (l, r) = Topology::main_send_strip(i);
-        let g = b.send_group(t.main, &[&[l, r]], 1.0);
-        b.bind_send(&format!("{p}/mix/st"), g, SendPart::On)?;
-        let g = b.send_group(t.mc, &[&[Topology::mc_send_strip(i)]], 1.0);
-        b.bind_send(&format!("{p}/mix/mono"), g, SendPart::On)?;
-        b.bind_send(&format!("{p}/mix/mlevel"), g, SendPart::Level)?;
-    }
+    bind_mix(b)?;
 
-    // busses: LR / mono assign, matrix sends
-    let taps = [tap::IN, tap::PRE_EQ, tap::POST_EQ, tap::PRE, tap::POST];
-    for bus in 0..BUSES {
-        let p = strip_prefix(StripRef::Bus(bus as u8));
-        let (l, r) = Topology::main_send_bus(bus);
-        let g = b.send_group(t.main, &[&[l, r]], 1.0);
-        b.bind_send(&format!("{p}/mix/st"), g, SendPart::On)?;
-        let g = b.send_group(t.mc, &[&[Topology::mc_send_bus(bus)]], 1.0);
-        b.bind_send(&format!("{p}/mix/mono"), g, SendPart::On)?;
-        b.bind_send(&format!("{p}/mix/mlevel"), g, SendPart::Level)?;
-        let ins: Vec<[u16; 1]> = taps
-            .iter()
-            .map(|&tp| [Topology::mtx_send_bus(bus, tp)])
-            .collect();
-        let refs: Vec<&[u16]> = ins.iter().map(|x| &x[..]).collect();
-        matrix_sends(b, t, &p, &refs, 1.0)?;
+    // local output delay (X036): /outputs/main/NN/delay -> output router
+    for k in 0..LOCAL_OUTS {
+        let path = format!("/outputs/main/{:02}/delay", k + 1);
+        let fields = [
+            ("on", OutputRouter::DELAY_ON + k as u16),
+            ("time", OutputRouter::DELAY_MS + k as u16),
+        ];
+        b.bind_fields(&path, t.output, block::MIX, &fields)?;
     }
-    // main LR -> matrices (stereo into mono: L + R at 0.5 each until X036 decides the law)
-    let ins: Vec<[u16; 2]> = taps
-        .iter()
-        .map(|&tp| {
-            [
-                Topology::mtx_send_main(tp, 0),
-                Topology::mtx_send_main(tp, 1),
-            ]
-        })
-        .collect();
-    let refs: Vec<&[u16]> = ins.iter().map(|x| &x[..]).collect();
-    matrix_sends(b, t, "/main/st", &refs, 0.5)?;
-    let ins: Vec<[u16; 1]> = taps.iter().map(|&tp| [Topology::mtx_send_mc(tp)]).collect();
-    let refs: Vec<&[u16]> = ins.iter().map(|x| &x[..]).collect();
-    matrix_sends(b, t, "/main/m", &refs, 1.0)?;
 
     // headamps (X035): gain on the source, in the input router
     for h in 0..HEADAMPS {
@@ -391,26 +321,69 @@ pub fn bind_console_into(b: &mut ParamMapBuilder, t: &Topology) -> Result<(), Bi
     Ok(())
 }
 
-/// Sends `<prefix>/mix/01..06` into the six matrices (odd sends carry the pair's `type`).
-fn matrix_sends(
-    b: &mut ParamMapBuilder,
-    t: &Topology,
-    prefix: &str,
-    inputs: &[&[u16]],
-    scale: f32,
-) -> Result<(), BindError> {
-    let first = b.num_send_groups() as u32;
-    for m in 0..MATRICES {
-        b.send_group(t.matrices[m], inputs, scale);
-    }
-    for m in 0..MATRICES {
-        let g = first + m as u32;
-        let sp = format!("{prefix}/mix/{:02}", m + 1);
-        b.bind_send(&format!("{sp}/on"), g, SendPart::On)?;
-        b.bind_send(&format!("{sp}/level"), g, SendPart::Level)?;
-        if m % 2 == 0 {
-            b.bind_send(&format!("{sp}/type"), g, SendPart::Type { pair: true })?;
+/// Bind every mix field of the console ([`crate::mix`]): strip fader / on / pan / LR / M/C,
+/// DCA and mute-group membership, the 16 input sends and 6 matrix sends, mute groups, DCAs,
+/// bus / matrix links and the mono mode.
+fn bind_mix(b: &mut ParamMapBuilder) -> Result<(), BindError> {
+    use MixField as F;
+    let has = |b: &ParamMapBuilder, p: &str| b.has_param(p);
+    for s in all_strips() {
+        let i = strip_index(s);
+        let p = strip_prefix(s);
+        b.bind_mix(&format!("{p}/mix/on"), F::On(i), Conv::Eng)?;
+        b.bind_mix(&format!("{p}/mix/fader"), F::Fader(i), Conv::DbToGain)?;
+        for (f, field, conv) in [
+            ("pan", F::Pan(i), Conv::Eng),
+            ("st", F::St(i), Conv::Eng),
+            ("mono", F::Mono(i), Conv::Eng),
+            ("mlevel", F::Mlevel(i), Conv::DbToGain),
+        ] {
+            let path = format!("{p}/mix/{f}");
+            if has(b, &path) {
+                b.bind_mix(&path, field, conv)?;
+            }
+        }
+        b.bind_mix(&format!("{p}/grp/dca"), F::Dca(i), Conv::Eng)?;
+        b.bind_mix(&format!("{p}/grp/mute"), F::MuteGrp(i), Conv::Eng)?;
+        let sends = match s {
+            StripRef::Ch(_) | StripRef::AuxIn(_) | StripRef::FxRtn(_) => BUSES,
+            StripRef::Bus(_) | StripRef::Main | StripRef::Mc => MATRICES,
+            StripRef::Mtx(_) => 0,
+        };
+        for d in 0..sends as u8 {
+            let sp = format!("{p}/mix/{:02}", d + 1);
+            b.bind_mix(&format!("{sp}/on"), F::SendOn(i, d), Conv::Eng)?;
+            b.bind_mix(&format!("{sp}/level"), F::SendLevel(i, d), Conv::DbToGain)?;
+            if d % 2 == 0 {
+                b.bind_mix(&format!("{sp}/pan"), F::SendPan(i, d), Conv::Eng)?;
+                b.bind_mix(&format!("{sp}/type"), F::SendType(i, d), Conv::Eng)?;
+                b.bind_mix(&format!("{sp}/panFollow"), F::SendFollow(i, d), Conv::Eng)?;
+            }
         }
     }
+    for k in 0..6u8 {
+        b.bind_mix(
+            &format!("/config/mute/{}", k + 1),
+            F::MuteGroup(k),
+            Conv::Eng,
+        )?;
+    }
+    for k in 0..8u8 {
+        b.bind_mix(&format!("/dca/{}/on", k + 1), F::DcaOn(k), Conv::Eng)?;
+        b.bind_mix(
+            &format!("/dca/{}/fader", k + 1),
+            F::DcaFader(k),
+            Conv::DbToGain,
+        )?;
+    }
+    for k in 0..(BUSES / 2) as u8 {
+        let path = format!("/config/buslink/{}-{}", 2 * k + 1, 2 * k + 2);
+        b.bind_mix(&path, F::BusLink(k), Conv::Eng)?;
+    }
+    for k in 0..(MATRICES / 2) as u8 {
+        let path = format!("/config/mtxlink/{}-{}", 2 * k + 1, 2 * k + 2);
+        b.bind_mix(&path, F::MtxLink(k), Conv::Eng)?;
+    }
+    b.bind_mix("/config/mono/mode", F::MonoMode, Conv::Eng)?;
     Ok(())
 }
