@@ -339,8 +339,7 @@ mod tests {
                 cycle(k);
             }
             let mut link =
-                DaemonLink::attach_quiet(&name.0, &OpenOptions::default(), WakeMode::Auto)
-                    .unwrap();
+                DaemonLink::attach_quiet(&name.0, &OpenOptions::default(), WakeMode::Auto).unwrap();
             let mut first_read = None;
             for k in 40..80 {
                 if link.in_current_epoch() {
@@ -353,7 +352,10 @@ mod tests {
                 let fresh = cycle(k);
                 if alive {
                     first_read.get_or_insert(k);
-                    assert!(fresh, "buf {buf}: read at cycle {k} is not the daemon's output");
+                    assert!(
+                        fresh,
+                        "buf {buf}: read at cycle {k} is not the daemon's output"
+                    );
                 }
             }
             assert_eq!(first_read, Some(40), "buf {buf}");
