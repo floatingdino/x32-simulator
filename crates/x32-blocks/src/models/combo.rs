@@ -49,6 +49,8 @@
 //! * Delay times are whole samples (`round(ms * fs / 1000)`, as DLY) and change by crossfading the
 //!   read position ([`crate::models::delay::XFADE_S`]); feedback, X-Feed, balance and mix glide
 //!   ([`crate::models::delay::SMOOTH_S`]), so does the MODD PAR / SER switch (an X-Feed glide).
+//! * After a reset the effects' input (not the dry path) fades in over [`INPUT_ONSET_S`], so a type
+//!   switch onto a running signal leaves no step for the delay / echoes / reflections to repeat.
 //! * Chorus / flanger: [`ModDelayCore`] at 100 % wet with no LoCut / HiCut (10 Hz / 20 kHz), spread
 //!   100 %, both delays = Delay, both widths = Depth; the chorus Wave morphs triangle -> sine as in
 //!   CRS, the flanger runs a triangle with Feed in its loop (no loop filters).
@@ -94,6 +96,10 @@ pub const MODD_CHORUS_PHASE: f32 = 180.0;
 const CHUNK: usize = 64;
 /// Values below this are flushed in the delay loop.
 const FLUSH: f32 = 1e-20;
+/// Fade-in of the effects' input after a reset (s): a type switch starts the model on a running
+/// signal, and every delay, echo and early reflection would otherwise repeat that step (seconds
+/// later for a long delay, where no output fade can hide it).
+pub const INPUT_ONSET_S: f64 = 0.01;
 
 /// Small PCM-70-style chamber of the combinations (WING `DEL/REV` geometry).
 pub const CHAMBER: Character = Character {
@@ -465,6 +471,9 @@ pub struct Combo {
     ga: Smooth,
     gb: Smooth,
     mix: Smooth,
+    /// Input fade-in after a reset (0 -> 1, [`INPUT_ONSET_S`]) and its per-sample step.
+    onset: f32,
+    onset_inc: f32,
 }
 
 impl Combo {
@@ -490,6 +499,8 @@ impl Combo {
             ga: Smooth::default(),
             gb: Smooth::default(),
             mix: Smooth::default(),
+            onset: 1.0,
+            onset_inc: (1.0 / (INPUT_ONSET_S * fs).max(1.0)) as f32,
         };
         m.apply();
         m.reset();
@@ -672,11 +683,22 @@ impl Combo {
     fn chunk(&mut self, l: &mut [f32], r: &mut [f32]) {
         let n = l.len();
         let (inc, c) = (self.xf_inc, self.sm);
-        // A in al / ar
+        // effect input (faded in after a reset) in xl / xr; A in al / ar
+        let (mut xl, mut xr) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
+        let (xl, xr) = (&mut xl[..n], &mut xr[..n]);
+        xl.copy_from_slice(l);
+        xr.copy_from_slice(r);
+        if self.onset < 1.0 {
+            for i in 0..n {
+                self.onset = (self.onset + self.onset_inc).min(1.0);
+                xl[i] *= self.onset;
+                xr[i] *= self.onset;
+            }
+        }
         let (mut al, mut ar) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
         let (al, ar) = (&mut al[..n], &mut ar[..n]);
-        al.copy_from_slice(l);
-        ar.copy_from_slice(r);
+        al.copy_from_slice(xl);
+        ar.copy_from_slice(xr);
         if let Some(d) = &mut self.delay {
             d.process(self.store.slice(), al, ar, inc, c);
         }
@@ -689,8 +711,8 @@ impl Combo {
         let (bl, br) = (&mut bl[..n], &mut br[..n]);
         for i in 0..n {
             let xf = self.xfeed.tick(c);
-            bl[i] = l[i] + xf * (al[i] - l[i]);
-            br[i] = r[i] + xf * (ar[i] - r[i]);
+            bl[i] = xl[i] + xf * (al[i] - xl[i]);
+            br[i] = xr[i] + xf * (ar[i] - xr[i]);
         }
         match &mut self.reverb {
             Some(rv) => rv.process(bl, br),
@@ -725,6 +747,7 @@ impl FxModel for Combo {
 
     fn reset(&mut self) {
         self.store.claim();
+        self.onset = 0.0;
         if let Some(d) = &mut self.delay {
             d.reset();
         }

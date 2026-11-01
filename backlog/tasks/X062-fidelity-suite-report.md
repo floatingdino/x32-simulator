@@ -35,3 +35,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 coordinator (X041k): ENH/EXC/IMG/EDI/SON laws per task log; ENH/EXC console latency.
 - 2026-11-01 coordinator (X065): verify main LR mute mutes M/C under mono/link; main holds level during Use-Master-Fader solo; main fader drives monitor only while soloed.
 - 2026-11-01 coordinator (X041l): AMP voicing/cabinet sweep, AMP default level, DRV drive range/unity, Even=0 no H2, cut slopes, latency.
+- 2026-11-01 coordinator (X041g): insert type switch fades through dry — can be louder than wet-only types on either side; check whether the X32 mutes the slot on type change (if so, switch via silence).

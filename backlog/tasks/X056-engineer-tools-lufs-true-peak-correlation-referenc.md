@@ -2,7 +2,7 @@
 id: X056
 title: Engineer tools: LUFS/true-peak, correlation, reference A/B
 stage: S5
-status: review
+status: done
 owner: agent-X056
 depends: [X03C]
 branch: task/X056
@@ -63,3 +63,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   outs still carries the mix only. The CR level knob in X32-Edit should change the reference level too.
   Proposed follow-ups: decode compressed formats (AIFF/MP3/FLAC) for references; optional sync of the reference
   position to DAW transport (MTC/MIDI clock, X057); a loudness history graph in the menu.
+- 2026-11-01 coordinator: merged (make check passes after X041g harness fix).
