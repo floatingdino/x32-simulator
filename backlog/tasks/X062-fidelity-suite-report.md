@@ -22,3 +22,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 coordinator: created.
 - 2026-11-01 coordinator (from X007, docs/research/reference-curves.md §4): hardware-measurement wishlist: EQ near Nyquist at 48k, 12/18 dB low-cut slopes, eq/2/eq/5 disabled under xover types, GEQ/TEQ curves, gate/dyn time constants. Fork wing tools/verify-hardware kit.
 - 2026-11-01 coordinator (from X034): verify dyn detector constants (PEAK follower vs avg, RMS 20/2 ms), LIN/LOG shapes, auto, 1.0034 thr factor, makeup vs mix order, EXP floor.
+- 2026-11-01 coordinator (from X031-X032): verify low-cut 12/18 dB slopes, delay position (inside Input slot: IN/LC tap and key include delay), key tap point, gate time constants (Wing-derived), key filter bilinear vs analog-matched at 48k.

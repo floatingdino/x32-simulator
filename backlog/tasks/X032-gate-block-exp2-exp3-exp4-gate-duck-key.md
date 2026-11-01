@@ -2,7 +2,7 @@
 id: X032
 title: Gate block (EXP2/EXP3/EXP4/GATE/DUCK + key)
 stage: S3
-status: review
+status: done
 owner: agent-X031-X032
 depends: [X030, X004, X007]
 branch: task/X031-X032
@@ -55,3 +55,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   bank); (2) key solo/listen: `GateBlock::key_signal()` exists, monitor task to route it; (3) hardware: gate time
   constants, key tap point, key filter discretisation; (4) stereo-linked channel pairs (/config/chlink) need a
   shared detector (X035/X036).
+- 2026-11-01 coordinator: merged (additive lib.rs/Cargo.toml union; make check passes).

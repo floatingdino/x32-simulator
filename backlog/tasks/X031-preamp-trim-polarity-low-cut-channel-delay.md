@@ -2,7 +2,7 @@
 id: X031
 title: Preamp/trim, polarity, low cut, channel delay
 stage: S3
-status: review
+status: done
 owner: agent-X031-X032
 depends: [X030, X004, X007]
 branch: task/X031-X032
@@ -45,3 +45,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   Proposed follow-ups: hardware check of 12/18 dB slopes and the delay position (verify-hardware kit); X03A to
   route model changes through `input::map_param` + the factory to build InputBlock per strip (KeyOut from
   `key::source_index`).
+- 2026-11-01 coordinator: merged (additive lib.rs/Cargo.toml union; make check passes).
