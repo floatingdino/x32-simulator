@@ -18,8 +18,8 @@
 //! syscalls on the RT side (tested in `tests/router_alloc.rs`).
 //!
 //! [`resolve`] maps an X32 output tap lane to the engine port that carries it: card, local, aux,
-//! P16 and AES50 A/B outs come from X023's output router node; the control-room/phones outputs
-//! are not produced by the engine yet and read silence.
+//! P16 and AES50 A/B outs come from X023's output router node; the control-room and phones
+//! outputs are the monitor node's L/R (X038: solo bus or monitor source after dim / level).
 
 use std::ptr;
 use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering::*};
@@ -48,7 +48,7 @@ pub fn resolve(topo: &Topology, t: TapChannel) -> Option<Port> {
         Tap::P16 => out(OUT_P16),
         Tap::Aes50A => out(OUT_AES50A),
         Tap::Aes50B => out(OUT_AES50B),
-        Tap::ControlRoom | Tap::Phones => None,
+        Tap::ControlRoom | Tap::Phones => Some(Port::node(topo.monitor, lane as u32)),
     }
 }
 
@@ -319,8 +319,15 @@ mod tests {
                 Some(Port::node(topo.output, (base + 1) as u32))
             );
         }
-        assert_eq!(resolve(topo, tc(Tap::ControlRoom, LEFT)), None);
-        assert_eq!(resolve(topo, tc(Tap::Phones, RIGHT)), None);
+        // control room and phones: the monitor node (X038)
+        assert_eq!(
+            resolve(topo, tc(Tap::ControlRoom, LEFT)),
+            Some(Port::node(topo.monitor, 0))
+        );
+        assert_eq!(
+            resolve(topo, tc(Tap::Phones, RIGHT)),
+            Some(Port::node(topo.monitor, 1))
+        );
         assert_eq!(resolve(topo, tc(Tap::CardOut, 0)), None);
         assert_eq!(resolve(topo, tc(Tap::CardOut, 33)), None);
         // every resolvable lane is a real port of the built graph
@@ -334,7 +341,7 @@ mod tests {
     }
 
     /// Card in 31/32 -> placeholder console (unity) -> card out 31/32 -> router -> bridge
-    /// consumer: the bridged audio is the card input; unproduced taps are silent.
+    /// consumer: the bridged audio is the card input; `cr.L` carries the monitor (ch 31 PFL).
     #[test]
     fn feeds_card_outs_into_a_bridge() {
         let mut c = console();
@@ -344,7 +351,17 @@ mod tests {
             ..BridgeConfig::default()
         });
         let feed = Feed::for_taps(producer, c.topology(), &taps);
-        assert_eq!(feed.ports()[2], None);
+        let mon = c.topology().monitor;
+        assert_eq!(feed.ports()[2], Some(Port::node(mon, 0)));
+        // monitor: ch 31 PFL at unity (what the monitor composer sets for a solo)
+        use x32_engine::mix::monitor::{input, param};
+        use x32_engine::strip::{block, param::SEND};
+        let tx = c.param_sender();
+        for k in [input::PFL_L, input::PFL_R] {
+            let i = input::strip(30, k) as u16;
+            tx.set(mon, block::MIX, SEND + i, 1.0).unwrap();
+        }
+        tx.set(mon, block::MIX, param::LEVEL, 1.0).unwrap();
         let (_ctl, mut rt) = router(FeedSet::new(vec![feed]), 64);
         consumer.configure(48_000.0, 64);
         consumer.start();
@@ -381,7 +398,7 @@ mod tests {
             &got[0][..8]
         );
         assert!(got[1].iter().all(|&x| (x + 0.5).abs() < 1e-3));
-        assert!(got[2].iter().all(|&x| x.abs() < 1e-6));
+        assert!(got[2].iter().all(|&x| (x - 0.25).abs() < 1e-3));
     }
 
     #[test]

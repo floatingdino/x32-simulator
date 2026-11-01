@@ -27,3 +27,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 coordinator (from X035, engine.md + assembly/): verify X035 assumptions: PRE insert before PRE dyn, <-EQ tap includes PRE dyn, low cut mirrored under hadly, linked detection semantics.
 - 2026-11-01 coordinator: (from X036) verify PAN_LAW (-3 dB centre const power), LCR law, GRP_USES_LEVEL=false, SENDS_FOLLOW_MUTE=true, STEREO_TO_MONO=0.5 (test: -20 dBFS ch1 centre -> -23 dBFS main L/R). (from X039) RTA peak hold/decay law, /meters/10 /14 per-FX layouts.
 - 2026-11-01 coordinator (from X03B): verify automix tap (PRE detect, post-fader apply), 5 ms/100 ms detector, mute-leaves-group (signal-flow.md Q7).
+- 2026-11-01 coordinator (from X038): verify PFL mono unity both sides, dimpfl, monitor source LR==LRAFL, osc/talkback add vs replace; not modelled: /config/solo/mute, masterctrl, talkback latch + comp.

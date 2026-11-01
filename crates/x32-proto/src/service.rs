@@ -26,6 +26,11 @@
 //! - `/showdump` lists the cues that exist (number != 0, as X32-Edit's show writer) and the
 //!   scenes and snippets with `hasdata`.
 //! - Setting `/-stat/solosw/NN` updates `/-stat/solo` (any solo on), as the console does (9).
+//! - Solo switch bookkeeping (X038, store-side so every client sees it): with `/config/solo
+//!   exclusive` ON, switching a solo on switches every other one off (last solo wins);
+//!   `followsel` ON selects (`/-stat/selidx`) the strip just soloed (switches 01-72);
+//!   `followsolo` ON moves an active solo to the strip a client selects; `/-action/clearsolo`
+//!   switches every solo off [I: follow semantics].
 
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -301,6 +306,15 @@ pub fn expand_stars(path: &str, i0: i32, i1: i32) -> Vec<String> {
 
 // ------------------------------------------------------------------------------ service
 
+/// Parameters of the solo switch bookkeeping (X038).
+struct SoloCfg {
+    exclusive: ParamId,
+    followsel: ParamId,
+    followsolo: ParamId,
+    selidx: ParamId,
+    clearsolo: ParamId,
+}
+
 /// The protocol state machine. Shared by the receive and tick threads.
 pub struct Service {
     store: Arc<ParamStore>,
@@ -311,6 +325,7 @@ pub struct Service {
     name_param: Option<ParamId>,
     solo_param: Option<ParamId>,
     solosw_node: Option<NodeId>,
+    solo_cfg: Option<SoloCfg>,
     action_node: Option<NodeId>,
     show_node: Option<NodeId>,
     /// `/-show/showfile/{cue,scene,snippet}/NNN` nodes, in that order.
@@ -351,6 +366,15 @@ impl Service {
             name_param,
             solo_param: s.lookup_param("/-stat/solo"),
             solosw_node: s.lookup_node("/-stat/solosw"),
+            solo_cfg: (|| {
+                Some(SoloCfg {
+                    exclusive: s.lookup_param("/config/solo/exclusive")?,
+                    followsel: s.lookup_param("/config/solo/followsel")?,
+                    followsolo: s.lookup_param("/config/solo/followsolo")?,
+                    selidx: s.lookup_param("/-stat/selidx")?,
+                    clearsolo: s.lookup_param("/-action/clearsolo")?,
+                })
+            })(),
             action_node: s.lookup_node("/-action"),
             show_node: s.lookup_node("/-show/showfile/show"),
             show_items,
@@ -623,8 +647,50 @@ impl Service {
         }
     }
 
+    /// Solo switch bookkeeping (module docs) after a client set parameter `p`.
+    fn solo_logic(&self, p: ParamId) {
+        let (Some(cfg), Some(sw)) = (&self.solo_cfg, self.solosw_node) else {
+            return;
+        };
+        let st = &*self.store;
+        let sc = st.schema();
+        let on = |q: ParamId| st.get_raw(q) != 0;
+        let set = |q: ParamId, v: i32| {
+            let _ = st.set_raw(q, v, ORIGIN_LOCAL);
+        };
+        if sc.param_node(p) == sw && on(p) {
+            let mut idx = None;
+            for (k, q) in sc.params_of(sw).enumerate() {
+                if q == p {
+                    idx = Some(k);
+                } else if on(cfg.exclusive) && on(q) {
+                    set(q, 0);
+                }
+            }
+            if let Some(k) = idx.filter(|&k| k < 72) {
+                if on(cfg.followsel) {
+                    set(cfg.selidx, k as i32);
+                }
+            }
+        } else if p == cfg.clearsolo {
+            for q in sc.params_of(sw) {
+                if on(q) {
+                    set(q, 0);
+                }
+            }
+            self.after_set(sw);
+        } else if p == cfg.selidx && on(cfg.followsolo) && sc.params_of(sw).any(on) {
+            let sel = st.get_raw(cfg.selidx).max(0) as usize;
+            for (k, q) in sc.params_of(sw).enumerate() {
+                set(q, (k == sel) as i32);
+            }
+            self.after_set(sw);
+        }
+    }
+
     /// Pass a set of `/-action/<x>` (by parameter) to the library.
     fn after_param(&self, p: ParamId, origin: Origin) {
+        self.solo_logic(p);
         let sc = self.store.schema();
         if Some(sc.param_node(p)) != self.action_node {
             return;
@@ -1049,5 +1115,68 @@ mod tests {
             t,
         );
         assert_eq!(svc.store.get_raw(solo), 0);
+    }
+
+    #[test]
+    fn exclusive_solo_follow_and_clear() {
+        let svc = svc();
+        let t = Instant::now();
+        let sc = svc.store.schema();
+        let sw = |k: usize| sc.lookup_param(&format!("/-stat/solosw/{k:02}")).unwrap();
+        let get = |p| svc.store.get_raw(p);
+        let solo = sc.lookup_param("/-stat/solo").unwrap();
+        let selidx = sc.lookup_param("/-stat/selidx").unwrap();
+        let on = |k: usize| {
+            req(
+                &svc,
+                1,
+                Message::new(format!("/-stat/solosw/{k:02}"), vec![Arg::Int(1)]),
+                t,
+            );
+        };
+        // additive by default
+        on(3);
+        on(7);
+        assert_eq!((get(sw(3)), get(sw(7))), (1, 1));
+        // exclusive: last solo wins
+        req(
+            &svc,
+            1,
+            Message::new("/config/solo/exclusive", vec![Arg::Int(1)]),
+            t,
+        );
+        on(50);
+        assert_eq!((get(sw(3)), get(sw(7)), get(sw(50))), (0, 0, 1));
+        assert_eq!(get(solo), 1);
+        // sel follows solo
+        req(
+            &svc,
+            1,
+            Message::new("/config/solo/followsel", vec![Arg::Int(1)]),
+            t,
+        );
+        on(5);
+        assert_eq!((get(sw(50)), get(selidx)), (0, 4));
+        // solo follows sel (while soloing)
+        req(
+            &svc,
+            1,
+            Message::new("/config/solo/followsolo", vec![Arg::Int(1)]),
+            t,
+        );
+        req(&svc, 1, Message::new("/-stat/selidx", vec![Arg::Int(9)]), t);
+        assert_eq!((get(sw(5)), get(sw(10))), (0, 1));
+        // clear solo
+        req(
+            &svc,
+            1,
+            Message::new("/-action/clearsolo", vec![Arg::Int(1)]),
+            t,
+        );
+        assert!((1..=80).all(|k| get(sw(k)) == 0));
+        assert_eq!(get(solo), 0);
+        // no solo active: selecting does not start one
+        req(&svc, 1, Message::new("/-stat/selidx", vec![Arg::Int(2)]), t);
+        assert!((1..=80).all(|k| get(sw(k)) == 0));
     }
 }

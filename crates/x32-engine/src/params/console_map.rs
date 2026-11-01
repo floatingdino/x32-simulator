@@ -8,6 +8,7 @@
 //! | `<input>/mix/NN/{on,level,pan,type,panFollow}` | bus NN (pair) | `MIX` | mix composer: `SEND + bus_send(strip, tap)` gains |
 //! | `/bus/NN/mix/MM`, `/main/{st,m}/mix/MM` | matrix MM (pair) | `MIX` | mix composer: matrix send gains |
 //! | `/config/mute/N`, `/dca/N/{on,fader}`, `/config/{bus,mtx}link`, `/config/mono/mode` | (all strips) | `MIX` | mix composer: effective mute, DCA gain, links, LCR; bus / matrix `param::LINK_PAIR` + partner gains `param::PAIR_SEND` (X037) |
+//! | `/-stat/solosw/NN`, `/-stat/keysolo`, `/config/solo/*`, `/config/talk[/A,/B]/*`, `/-stat/talk/{A,B}`, `/config/osc/*`, `/-stat/osc/on` | monitor, generator, bus / main / M/C / matrix | `MIX` | monitor composer ([`crate::mix::monitor`], X038): monitor send gains + level / dim / mono / delay, generator gains, injection send gains |
 //! | `/outputs/main/NN/delay/{on,time}` | output router | `MIX` | `OutputRouter::DELAY_ON / DELAY_MS + NN-1` (0/1, ms); applied wherever output NN is patched (`RoutingTable::delay`, X037) |
 //! | `<strip>/{preamp,delay}` | strip | `slot(Input)` | [`layout::input`] |
 //! | `<strip>/gate[/filter]` | strip | `slot(Gate)` | [`layout::gate`] |
@@ -25,7 +26,9 @@
 //! Values are engineering units ([`super::Conv::Eng`]) unless the table says otherwise. Not bound
 //! yet (popped and ignored): names/icons/colours, `/config/{aux,fx}link` and the other `linkcfg`
 //! fields (parameter mirroring is a control-side store hook, `x32_blocks::assembly::link`),
-//! `/config/mono/link`, solo / monitor (X038), `/ch/09..32/automix` (group is always OFF), routing (`/config/routing`,
+//! `/config/mono/link`, `/config/solo/{exclusive,followsel,followsolo}` (store-side, x32-proto),
+//! `/config/solo/{masterctrl,mute}`, `/config/talk/*/latch`, `/ch/09..32/automix` (group is
+//! always OFF), routing (`/config/routing`,
 //! `/outputs` src/pos: X023 `RoutingControl`), and everything outside the scene (`/-stat`,
 //! `/-prefs`, ...).
 
@@ -412,5 +415,60 @@ fn bind_mix(b: &mut ParamMapBuilder) -> Result<(), BindError> {
         b.bind_mix(&path, F::MtxLink(k), Conv::Eng)?;
     }
     b.bind_mix("/config/mono/mode", F::MonoMode, Conv::Eng)?;
-    Ok(())
+    bind_monitor(b)
+}
+
+/// Bind the solo / monitor / talkback / oscillator fields ([`crate::mix::monitor`], X038).
+fn bind_monitor(b: &mut ParamMapBuilder) -> Result<(), BindError> {
+    use crate::mix::monitor::SOLO_SWITCHES;
+    use crate::mix::MonField as M;
+    let mon = |b: &mut ParamMapBuilder, path: &str, f: M, conv: Conv| {
+        b.bind_mix(path, MixField::Mon(f), conv)
+    };
+    for k in 0..SOLO_SWITCHES {
+        mon(
+            b,
+            &format!("/-stat/solosw/{:02}", k + 1),
+            M::Solo(k as u8),
+            Conv::Eng,
+        )?;
+    }
+    mon(b, "/-stat/keysolo", M::KeySolo, Conv::Eng)?;
+    for (f, field, conv) in [
+        ("level", M::Level, Conv::DbToGain),
+        ("source", M::Source, Conv::Eng),
+        ("sourcetrim", M::SourceTrim, Conv::DbToGain),
+        ("chmode", M::ChMode, Conv::Eng),
+        ("busmode", M::BusMode, Conv::Eng),
+        ("dcamode", M::DcaMode, Conv::Eng),
+        ("dimatt", M::DimAtt, Conv::DbToGain),
+        ("dim", M::Dim, Conv::Eng),
+        ("mono", M::Mono, Conv::Eng),
+        ("delay", M::Delay, Conv::Eng),
+        ("delaytime", M::DelayTime, Conv::Eng),
+        ("dimpfl", M::DimPfl, Conv::Eng),
+    ] {
+        mon(b, &format!("/config/solo/{f}"), field, conv)?;
+    }
+    mon(b, "/config/talk/enable", M::TalkEnable, Conv::Eng)?;
+    mon(b, "/config/talk/source", M::TalkSource, Conv::Eng)?;
+    for (k, ab) in ["A", "B"].iter().enumerate() {
+        let k = k as u8;
+        let p = format!("/config/talk/{ab}");
+        mon(b, &format!("{p}/level"), M::TalkLevel(k), Conv::DbToGain)?;
+        mon(b, &format!("{p}/dim"), M::TalkDim(k), Conv::Eng)?;
+        mon(b, &format!("{p}/destmap"), M::TalkDest(k), Conv::Eng)?;
+        mon(b, &format!("/-stat/talk/{ab}"), M::TalkOn(k), Conv::Eng)?;
+    }
+    for (f, field, conv) in [
+        ("level", M::OscLevel, Conv::DbToGain),
+        ("f1", M::OscF1, Conv::Eng),
+        ("f2", M::OscF2, Conv::Eng),
+        ("fsel", M::OscFsel, Conv::Eng),
+        ("type", M::OscType, Conv::Eng),
+        ("dest", M::OscDest, Conv::Eng),
+    ] {
+        mon(b, &format!("/config/osc/{f}"), field, conv)?;
+    }
+    mon(b, "/-stat/osc/on", M::OscOn, Conv::Eng)
 }

@@ -246,6 +246,11 @@ Order per manual [M]: **Insert (pre/post-EQ) -> 6-band parametric EQ -> compress
 - **Oscillator**: `/config/osc/{level, f1, f2 (20..20k, 121 log steps), fsel F1|F2, type SINE|PINK|WHITE, dest}`
   [O][S]; `dest` 0..25 = `MixBus 1-16, L, R, L+R, M/C, Matrix 1-6`; on/off via `/-stat/osc/on` [O]. Injection
   point: summed into the destination bus input [I] (block diagram "OSCILLATOR ... GENERATE GAIN").
+- **Simulator (X038)**: `crates/x32-engine/src/mix/monitor.rs` / `generator.rs` docs list every choice marked [I]
+  above and below: solo replaces the source; mono PFL at unity on both sides; AFL = post-pan; `dimpfl` = PFL x
+  `dimatt`; key solo = gate key (`/-stat/keysolo`); `LR` = `LRAFL` = main POST, `LRPFL` = main PRE, `AUX56/78` = raw
+  aux in 5-8; `cr` = `phones` = Monitor L/R; noise at the sine's RMS; oscillator / talkback summed into the
+  destination (not replacing it); talkback compressor, `masterctrl`, solo `mute` not modelled.
 - **RTA** (fw 2.0): source selectable, pre/post EQ per channel view [M]; metering only (X039).
 
 ## 12. Fader, pan and level laws

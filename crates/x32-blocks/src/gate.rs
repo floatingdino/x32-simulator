@@ -443,6 +443,11 @@ impl StripBlock for GateBlock {
         }
     }
 
+    fn key_signal(&self) -> Option<&[f32]> {
+        // the strip's key-solo tap (X038); empty while the gate is off
+        (self.key_len > 0).then(|| GateBlock::key_signal(self))
+    }
+
     fn set_param(&mut self, p: u16, v: f32) {
         if !v.is_finite() {
             return;

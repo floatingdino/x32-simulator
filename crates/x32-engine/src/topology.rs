@@ -6,7 +6,7 @@
 //! externals: card in 1-32 | aux jacks 1-6 + USB L/R | FX 1-4 L/R returns (previous block) |
 //!            local in 1-32 | AES50-A/B 1-48 | talkback int/ext | bus 1-16 POST (previous block)
 //! L0  input router (X023): every external -> ch 1-32 / aux 1-8 strip inputs  1 node
-//!     (FX 5-8: insert-only, no inputs, level 0)
+//!     (FX 5-8: insert-only, no inputs, level 0; generator: oscillator + talkback A/B, X038)
 //! L1  ch 1-32 strips       aux 1-8 strips        fxrtn 1L..4R strips        48 x StripNode (mono)
 //!     taps IN/LC, <-EQ, EQ->, PRE, POST, L, R -> 16 bus sends; L/R -> main LR; POST -> M/C
 //! L2  bus 1-16                                                               16 x StripNode (mono)
@@ -14,6 +14,8 @@
 //! L4  matrix 1-6 (bus, main LR, M/C taps IN/LC..POST) | FX 1-4 (source MIX1-16 / M/C)  6 + 4
 //! L5  output router (X023): card out 1-32, local out 1-16, aux out 1-6, P16 1-16,
 //!     AES50-A/B 1-48, AES/EBU 1-2, USB rec 1-2                                1 node
+//!   | monitor (X038): solo bus (PFL / AFL / key of every strip) or monitor source -> mono,
+//!     dim, level, delay -> monitor L/R (control room, phones)                  1 node
 //! ```
 //!
 //! * **Sum + strip in one node.** Every mix bus, main, M/C and matrix is a single
@@ -36,6 +38,15 @@
 //!   by [`crate::routing::RoutingControl`]; until one is published they run
 //!   [`RoutingTable::passthrough`] (ch *n* <- card in *n*, card out *n* = channel *n* POST, local
 //!   out 1/2 = main L/R POST, local out 3 = M/C POST).
+//! * **Monitor** (X038) runs beside the output router (no extra level barrier). The host bridge
+//!   taps `cr` / `phones`, the meters and the RTA read its outputs directly; the output patch's
+//!   Monitor L/R sources read them one block late (monitor-feedback externals, copied after the
+//!   cycle like FX returns).
+//! * **Generator injection** (X038): the generator's oscillator / talkback A / talkback B outputs
+//!   are the last inputs of every bus, main LR, M/C (and, oscillator only, matrix) send sum
+//!   ([`Topology::bus_gen_send`], [`Topology::main_gen_send`], [`Topology::mc_gen_send`],
+//!   [`Topology::mtx_osc_send`]); their gains are the destinations
+//!   ([`crate::mix::monitor::MonitorLogic`]).
 //! * **Placeholders** (replaced by X036/X040): every block is [`Bypass`]; all bus, M/C and
 //!   matrix sends are off; input strips are assigned to main LR at unity, busses are not; FX 1-4
 //!   read bus 13-16 (mono to both sides).
@@ -47,6 +58,8 @@ use std::sync::Arc;
 
 use crate::graph::{Graph, GraphBuilder, GraphError, NodeId, Port};
 use crate::mix::automix::{self, Automix, AutomixShared};
+use crate::mix::generator::{self, GenNode};
+use crate::mix::monitor::{self, MonitorNode};
 use crate::routing::addr::Phys;
 use crate::routing::{InputRouter, OutputRouter, RoutingSender, RoutingTable, ROUTED_INPUTS};
 use crate::strip::{tap, Bypass, FxNode, SendSum, Slot, StripBlock, StripChain, StripNode};
@@ -89,8 +102,10 @@ pub const EXT_AES50B_IN: usize = EXT_AES50A_IN + 48;
 pub const EXT_TALKBACK: usize = EXT_AES50B_IN + 48;
 /// First external: bus 1-16 POST of the previous cycle (bus as channel source).
 pub const EXT_BUS_FEEDBACK: usize = EXT_TALKBACK + 2;
+/// First external: monitor L, R of the previous cycle (output-patch source Monitor L/R, X038).
+pub const EXT_MONITOR: usize = EXT_BUS_FEEDBACK + BUSES;
 /// Number of externals.
-pub const NUM_EXTERNAL: usize = EXT_BUS_FEEDBACK + BUSES;
+pub const NUM_EXTERNAL: usize = EXT_MONITOR + 2;
 
 /// Output patch: card out 1-32 (to the DAW).
 pub const OUT_CARD: usize = 0;
@@ -183,6 +198,8 @@ pub enum Source {
     /// A raw local / AES50 / talkback input (card and aux are [`Source::CardIn`] /
     /// [`Source::AuxIn`]).
     Input(Phys),
+    /// Monitor (control room) out `0` = L, `1` = R (X038).
+    Monitor(u8),
 }
 
 impl Source {
@@ -248,6 +265,10 @@ pub struct Topology {
     pub output: NodeId,
     /// Input router (feeds ch 1-32 and aux in 1-8).
     pub input_router: NodeId,
+    /// Oscillator + talkback generator ([`crate::mix::generator`], X038).
+    pub gen: NodeId,
+    /// Monitor: solo bus and control-room / phones out ([`crate::mix::monitor`], X038).
+    pub monitor: NodeId,
     sources: Vec<Source>,
 }
 
@@ -303,6 +324,26 @@ impl Topology {
     /// Send index, in a matrix node, of M/C tap `t` (`IN..=POST`).
     pub fn mtx_send_mc(t: u32) -> u16 {
         (BUSES * MTX_TAPS + 2 * MTX_TAPS) as u16 + t as u16
+    }
+
+    /// Send index, in a bus node, of generator output `k` ([`generator::out`]).
+    pub fn bus_gen_send(k: u32) -> u16 {
+        (INPUT_STRIPS * tap::MONO_COUNT as usize) as u16 + k as u16
+    }
+
+    /// Send index, in the main node, of generator output `k` into channel `ch` (0 = L, 1 = R).
+    pub fn main_gen_send(k: u32, ch: u32) -> u16 {
+        ((INPUT_STRIPS + BUSES) * 2) as u16 + (2 * k + ch) as u16
+    }
+
+    /// Send index, in the M/C node, of generator output `k`.
+    pub fn mc_gen_send(k: u32) -> u16 {
+        (INPUT_STRIPS + BUSES) as u16 + k as u16
+    }
+
+    /// Send index, in a matrix node, of the oscillator.
+    pub fn mtx_osc_send() -> u16 {
+        ((BUSES + 3) * MTX_TAPS) as u16
     }
 
     /// Input index, in an FX 1-4 node, of bus `bus` (POST) (value for
@@ -374,7 +415,11 @@ pub fn build_routed(
             }
             _ => {}
         }
-        g.add_node(name, StripNode::outputs(stereo), ins, node)
+        if s.input_index().is_some() {
+            // key solo (X038)
+            node = node.with_key_tap();
+        }
+        g.add_node(name, node.num_outputs(), ins, node)
     }
     let amix = AutomixShared::new(sample_rate);
 
@@ -386,6 +431,13 @@ pub fn build_routed(
         &all_ext,
         InputRouter::new(routing.subscribe()),
     )?;
+
+    // L0: oscillator + talkback (X038).
+    let tb: Vec<Port> = (0..2)
+        .map(|k| Port::External((EXT_TALKBACK + k) as u32))
+        .collect();
+    let gen = g.add_node("gen", generator::out::COUNT, &tb, GenNode::new(sample_rate))?;
+    let gen_port = |k: u32| Port::node(gen, k);
 
     // L1: input strips.
     let mut inputs = Vec::with_capacity(INPUT_STRIPS);
@@ -420,6 +472,7 @@ pub fn build_routed(
     let bus_ins: Vec<Port> = (0..INPUT_STRIPS)
         .flat_map(|i| (0..tap::MONO_COUNT).map(move |t| (i, t)))
         .map(|(i, t)| strip_port(i, t))
+        .chain((0..generator::out::COUNT).map(gen_port))
         .collect();
     let mut buses = Vec::with_capacity(BUSES);
     for b in 0..BUSES {
@@ -443,6 +496,10 @@ pub fn build_routed(
         main_ins.extend([bus_port(b, tap::L), bus_port(b, tap::R)]);
         main_sends.extend([(0, 0.0), (1, 0.0)]);
     }
+    for k in 0..generator::out::COUNT {
+        main_ins.extend([gen_port(k), gen_port(k)]);
+        main_sends.extend([(0, 0.0), (1, 0.0)]);
+    }
     let main = strip_node(
         &mut g,
         &amix,
@@ -456,6 +513,7 @@ pub fn build_routed(
     let mc_ins: Vec<Port> = (0..INPUT_STRIPS)
         .map(|i| strip_port(i, tap::POST))
         .chain((0..BUSES).map(|b| bus_port(b, tap::POST)))
+        .chain((0..generator::out::COUNT).map(gen_port))
         .collect();
     let sends = vec![(0, 0.0); mc_ins.len()];
     let mc = strip_node(
@@ -486,6 +544,7 @@ pub fn build_routed(
     }
     mtx_ins.extend((0..tap::STEREO_COUNT).map(|o| Port::node(main, o)));
     mtx_ins.extend((0..MTX_TAPS as u32).map(|t| Port::node(mc, t)));
+    mtx_ins.push(gen_port(generator::out::OSC));
     let mut matrices = Vec::with_capacity(MATRICES);
     for m in 0..MATRICES {
         let sends = vec![(0, 0.0); mtx_ins.len()];
@@ -495,6 +554,23 @@ pub fn build_routed(
             &mut g, &amix, factory, name, s, &mtx_ins, sends, false,
         )?);
     }
+
+    // L5: monitor (X038), beside the output router.
+    let mute_node = |i: usize| match crate::routing::addr::mute_strip(i) {
+        StripRef::Bus(b) => buses[b as usize],
+        StripRef::Main => main,
+        StripRef::Mc => mc,
+        StripRef::Mtx(m) => matrices[m as usize],
+        s => inputs[s.input_index().expect("input strip")],
+    };
+    let mon_ins = monitor::monitor_inputs(mute_node, |k| Port::External((EXT_AUX_IN + k) as u32));
+    let mon_ports: Vec<Port> = mon_ins.iter().map(|&(_, p)| p).collect();
+    let monitor = g.add_node(
+        "monitor",
+        monitor::OUTPUTS,
+        &mon_ports,
+        MonitorNode::new(sample_rate, block),
+    )?;
 
     // L5: output router.
     let mut sources = Vec::new();
@@ -558,6 +634,13 @@ pub fn build_routed(
     for p in raw {
         src(Source::Input(p), Port::External(p.external() as u32));
     }
+    for ch in 0..2u8 {
+        // one block late (see the module docs)
+        src(
+            Source::Monitor(ch),
+            Port::External((EXT_MONITOR + ch as usize) as u32),
+        );
+    }
     let output = g.add_node(
         "out",
         NUM_OUTPUTS as u32,
@@ -578,6 +661,8 @@ pub fn build_routed(
         fx,
         output,
         input_router,
+        gen,
+        monitor,
         sources,
     };
     routing.publish(RoutingTable::passthrough(&topo));
@@ -594,7 +679,7 @@ mod tests {
         assert_eq!(g.num_external(), NUM_EXTERNAL);
         assert_eq!(
             g.num_nodes(),
-            1 + INPUT_STRIPS + BUSES + 2 + FX_SLOTS + MATRICES + 1
+            1 + 1 + INPUT_STRIPS + BUSES + 2 + FX_SLOTS + MATRICES + 1 + 1
         );
         assert_eq!(g.num_levels(), 6);
         // L0: input router, FX return strips (externals only), FX 5-8 (insert-only);
@@ -606,13 +691,15 @@ mod tests {
         }
         assert_eq!(
             g.level_range(0).len(),
-            1 + FX_RETURNS + FX_SLOTS - FX_WITH_RETURNS
+            2 + FX_RETURNS + FX_SLOTS - FX_WITH_RETURNS
         );
+        assert_eq!(g.level_of(t.gen), 0);
         assert_eq!(g.level_range(1).len(), ROUTED_INPUTS);
         assert_eq!(g.level_range(2).len(), BUSES);
         assert_eq!(g.level_range(3).len(), 2);
         assert_eq!(g.level_range(4).len(), MATRICES + FX_WITH_RETURNS);
-        assert_eq!(g.level_range(5).len(), 1);
+        assert_eq!(g.level_range(5).len(), 2);
+        assert_eq!(g.level_of(t.monitor), 5);
         assert_eq!(g.level_of(t.main), 3);
         assert_eq!(g.level_of(t.fx[3]), 4); // reads M/C
         assert_eq!(g.level_of(t.fx[7]), 0); // insert-only: no inputs
@@ -640,12 +727,62 @@ mod tests {
         assert_eq!(g.num_outputs_of(t.output), NUM_OUTPUTS);
         assert_eq!(g.num_outputs_of(t.main), tap::STEREO_COUNT as usize);
         assert_eq!(g.num_outputs_of(t.buses[0]), tap::MONO_COUNT as usize);
+        assert_eq!(g.num_outputs_of(t.inputs[0]), tap::MONO_COUNT as usize + 1);
         assert_eq!(
             g.inputs_of(t.inputs[40]),
             &[Port::External(EXT_FX_RETURN as u32)]
         );
-        assert_eq!(g.inputs_of(t.buses[0]).len(), INPUT_STRIPS * 7);
-        assert_eq!(g.inputs_of(t.main).len(), (INPUT_STRIPS + BUSES) * 2);
+        assert_eq!(g.inputs_of(t.buses[0]).len(), INPUT_STRIPS * 7 + 3);
+        assert_eq!(g.inputs_of(t.main).len(), (INPUT_STRIPS + BUSES + 3) * 2);
+        // generator injection (X038)
+        let bus = g.inputs_of(t.buses[2]);
+        assert_eq!(
+            bus[Topology::bus_gen_send(generator::out::TB_B) as usize],
+            Port::node(t.gen, generator::out::TB_B)
+        );
+        let main = g.inputs_of(t.main);
+        assert_eq!(
+            main[Topology::main_gen_send(generator::out::OSC, 1) as usize],
+            Port::node(t.gen, generator::out::OSC)
+        );
+        assert_eq!(
+            g.inputs_of(t.mc)[Topology::mc_gen_send(generator::out::TB_A) as usize],
+            Port::node(t.gen, generator::out::TB_A)
+        );
+        assert_eq!(
+            g.inputs_of(t.matrices[1])[Topology::mtx_osc_send() as usize],
+            Port::node(t.gen, generator::out::OSC)
+        );
+        // monitor inputs (X038)
+        use crate::mix::monitor::input as mi;
+        let mon = g.inputs_of(t.monitor);
+        assert_eq!(mon.len(), mi::COUNT);
+        assert_eq!(
+            mon[mi::strip(5, mi::PFL_R)],
+            Port::node(t.inputs[5], tap::PRE)
+        );
+        assert_eq!(
+            mon[mi::strip(5, mi::AFL_R)],
+            Port::node(t.inputs[5], tap::R)
+        );
+        assert_eq!(
+            mon[mi::strip(5, mi::KEY_L)],
+            Port::node(t.inputs[5], tap::KEY)
+        );
+        assert_eq!(
+            mon[mi::strip(INPUT_STRIPS + BUSES, mi::AFL_R)],
+            Port::node(t.main, tap::stereo(tap::POST, 1))
+        );
+        assert_eq!(
+            mon[mi::strip(INPUT_STRIPS + BUSES + 2, mi::PFL_L)],
+            Port::node(t.matrices[0], tap::PRE)
+        );
+        assert_eq!(mon[mi::AUX + 3], Port::External((EXT_AUX_IN + 7) as u32));
+        let i = t.output_source(Source::Monitor(1)).unwrap();
+        assert_eq!(
+            g.inputs_of(t.output)[i as usize],
+            Port::External((EXT_MONITOR + 1) as u32)
+        );
 
         // helpers agree with the wiring
         let bus = g.inputs_of(t.buses[3]);
@@ -676,7 +813,7 @@ mod tests {
             Port::node(t.inputs[9], tap::POST)
         );
         let mtx = g.inputs_of(t.matrices[5]);
-        assert_eq!(mtx.len(), (BUSES + 3) * MTX_TAPS);
+        assert_eq!(mtx.len(), (BUSES + 3) * MTX_TAPS + 1);
         assert_eq!(
             mtx[Topology::mtx_send_main(tap::POST, 1) as usize],
             Port::node(t.main, tap::stereo(tap::POST, 1))

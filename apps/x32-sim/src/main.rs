@@ -34,8 +34,9 @@
 //!
 //! Host outputs (X022, [`hostio`]): `--hostio PATH` loads a route TOML (see
 //! `crates/x32-hostio/hostio.example.toml`), e.g. `card/31-32 -> "Scarlett 2i4 USB" 1/2`;
-//! without it `<state-dir>/hostio.toml` is used if it exists, else host outputs are off
-//! (`--no-hostio` forces off). Routes can be changed while running (`reload-hostio`), without
+//! without it `<state-dir>/hostio.toml` is used if it exists, else the built-in default
+//! `cr -> "default" 1/2` (X038: the control-room monitor, i.e. solo / monitor source, on the
+//! system default output) applies (`--no-hostio` forces off). Routes can be changed while running (`reload-hostio`), without
 //! restarting the audio session.
 //!
 //! One console ([`console_host`], X025): a single parameter store (power-on state, then
@@ -184,7 +185,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
 }
 
 /// The host-output setting at start: `--no-hostio` -> off; `--hostio PATH` (must load);
-/// else `<state-dir>/hostio.toml` if it exists (a broken file is reported, outputs off).
+/// else `<state-dir>/hostio.toml` if it exists (a broken file is reported, outputs off), else
+/// the built-in default route ([`hostio::DEFAULT_ROUTE`]).
 fn initial_hostio(a: &Args, log: &mut dyn FnMut(&str)) -> Result<HostIoSetting, String> {
     if a.no_hostio {
         return Ok(HostIoSetting::Off);
@@ -194,7 +196,7 @@ fn initial_hostio(a: &Args, log: &mut dyn FnMut(&str)) -> Result<HostIoSetting, 
     }
     let p = a.state_dir.join(control::HOSTIO_FILE);
     if !p.exists() {
-        return Ok(HostIoSetting::Off);
+        return Ok(HostIoSetting::builtin());
     }
     Ok(HostIoSetting::load(&p).unwrap_or_else(|e| {
         log(&format!("host outputs off: {e}"));
@@ -617,11 +619,14 @@ mod tests {
         let p = |s: String| parse(s.split_whitespace().map(String::from)).unwrap();
         let mut log = |_: &str| {};
         let base = format!("--state-dir {}", dir.display());
-        // nothing configured: off
+        // nothing configured: the built-in control-room route
+        let s = initial_hostio(&p(base.clone()), &mut log).unwrap();
+        assert_eq!(s, HostIoSetting::builtin());
         assert_eq!(
-            initial_hostio(&p(base.clone()), &mut log).unwrap(),
-            HostIoSetting::Off
+            s.config().unwrap().routes[0].to_string(),
+            r#"cr.L+cr.R -> "default" 1/2"#
         );
+        assert_eq!(s.path(), None);
         // state-dir file
         std::fs::write(dir.join(control::HOSTIO_FILE), x32_hostio::EXAMPLE_TOML).unwrap();
         let s = initial_hostio(&p(base.clone()), &mut log).unwrap();

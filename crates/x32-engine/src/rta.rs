@@ -24,10 +24,10 @@
 //!   `source - 2`, -1 = keep). [H] for the encoding (code), [M] for what 73 and the GEQ
 //!   variants mean.
 //! * **Taps** ([`RtaPorts`]): a strip's PRE / POST is its `<-EQ` / `EQ->` tap ([`tap::PRE_EQ`],
-//!   [`tap::POST_EQ`]; X32-Edit's channel EQ overlay uses the same flag as "pre EQ"). The
-//!   monitor bus is not modelled yet (X038): source 72 reads main LR POST (what the monitor
-//!   carries with no solo active) [L]. GEQ sources (PRE = the GEQ input, POST = its output) have
-//!   no port: the slot may run as an insert inside a strip, so the FX rack (X040,
+//!   [`tap::POST_EQ`]; X32-Edit's channel EQ overlay uses the same flag as "pre EQ"). Source 72
+//!   reads the monitor node's L/R (X038: the solo bus while soloing, else the monitor source,
+//!   after level / dim) for PRE and POST alike [I]. GEQ sources (PRE = the GEQ input, POST = its
+//!   output) have no port: the slot may run as an insert inside a strip, so the FX rack (X040,
 //!   `x32_blocks::fx::rack`) pushes them itself from whichever path runs the slot
 //!   ([`RtaFeed::active`] + [`RtaFeed::push_mono`] / [`RtaFeed::push_stereo`]; one producer per
 //!   cycle). Source 73 is silent.
@@ -348,8 +348,8 @@ impl RtaPorts {
                 }
             } else if s == src::MONITOR {
                 [
-                    Some(Port::node(t.main, tap::stereo(tap::POST, 0))),
-                    Some(Port::node(t.main, tap::stereo(tap::POST, 1))),
+                    Some(Port::node(t.monitor, 0)),
+                    Some(Port::node(t.monitor, 1)),
                 ]
             } else if sel.geq().is_some() {
                 // pushed by the FX rack (X040)
@@ -1054,10 +1054,7 @@ mod tests {
                 Some(Port::node(t.main, tap::stereo(tap::PRE_EQ, 1)))
             ]
         );
-        assert_eq!(
-            sel(72)[0],
-            Some(Port::node(t.main, tap::stereo(tap::POST, 0)))
-        );
+        assert_eq!(sel(72)[0], Some(Port::node(t.monitor, 0)));
         assert_eq!(sel(73), [None, None]);
         assert_eq!(sel(74 + 3), [None, None], "GEQ input: pushed by its rack");
         assert_eq!(

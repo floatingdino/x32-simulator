@@ -4,7 +4,8 @@
 //! One [`Console::cycle`]: apply queued parameters ([`ParamPipeline`]: the attached x32-model
 //! store's changes, see [`Console::attach_store`], then the direct lane) -> card in 1-32 from the
 //! caller -> parallel engine cycle -> card out 1-32 to the caller -> FX 1-4 outputs and bus
-//! 1-16 POST copied to the FX-return / bus-feedback externals for the next cycle -> meter capture
+//! 1-16 POST and monitor L/R copied to the FX-return / bus-feedback / monitor externals for the
+//! next cycle -> meter capture
 //! ([`Console::set_meters`]) -> telemetry poll. Routing tables (X023) are published through [`Console::take_routing`]. RT-safe: no allocation, locks or
 //! syscalls (the engine makes one futex wake only if a worker sleeps).
 
@@ -27,7 +28,7 @@ use crate::sched::{Engine, EngineConfig};
 use crate::stats::StatsHandle;
 use crate::topology::{
     self, BlockFactory, Placeholders, Topology, BUSES, CARD_CHANNELS, EXT_AUX_IN, EXT_BUS_FEEDBACK,
-    EXT_CARD_IN, EXT_FX_RETURN, FX_WITH_RETURNS, OUT_CARD,
+    EXT_CARD_IN, EXT_FX_RETURN, EXT_MONITOR, FX_WITH_RETURNS, OUT_CARD,
 };
 
 /// Console build options.
@@ -296,6 +297,10 @@ impl Console {
         for b in 0..BUSES {
             let p = Port::node(self.topo.buses[b], crate::strip::tap::POST);
             self.engine.copy_to_external(p, EXT_BUS_FEEDBACK + b);
+        }
+        for ch in 0..2 {
+            let p = Port::node(self.topo.monitor, ch);
+            self.engine.copy_to_external(p, EXT_MONITOR + ch as usize);
         }
         let c = self.engine.cycle();
         self.params.publish_telemetry(&mut self.engine, c);

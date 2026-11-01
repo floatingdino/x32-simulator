@@ -46,8 +46,8 @@
 //! |---|---|---|
 //! | [`STRIPS`] x [`STRIP_WORDS`] | per strip in X32 meter order ([`strip`]: ch 1-32, aux 1-8, fxrtn 1-8, bus 1-16, mtx 1-6, LR, M/C): [`word`] IN, PRE L/R, POST L/R, gate GR, dyn GR, gate state | strip taps IN, PRE, POST; telemetry |
 //! | [`INPUTS`] | input sources: card in 1-32, aux in 1-8 (aux 7/8 = USB player L/R) | engine externals |
-//! | [`MISC`] | [`misc`]: talkback int / ext mic, oscillator | externals; oscillator: X038 |
-//! | [`OUTPUTS`] | [`out`]: local out 1-16, aux out 1-6, card out 1-32, P16 1-16, AES/EBU L/R, USB recorder L/R, monitor L/R | output-patch ports; monitor: X038 |
+//! | [`MISC`] | [`misc`]: talkback int / ext mic, oscillator | externals; oscillator: generator node (X038) |
+//! | [`OUTPUTS`] | [`out`]: local out 1-16, aux out 1-6, card out 1-32, P16 1-16, AES/EBU L/R, USB recorder L/R, monitor L/R | output-patch ports; monitor: monitor node (X038) |
 //! | [`FX_SLOTS`] x [`FX_WORDS`] | FX slot send L/R, return L/R | FX node input (telemetry), outputs |
 //! | [`FX_SLOTS`] x ([`FX10_WORDS`] + [`FX14_WORDS`]) | FX-type-specific words (latest) | [`FxMeterWords`] |
 //! | [`AUTOMIX`] | automix ch 1-8 gain reduction (dB, latest) | X03B |
@@ -120,7 +120,7 @@ pub mod misc {
     pub const TALK_A: usize = 0;
     /// Talkback microphone, external (`/meters/11` talk B) [L].
     pub const TALK_B: usize = 1;
-    /// Oscillator (not modelled yet: X038).
+    /// Oscillator (the generator's oscillator output, X038).
     pub const OSC: usize = 2;
 }
 /// Output cells ([`out`]).
@@ -179,7 +179,7 @@ pub mod out {
     pub const AES: usize = P16 + 16;
     /// USB recorder in L, R (the `/outputs/rec` patch).
     pub const REC: usize = AES + 2;
-    /// Monitor (control room) out L, R (not modelled yet: X038 adds the port).
+    /// Monitor (control room) out L, R (the monitor node, X038).
     pub const MON: usize = REC + 2;
 }
 
@@ -597,6 +597,13 @@ impl PortMeters {
                 Port::External((EXT_TALKBACK + k) as u32),
                 misc_cell(misc::TALK_A + k),
             ));
+        }
+        e.push((
+            Port::node(t.gen, crate::mix::generator::out::OSC),
+            misc_cell(misc::OSC),
+        ));
+        for k in 0..2 {
+            e.push((Port::node(t.monitor, k), output_cell(out::MON + k as usize)));
         }
         for (k, &n) in t.fx.iter().enumerate() {
             e.push((Port::node(n, 0), fx_cell(k, fx_word::RTN_L)));
