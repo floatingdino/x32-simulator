@@ -198,7 +198,10 @@ mod tests {
         want.extend_from_slice(&[0, 0, 0, 1]);
         assert_eq!(m.to_vec(), want);
         // X32-Edit's oscpack writes ",\0\0\0" for argument-less requests: 12-byte /xinfo
-        assert_eq!(Message::new("/xinfo", vec![]).to_vec(), b"/xinfo\0\0,\0\0\0");
+        assert_eq!(
+            Message::new("/xinfo", vec![]).to_vec(),
+            b"/xinfo\0\0,\0\0\0"
+        );
         // protocol.md 7.2: /meters/6 reply header
         let m = Message::new("meters/6", vec![Arg::Blob(vec![4, 0, 0, 0])]);
         assert_eq!(

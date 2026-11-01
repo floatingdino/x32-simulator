@@ -9,3 +9,5 @@ publish.workspace = true
 libc.workspace = true
 x32-engine = { path = "../../crates/x32-engine" }
 x32-shm = { path = "../../crates/x32-shm" }
+x32-model = { path = "../../crates/x32-model" }
+x32-proto = { path = "../../crates/x32-proto" }

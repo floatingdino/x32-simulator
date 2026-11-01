@@ -1,10 +1,15 @@
-//! `x32-sim`: the X32 Simulator daemon (RT engine; OSC control and the host output bridge
-//! arrive with X012 / X022).
+//! `x32-sim`: the X32 Simulator daemon: RT engine and the OSC control server X32-Edit connects
+//! to (X012; the host output bridge arrives with X022).
 //!
 //! ```text
 //! x32-sim [--dummy-clock] [--seconds S] [--shm NAME] [--block N] [--workers N] [--rate HZ]
-//!         [--no-rt] [--status-every S] [--version]
+//!         [--no-rt] [--status-every S] [--osc-port P] [--osc-bind IP] [--name NAME] [--ip IP]
+//!         [--no-osc] [--scene FILE.scn] [--version]
 //! ```
+//!
+//! * OSC: UDP `--osc-port` (default 10023; 0 = ephemeral, the port is printed) on `--osc-bind`
+//!   (default 0.0.0.0, needed for X32-Edit's broadcast discovery); `--name`/`--ip` are what
+//!   `/xinfo` reports. `--scene` applies a `.scn` to the parameter store at start.
 //!
 //! * default: driver mode. Attach to the HAL driver's ring (`/x32sim.audio.v1`, retrying while
 //!   the driver is absent) and process card in 1-32 -> X32 graph -> card out 1-32, clocked by
@@ -13,6 +18,7 @@
 //!   ([`audio::run_dummy`]) and a report is printed at the end.
 
 mod audio;
+mod control;
 mod workgroup;
 
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -20,17 +26,20 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use audio::AudioOptions;
+use control::ControlOptions;
 
 fn version_line() -> String {
     format!("x32-sim {}", env!("CARGO_PKG_VERSION"))
 }
 
 const USAGE: &str = "usage: x32-sim [--dummy-clock] [--seconds S] [--shm NAME] [--block N] \
-[--workers N] [--rate HZ] [--no-rt] [--status-every S] [--version]";
+[--workers N] [--rate HZ] [--no-rt] [--status-every S] [--osc-port P] [--osc-bind IP] [--name NAME] \
+[--ip IP] [--no-osc] [--scene FILE.scn] [--version]";
 
 #[derive(Debug, Clone, PartialEq)]
 struct Args {
     audio: AudioOptions,
+    control: ControlOptions,
     dummy: bool,
     seconds: Option<f64>,
     version: bool,
@@ -39,6 +48,7 @@ struct Args {
 fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let mut a = Args {
         audio: AudioOptions::default(),
+        control: ControlOptions::default(),
         dummy: false,
         seconds: None,
         version: false,
@@ -60,6 +70,12 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--workers" => a.audio.workers = Some(num(&f, it.next())?),
             "--rate" => a.audio.dummy_rate = num(&f, it.next())?,
             "--status-every" => a.audio.status_every = Duration::from_secs_f64(num(&f, it.next())?),
+            "--osc-port" => a.control.port = num(&f, it.next())?,
+            "--osc-bind" => a.control.bind = num(&f, it.next())?,
+            "--ip" => a.control.ip = Some(num(&f, it.next())?),
+            "--name" => a.control.name = it.next().ok_or("--name needs a name")?,
+            "--no-osc" => a.control.enabled = false,
+            "--scene" => a.control.scene = Some(it.next().ok_or("--scene needs a path")?.into()),
             "--help" | "-h" => return Err(USAGE.into()),
             x => return Err(format!("unknown argument {x}\n{USAGE}")),
         }
@@ -91,6 +107,14 @@ fn main() {
         });
     }
     println!("{}", version_line());
+    // keep the store and server alive for the daemon's lifetime
+    let _control = match control::start(&args.control, &mut |m| println!("{m}")) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("x32-sim: {e}");
+            std::process::exit(1);
+        }
+    };
     if args.dummy {
         let cycles = args
             .seconds
@@ -136,5 +160,19 @@ mod tests {
         assert!(p("--block 8").is_err());
         assert!(p("--bogus").is_err());
         assert!(p("--workers").is_err());
+        assert_eq!(p("").unwrap().control, ControlOptions::default());
+        let a =
+            p("--osc-port 0 --osc-bind 127.0.0.1 --ip 10.0.0.2 --name FOH --scene x.scn").unwrap();
+        assert_eq!(a.control.port, 0);
+        assert_eq!(a.control.bind, std::net::Ipv4Addr::LOCALHOST);
+        assert_eq!(a.control.ip, Some(std::net::Ipv4Addr::new(10, 0, 0, 2)));
+        assert_eq!(a.control.name, "FOH");
+        assert_eq!(
+            a.control.scene.as_deref(),
+            Some(std::path::Path::new("x.scn"))
+        );
+        assert!(!p("--no-osc").unwrap().control.enabled);
+        assert!(p("--osc-port 70000").is_err());
+        assert!(p("--ip nope").is_err());
     }
 }

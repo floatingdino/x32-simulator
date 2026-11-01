@@ -877,12 +877,23 @@ mod tests {
     fn star_expansion() {
         assert_eq!(
             expand_stars("/ch/**/mix/on", 6, 9),
-            ["/ch/06/mix/on", "/ch/07/mix/on", "/ch/08/mix/on", "/ch/09/mix/on"]
+            [
+                "/ch/06/mix/on",
+                "/ch/07/mix/on",
+                "/ch/08/mix/on",
+                "/ch/09/mix/on"
+            ]
         );
-        assert_eq!(expand_stars("/-usb/dir/***/name", 2, 2), ["/-usb/dir/002/name"]);
+        assert_eq!(
+            expand_stars("/-usb/dir/***/name", 2, 2),
+            ["/-usb/dir/002/name"]
+        );
         assert_eq!(expand_stars("/dca/*/on", 1, 8).len(), 8);
         assert_eq!(expand_stars("/x", 1, 8), ["/x"]);
-        assert_eq!(expand_stars("/x/**", 0, i32::MAX).len(), MAX_EXPAND as usize);
+        assert_eq!(
+            expand_stars("/x/**", 0, i32::MAX).len(),
+            MAX_EXPAND as usize
+        );
         assert_eq!(interval(4), Duration::from_millis(200));
         assert_eq!(interval(0), TICK);
         assert_eq!(interval(100), TICK);
@@ -924,8 +935,12 @@ mod tests {
     #[test]
     fn node_text_and_unknown() {
         let svc = svc();
-        assert!(svc.node_text("ch/01/config").starts_with("/ch/01/config \""));
-        assert!(svc.node_text("/ch/01/mix/fader").starts_with("/ch/01/mix/fader "));
+        assert!(svc
+            .node_text("ch/01/config")
+            .starts_with("/ch/01/config \""));
+        assert!(svc
+            .node_text("/ch/01/mix/fader")
+            .starts_with("/ch/01/mix/fader "));
         assert_eq!(svc.node_text("no/such/node"), "/no/such/node\n");
         assert!(svc.node_text("-prefs").ends_with('\n'));
     }
@@ -954,9 +969,19 @@ mod tests {
         let svc = svc();
         let t = Instant::now();
         let solo = svc.store.schema().lookup_param("/-stat/solo").unwrap();
-        req(&svc, 1, Message::new("/-stat/solosw/05", vec![Arg::Int(1)]), t);
+        req(
+            &svc,
+            1,
+            Message::new("/-stat/solosw/05", vec![Arg::Int(1)]),
+            t,
+        );
         assert_eq!(svc.store.get_raw(solo), 1);
-        req(&svc, 1, Message::new("/", vec![s("/-stat/solosw/05 OFF")]), t);
+        req(
+            &svc,
+            1,
+            Message::new("/", vec![s("/-stat/solosw/05 OFF")]),
+            t,
+        );
         assert_eq!(svc.store.get_raw(solo), 0);
     }
 }
