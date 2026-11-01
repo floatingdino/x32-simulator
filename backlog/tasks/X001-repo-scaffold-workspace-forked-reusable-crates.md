@@ -2,7 +2,7 @@
 id: X001
 title: Repo scaffold: workspace + forked reusable crates
 stage: S0
-status: review
+status: done
 owner: agent-X001
 depends: []
 branch: task/X001
@@ -55,3 +55,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   * X022: replace the Wing hostio Tap set with X32 outputs (local 1-16, aux 1-6, card 1-32, AES50, P16, CR/phones).
   * `RUSTDOCFLAGS="-D warnings" cargo doc` fails on a private intra-doc link (`REBALANCE_CYCLES` in sched docs),
     inherited from wing-engine; not part of make check. Trivial fix if docs are ever linted.
+- 2026-11-01 coordinator: merged to main (make check passes), done.

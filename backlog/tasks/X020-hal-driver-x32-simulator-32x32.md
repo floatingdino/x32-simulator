@@ -21,3 +21,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 
 ## Log
 - 2026-11-01 coordinator: created.
+- 2026-11-01 coordinator: from X001 — add driver/include/x32_shm.h + driver/tools/x32_shm_selftest.cpp matching crates/x32-shm (name /x32sim.audio.v1, magic 'X32S' 0x5332_3358, 32x32); this enables the currently-skipped x32-shm tests layout.rs and cpp_selftest.rs.
