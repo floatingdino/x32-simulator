@@ -1,0 +1,18 @@
+[package]
+name = "x32-diff"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "x32_diff"
+path = "src/lib.rs"
+
+[[bin]]
+name = "x32-diff"
+path = "src/main.rs"
+
+[dependencies]
+x32-model = { path = "../../crates/x32-model" }
+serde_json.workspace = true
