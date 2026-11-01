@@ -56,6 +56,7 @@ mod console_host;
 mod control;
 mod hostio;
 mod library;
+mod midi;
 mod osc;
 mod persist;
 mod workgroup;
@@ -384,6 +385,7 @@ fn main() {
         }
     };
     let host = prep.start(console.store.clone(), args.soundcheck);
+    let midi_in = midi::start_daemon(&console); // X055
     let mut d = Daemon {
         hostio: HostIo::new(setting, None),
         args: args.clone(),
@@ -477,6 +479,7 @@ fn main() {
     if let Some(h) = d.osc.take() {
         h.stop();
     }
+    drop(midi_in);
     // flush the autosave last (after the OSC server stopped taking changes)
     console.stop();
 }
