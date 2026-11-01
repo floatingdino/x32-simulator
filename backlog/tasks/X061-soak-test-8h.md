@@ -16,7 +16,7 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 /Users/sam/code/wing-simulator (backlog/tasks, docs/research) — read-only.
 
 ## Acceptance criteria
-- [x] docs/soak.md (harness + 20-min run; 8 h run: see Log)
+- [x] docs/soak.md (harness, 20-min run and 8 h run: both PASS)
 
 ## Log
 - 2026-11-01 coordinator: created.
@@ -45,3 +45,11 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   (the 2 in the counters came during the warm-up's attach), RSS 59.0 MB at the first sample -> 61.7 MB (max 61.7),
   fds max 11 (floor 6), threads max 22 (floor 21), worst 10 s cycle max 229 us, OSC round trip max 6.3 ms,
   meter gap max 346 ms; scenes alternating (21 loads by 1.8 h), A/B, FX switches and recordings running.
+- 2026-11-02 agent-X061: 8 h run finished 07:08: **PASS** (docs/soak/2026-11-01-8h.csv, -summary.md; docs/soak.md).
+  21.6 M cycles, 0 xruns / overruns / loopback, cycle p99 98 us (7.4 %), max 229 us; RSS 59.0 -> 61.7 MB
+  (+4.45 %, limit 5 %; flat at 61.1-61.7 MB from 1.5 h to 8 h, i.e. warm-up, not a leak); fds 6 -> 6,
+  threads 21 -> 21; margin 640 frames throughout (no drift / latency growth); OSC p99 0.23 ms, 0 lost;
+  meter gap max 346 ms; 1.44 M OSC sets, 96 scene loads, 640 A/B toggles, 2,880 FX switches, 48 recordings,
+  0 control errors, clean quit. Status review; not merged.
+  Proposed follow-up (added): the 60 s warm-up leaves the memory baseline in the daemon's settling phase;
+  consider a longer default warm-up (e.g. 15 min) or a tail-slope criterion for runs >= 2 h.

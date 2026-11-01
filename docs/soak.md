@@ -122,8 +122,24 @@ The two xruns in every run's first seconds come from the attach (the daemon's fi
 attaches to a running ring); they are inside the warm-up and are not counted. Worst-case scene
 cycles p50 ~74-82 µs, Rivers ~45 µs (adaptive workers drop to 1), in line with docs/perf.md.
 
-### Full 8 h run
+### Full 8 h run (2026-11-01 23:07 - 2026-11-02 07:08): **PASS**
 
-Started 2026-11-01 23:07 with `SOAK_LABEL=2026-11-01-8h tools/soak/soak.sh 480 --quiet`; results
-in `docs/soak/2026-11-01-8h.csv` / `-summary.md` when it ends (live log:
-`target/soak/2026-11-01-8h/soak.log` in the X061 worktree).
+`SOAK_LABEL=2026-11-01-8h tools/soak/soak.sh 480 --quiet`. Raw data: `docs/soak/2026-11-01-8h.csv`
+(2,881 measured rows), `docs/soak/2026-11-01-8h-summary.md`. Same setup as above, the multitrack
+looped about 5 times.
+
+| metric | result |
+|---|---|
+| engine cycles | 21,600,000 of 1333 µs: p50 74 / p99 98 (7.4 %) / p99.9 106 / max 229 µs (17.2 %); worst 10 s p99 115 µs; 0 over the period |
+| xruns | **0** driver underruns, 0 daemon overruns, 0 loopback cycles in 8 h |
+| memory | RSS 59.0 -> 61.7 MB (median first / last 5 min, +4.45 %, limit 5 %), max 61.7 MB; footprint 48.9 -> 49.1 MB. The RSS settles in the first 2 h and is then flat (half-hour means 61.1-61.7 MB from 1.5 h to 8 h, max 61.69 MB): warm-up of allocator / page-touched buffers, not a leak (no trend over the last 6 h) |
+| fds / threads | floor 6 -> 6 (max 11 while recording) / 21 -> 21 (max 22) |
+| margin (drift / latency) | 640 frames in every one of the 2,881 samples: no drift, no growing latency |
+| OSC | 28,630 probes: p50 0.13 / p99 0.23 / max 6.87 ms, 0 lost |
+| meters | 577,372 `/meters/0` packets, longest gap 346 ms, 99 % changing |
+| load | 1.44 M OSC sets (2.25 M change notifications), 96 scene loads, 640 A/B toggles, 2,880 FX type switches, 48 recordings (0 frames dropped), 5,762 loudness polls (analyser never lapped), 0 control errors; daemon quit cleanly (exit 0) |
+| harness | HAL thread latest wake-up 161 µs late (of a 10.7 ms period); program feed never starved |
+
+Note for future runs: the memory criterion compares the first and last 5 minutes after a 60 s
+warm-up, and the daemon's RSS is still settling then (+4.5 % here, flat afterwards). If a run comes
+close to the limit, read the RSS curve in the CSV (flat tail = pass) or use a longer `--warmup-secs`.
