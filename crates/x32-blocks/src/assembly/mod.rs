@@ -40,7 +40,7 @@
 //! from `dyn/pos` and `insert/pos` after every parameter commit (`StripChain::sync_order`, X32
 //! factory default POST / POST). Taps: `IN/LC` after Input, `<-EQ` immediately before the EQ (so it
 //! includes a PRE insert and PRE dynamics [I: open question 3]), `EQ->` immediately after it (POST
-//! dynamics excluded, [W]), `PRE` after the whole chain, `POST` after mute/fader. A reorder is
+//! dynamics excluded, \[W]), `PRE` after the whole chain, `POST` after mute/fader. A reorder is
 //! step-free: the EQ's filter state is scaled by the dynamics' current gain when the dynamics move
 //! across it (the EQ is linear, so this is the state it would have had in the new order).
 //!

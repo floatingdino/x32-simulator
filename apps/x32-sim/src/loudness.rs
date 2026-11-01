@@ -50,9 +50,8 @@ use x32_engine::meters::LevelBank;
 use x32_hostio::{Clip, ReferenceControl, ReferenceDeck};
 use x32_model::{ParamId, ParamStore, Value, FADER_MIN_DB};
 
-#[allow(dead_code)]
-#[path = "../../x32-render/src/wav.rs"]
-mod wav;
+// the shared WAV reader (moved into the x32-sim library by X051)
+use x32_sim::wav;
 
 /// Analysis period of the `x32-loudness` thread.
 pub const ANALYSIS_PERIOD: Duration = Duration::from_millis(20);

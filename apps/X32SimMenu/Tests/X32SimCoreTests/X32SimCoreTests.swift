@@ -48,6 +48,13 @@ func tempDir(_ tag: String) throws -> URL {
         #expect(ab.activeSide == .b && ab.safes && ab.ready)
         #expect(ab.a?.label == "rivers-reaper.scn" && ab.a?.source == "file")
         #expect(ab.b?.label == "\"Mix B\" (captured)" && ab.b?.path == nil)
+        let rec = try #require(s.record)
+        #expect(rec.isRecording && !rec.isPaused && rec.format == "s24" && rec.sampleRate == 48_000)
+        #expect(rec.taps == ["mainlr", "bus/01-02"] && rec.files.count == 2)
+        #expect(rec.folder?.lastPathComponent == "20261101-120000")
+        #expect(rec.summary == "REC 0:12 mainlr bus/01-02")
+        #expect(rec.usb.isRecording && rec.usb.state == "REC" && rec.usb.seconds == 3.0)
+        #expect(rec.usb.file?.hasSuffix("/recordings/usb/R_20261101-120500.wav") == true)
         let l = try #require(s.loudness)
         #expect(l.source == "main" && l.attached && l.rate == 48_000 && l.seconds == 182.4)
         #expect(l.integrated == -14.6 && l.shortTerm == -14.05 && l.momentaryMax == -9.87)
@@ -71,6 +78,7 @@ func tempDir(_ tag: String) throws -> URL {
         """
         let s = try DaemonStatus.decode(Data(json.utf8))
         #expect(s.osc == nil && s.show == nil && s.sceneFile == nil && s.editClients == 0)
+        #expect(s.audio?.xruns == nil && s.midi == nil && s.ab == nil && s.record == nil)
         #expect(s.audio?.xruns == nil && s.midi == nil && s.ab == nil && s.loudness == nil)
     }
 
@@ -132,6 +140,30 @@ func tempDir(_ tag: String) throws -> URL {
     @Test(arguments: ["card/33", "aux/7", "cr.X", "foo/1", "", "card/31+local/1", "card/2-1", "local/0"])
     func `rejects bad taps`(text: String) {
         #expect(throws: HostIOError.self) { try TapRef.parse(text) }
+    }
+
+    /// X063: `+`-joined routes (as x32-sim's `status` prints them) load as editable routes.
+    @Test func `joined taps split into editable routes`() throws {
+        #expect(try TapRef.parseJoined("card/31+card/32") == [TapRef(kind: .card, channels: [31, 32])])
+        #expect(try TapRef.parseJoined("cr.L+cr.R") == [TapRef(kind: .cr)])
+        #expect(try TapRef.parseJoined("cr+card/1").count == 2)
+        let rs = try HostRoute.parseAll(#"cr+card/1+card/2 -> "Dev" 1/2/5/6"#)
+        #expect(rs.map(\.mapLine) == [#"cr -> "Dev" 1/2"#, #"card/1/2 -> "Dev" 5/6"#])
+        #expect(throws: HostIOError.self) { try HostRoute.parseAll(#"cr+card/1 -> "Dev" 1/2"#) }
+        #expect(throws: HostIOError.self) { try HostRoute.parse(#"cr+card/1 -> "Dev" 1/2/3"#) }
+        let cfg = try HostIOConfig.parse(toml: """
+        [[hostio.route]]
+        map = 'card/31+card/32 -> "default" 1/2'
+        [[hostio.route]]
+        source = "p16/1+aux/2"
+        device = "X"
+        channels = "3/4"
+        latency_ms = 7
+        """)
+        #expect(cfg.routes.map(\.mapLine) == [#"card/31/32 -> "default" 1/2"#, #"p16/1 -> "X" 3"#,
+                                              #"aux/2 -> "X" 4"#])
+        #expect(cfg.routes.map(\.latencyMs) == [nil, 7, 7])
+        #expect(try HostIOConfig.parse(toml: cfg.toml()) == cfg)
     }
 
     @Test func `channel lists`() throws {
@@ -440,6 +472,9 @@ final class FakeServer: @unchecked Sendable {
         #expect(ABCommand.load(.b, f) == "ab load b /Users/x/My Mixes/riversxsam.scn")
         #expect(ABCommand.save(.a, f) == "ab save a /Users/x/My Mixes/riversxsam.scn")
         #expect(ABCommand.capture(.b) == "ab capture b")
+        #expect(SceneCommand.load(f) == "scene-load /Users/x/My Mixes/riversxsam.scn")
+        #expect(SceneCommand.isUnsupported(ControlError.daemon(#"unknown command "scene-load""#)))
+        #expect(!SceneCommand.isUnsupported(ControlError.daemon("/x.scn: No such file")))
         #expect(ABCommand.capture(.a, name: " Gig ") == "ab capture a Gig")
         #expect(ABCommand.diff() == "ab diff")
         #expect(ABCommand.diff(only: "eq dyn, sends") == "ab diff eq,dyn,sends")
@@ -460,6 +495,44 @@ final class FakeServer: @unchecked Sendable {
         #expect(ABCommand.suggestedFileName(nil) == "Mix.scn")
         let r = ABReport(active: "A", a: ABSlot(name: "R", path: nil, source: "live"))
         #expect(r.activeSide == .a && !r.ready && r.slot(.a)?.name == "R" && r.slot(.b) == nil)
+    }
+}
+
+@Suite struct RecordingTests {
+    @Test func `builds record commands from the taps selector`() {
+        #expect(RecordCommand.start(selected: []) == nil)
+        #expect(RecordCommand.start(selected: ["bus/01-02", "mainlr"]) == "record start mainlr bus/01-02 s24")
+        let folder = URL(filePath: "/Users/x/My Takes", directoryHint: .isDirectory)
+        #expect(RecordCommand.start(selected: ["rec"], custom: "ch/1-4, mainlr ch/1-4", format: .f32,
+                                    folder: folder)
+                == "record start rec ch/1-4 mainlr f32 /Users/x/My Takes/")
+        #expect(RecordCommand.customTaps(" a,b  c ") == ["a", "b", "c"])
+        #expect(RecordTapChoice.presets.first?.tap == "mainlr")
+        #expect(RecordTapChoice.presets.contains { $0.tap == "bus/15-16" })
+        #expect(RecordTapChoice.presets.contains { $0.tap == "rec" })
+        #expect(Set(RecordTapChoice.presets.map(\.id)).count == RecordTapChoice.presets.count)
+    }
+
+    @Test func `clock and summary`() {
+        #expect(RecordCommand.clock(0) == "0:00")
+        #expect(RecordCommand.clock(725.9) == "12:05")
+        #expect(RecordCommand.clock(3723) == "1:02:03")
+        #expect(RecordReport().summary == "Off" && !RecordReport().isRecording)
+        let r = RecordReport(state: "paused", taps: ["mc"], seconds: 61, droppedFrames: 64)
+        #expect(r.summary == "PAUSED 1:01 mc (64 frames dropped)")
+        #expect(!UsbRecordReport().isRecording)
+    }
+
+    @Test func `decodes an off recorder`() throws {
+        let json = """
+        {"state":"off","taps":[],"files":[],"format":"","sample_rate":0,"seconds":0.0,
+         "dropped_frames":0,"overruns":0,"error":null,"last":"recorded 1.0 s","usb":
+         {"state":"STOP","file":null,"seconds":0.0,"dropped_frames":0,"error":null,"last":null}}
+        """
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        let r = try d.decode(RecordReport.self, from: Data(json.utf8))
+        #expect(!r.isRecording && r.last == "recorded 1.0 s" && r.folder == nil)
     }
 }
 

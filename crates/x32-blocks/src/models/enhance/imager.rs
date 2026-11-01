@@ -9,9 +9,9 @@
 //!
 //! DSP: `M = (L+R)/2`, `S = (L-R)/2`; `S' = lowshelf(S)` (RBJ low shelf, ShvGain / ShvFreq / ShvQ,
 //! f64); BALANCE `b` -1..1 sets `gM = 1 - max(b, 0)`, `gS = 1 - max(-b, 0)` (-100 % = mono
-//! content only, +100 % = side content only) [I]; MONO PAN places the mid component and STEREO PAN
+//! content only, +100 % = side content only) \[I]; MONO PAN places the mid component and STEREO PAN
 //! the side component with the linear balance law (`pL = 1 - max(p, 0)`, `pR = 1 - max(-p, 0)`)
-//! [I]: `L = g (pLm gM M + pLs gS S')`, `R = g (pRm gM M - pRs gS S')`. With both pans centred
+//! \[I]: `L = g (pLm gM M + pLs gS S')`, `R = g (pRm gM M - pRs gS S')`. With both pans centred
 //! `L + R = 2 g gM M` whatever the side processing does (mono compatible).
 //!
 //! Gains glide over [`super::GLIDE_S`]; the shelf is redesigned per block while its gain /

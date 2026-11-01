@@ -4,7 +4,7 @@
 //!
 //! A strip is muted when its `mix/on` is OFF, when it is a member (`grp/mute` bit) of an active
 //! mute group (`/config/mute/N` ON), or when it is a member (`grp/dca` bit) of a DCA whose `on`
-//! (the DCA mute switch) is OFF [O][S][I]. DCA faders scale the member's fader ([`MuteState::dca_gain`],
+//! (the DCA mute switch) is OFF \[O]\[S]\[I]. DCA faders scale the member's fader ([`MuteState::dca_gain`],
 //! the product of all assigned DCAs, i.e. the sum in dB) and act on `POST` only.
 //!
 //! `/config/mono/link` ("M/C depends on Main LR", X065): the M/C strip is also muted while main

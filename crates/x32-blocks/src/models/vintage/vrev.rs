@@ -1,11 +1,11 @@
-//! `VREV` (Vintage Reverb, EMT 250 [M][M32]): 8 long, chorused FDN lines with in-loop allpasses, separate
+//! `VREV` (Vintage Reverb, EMT 250 \[M]\[M32]): 8 long, chorused FDN lines with in-loop allpasses, separate
 //! bass / mid / treble decay, front or rear output taps. Forked from WING `V-REV` (`fx_reverb/vintage.rs`
 //! @ 957b406, same parameter set). X32 changes: `Level`; `Mod` is the modulation *depth* (WING: rate);
 //! `Vintage` replaces WING `trans` and switches the whole EMT character (input transformer, the 12 kHz
 //! band-limit of the unit and its noise floor) instead of an output transformer only, so with `Vintage`
 //! OFF the 10..20 kHz HI CUT range is fully usable.
 //!
-//! | pos | name | range | mapping [I] |
+//! | pos | name | range | mapping \[I] |
 //! |---|---|---|---|
 //! | 0 | PreDelay | 0..120 ms | pre-delay |
 //! | 1 | Decay | 0.4..4.5 s | mid T60 |
@@ -24,7 +24,7 @@ use crate::models::reverb::{db_gain, get};
 
 /// HF multiplier corner (Hz).
 pub const DAMP_HZ: f32 = 3000.0;
-/// EMT 250 audio bandwidth (its published response) [I].
+/// EMT 250 audio bandwidth (its published response) \[I].
 pub const BANDWIDTH_HZ: f32 = 12_000.0;
 /// LFO rate (Hz).
 pub const MOD_RATE_HZ: f32 = 0.6;

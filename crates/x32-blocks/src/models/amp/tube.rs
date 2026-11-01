@@ -1,7 +1,7 @@
 //! `DRV` / `DRV2` half: tube stage with independent even / odd harmonic controls (models.md 8.12:
 //! "input band-limit -> waveshaper with independent even (asymmetric) and odd (symmetric)
 //! harmonic amounts -> output shelves; oversampled"). No WING counterpart: new, built from the WING
-//! amp / enhancer blocks forked into `x32_dsp::shaper` (`ln_cosh`, ADAA) [I].
+//! amp / enhancer blocks forked into `x32_dsp::shaper` (`ln_cosh`, ADAA) \[I].
 //!
 //! ## Signal flow (per channel)
 //!
@@ -25,7 +25,7 @@
 //!   no even harmonics at all; with the default mix the stage is a classic asymmetric tube curve.
 //! * Small-signal slope is 1 for every Odd / Even setting (`L'(0) = T'(0) = 1`, `T^2` has 0
 //!   slope): Drive is gain into the stage, 0..+26 dB ([`DRIVE_DB_MAX`]). Inferred from the X32
-//!   defaults (Drive 25 % with Gain -6.5 dB = unity: 0.25 x 26 dB = 6.5 dB) [I]; the defaults are
+//!   defaults (Drive 25 % with Gain -6.5 dB = unity: 0.25 x 26 dB = 6.5 dB) \[I]; the defaults are
 //!   therefore unity gain for small signals, with saturation growing with level and Drive.
 //! * Anti-aliasing: 4x oversampling (`Oversampler4x`) + first-order ADAA of `r` with closed-form
 //!   antiderivatives (`H^2 sqrt(1 + (u/H)^2) - u^2/2`, `S^2 ln cosh(u/S) - u^2/2`,
@@ -35,8 +35,8 @@
 //!   back from the 4x rate below -80 dBc at full drive); the linear part `u` bypasses the ADAA (no HF droop). The weights ramp freely
 //!   because each component's antiderivative difference is formed separately.
 //! * Latency: 45.5 (oversampler) + 2 / 4 (alignment) = **[`DRV_LATENCY`] = 46** base-rate samples.
-//! * Lo / Hi Cut = 12 dB/oct Butterworth corners [I]; Lo / Hi shelves = RBJ shelves (Q 0.707) with
-//!   the corner at LoFreq / HiFreq [I]. Gain = output gain in dB. Knob changes glide (20 ms, filters
+//! * Lo / Hi Cut = 12 dB/oct Butterworth corners \[I]; Lo / Hi shelves = RBJ shelves (Q 0.707) with
+//!   the corner at LoFreq / HiFreq \[I]. Gain = output gain in dB. Knob changes glide (20 ms, filters
 //!   redesigned per 64-sample chunk, gains and shaper weights ramped per sample).
 
 use x32_dsp::biquad::{Biquad, Coeffs};
@@ -62,13 +62,13 @@ pub mod pos {
 
 /// Positions per half.
 pub const NP: usize = 10;
-/// Drive at 100 % (dB of gain into the shaper) [I].
+/// Drive at 100 % (dB of gain into the shaper) \[I].
 pub const DRIVE_DB_MAX: f64 = 26.0;
-/// Headroom of the clean limiter `L` (linear FS) [I].
+/// Headroom of the clean limiter `L` (linear FS) \[I].
 pub const HEADROOM: f64 = 4.0;
-/// Saturation level of the tube curve `T(u) = S tanh(u / S)` (linear FS) [I].
+/// Saturation level of the tube curve `T(u) = S tanh(u / S)` (linear FS) \[I].
 pub const SAT: f64 = 2.0;
-/// Scale of the even generator `K T(u)^2` at Even = 50 % [I].
+/// Scale of the even generator `K T(u)^2` at Even = 50 % \[I].
 pub const EVEN_K: f64 = 0.25;
 /// Alignment delay (4x samples) making the latency an integer.
 const ALIGN: usize = 2;

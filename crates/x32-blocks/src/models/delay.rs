@@ -43,7 +43,7 @@
 //!   (`Line::filled`), so a rack type switch never sweeps megabytes on the RT thread; `process`
 //!   resets first when the arena changed hands (`ArenaStorage::claim`).
 //!
-//! Inferred behaviour ([I], no hardware capture yet; verify with tools/verify-hardware):
+//! Inferred behaviour (\[I], no hardware capture yet; verify with tools/verify-hardware):
 //! * Factors multiply TIME for the whole range (up to 9 s); X32 may clamp the product.
 //! * DLY: a positive Offset delays R, a negative one L (WING ST-DL convention); LC/HC are 2nd-order
 //!   Butterworth on the delayed signal only (applied before the loop: equivalent for an LTI loop),
@@ -72,7 +72,7 @@ pub const FACTORS: [f64; 9] = [0.25, 0.375, 0.5, 2.0 / 3.0, 1.0, 4.0 / 3.0, 1.5,
 pub const MAX_TIME_MS: f64 = 3000.0;
 /// Largest |Offset| of `DLY` (ms).
 pub const MAX_OFFSET_MS: f64 = 100.0;
-/// Crossfade of a time change (s) [I].
+/// Crossfade of a time change (s) \[I].
 pub const XFADE_S: f64 = 0.03;
 /// Gain / pan / mix / feedback smoothing time constant (s).
 pub const SMOOTH_S: f64 = 0.02;
@@ -674,7 +674,7 @@ pub const LAYOUT_4TAP: TapLayout = TapLayout {
 /// Most taps of a tap delay.
 const MAX_TAPS: usize = 4;
 
-/// 4TAP pan of tap `k` of `n` at Spread `s` (0..6) [I].
+/// 4TAP pan of tap `k` of `n` at Spread `s` (0..6) \[I].
 pub fn spread_pan(k: usize, n: usize, s: f32) -> f32 {
     let w = (s / 6.0).clamp(0.0, 1.0);
     if n < 2 {

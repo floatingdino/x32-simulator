@@ -1,4 +1,4 @@
-//! `SUB` (Sub Octaver) halves: Boss OC-2-style analog octave divider [H]. Forked from wing-simulator
+//! `SUB` (Sub Octaver) halves: Boss OC-2-style analog octave divider \[H]. Forked from wing-simulator
 //! wing-blocks `models/fx_pitch.rs` `SUB` @ 957b406 (WING SUB has one channel and no dry / on
 //! controls; the X32 type is dual with per-channel `On` and `Dry`).
 //!
@@ -7,11 +7,11 @@
 //! (two octaves down).
 //!
 //! DSP: the input is band-limited for tracking (25 Hz high-pass, 4th-order Butterworth low-pass at
-//! the `Range` frequency: LO / MID / HI = 200 / 400 / 800 Hz [I]); a Schmitt trigger (hysteresis
+//! the `Range` frequency: LO / MID / HI = 200 / 400 / 800 Hz \[I]); a Schmitt trigger (hysteresis
 //! 10 % of the tracked envelope) clocks a flip-flop (/2) that clocks a second one (/4). As in the
 //! OC-2, each square switches the polarity of the filtered signal, so the sub voices follow the
 //! playing dynamics and gate themselves. Sub outputs are low-passed at the range frequency (12 dB)
-//! and mixed: `y = Dry * x + Oct1 * sub1 + Oct2 * sub2` (100 % = unity) [I]. Levels and `On` glide
+//! and mixed: `y = Dry * x + Oct1 * sub1 + Oct2 * sub2` (100 % = unity) \[I]. Levels and `On` glide
 //! over 20 ms; `On` OFF (settled) is bit-exact dry, as is `Dry` 100 / `Oct1` 0 / `Oct2` 0.
 //! Latency 0 (filters only).
 
@@ -31,7 +31,7 @@ pub mod pos {
 
 /// Positions per half.
 pub const NPAR: u16 = 5;
-/// Tracking / output filter frequency for `Range` LO / MID / HI [I].
+/// Tracking / output filter frequency for `Range` LO / MID / HI \[I].
 pub const RANGE_HZ: [f64; 3] = [200.0, 400.0, 800.0];
 const HP_HZ: f64 = 25.0;
 const HYST: f32 = 0.1;

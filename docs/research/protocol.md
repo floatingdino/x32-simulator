@@ -385,6 +385,12 @@ Normal leaf get/set + `/node` apply to all of these. The parts X32-Edit touches 
   `/-action/goscene ,i N` is how a scene is recalled from a client (in addition to `/load ,si scene N`).
   The same recalls by MIDI program change (and fader/mute/pan by CC): docs/research/midi.md (X055).
 - `/-usb/...` (`path`, `title`, `dir/dirpos`, `dir/maxpos`, `dir/NNN/name`) and `/-urec/...` (X-Live SD recorder).
+- Recorder (X051, `x32_sim::record::UsbRecorder`): the simulator follows `/-stat/tape/state`
+  (`STOP PPAUSE PLAY RPAUSE REC FF REW`) and `/-stat/urec/state` (`STOP PPAUSE PLAY REC`) as set by X32-Edit's
+  Recorder panel: REC records the `/outputs/rec` patch to a WAV in the state dir, RPAUSE / urec PPAUSE pause,
+  STOP finalizes; it writes `/-stat/tape/etime` (s), `/-stat/urec/etime` (ms), `rtime` (10 h minus elapsed [L]),
+  `/-stat/tape/path|title` (file name) and `/-stat/usbmounted 1`. Playback states return to STOP (not emulated).
+  [I: which leaf X32-Edit's Recorder buttons set is inferred from the `hidden/states` layout, not captured live.]
 
 ## 10. Live capture (§capture)
 

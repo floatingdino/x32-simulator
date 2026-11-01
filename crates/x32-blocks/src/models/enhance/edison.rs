@@ -1,4 +1,4 @@
-//! `EDI` (Edison EX1): Behringer Edison EX1 stereo-field processor [H]. New on primitives
+//! `EDI` (Edison EX1): Behringer Edison EX1 stereo-field processor \[H]. New on primitives
 //! (docs/research/wing-reuse.md 5; M/S convention as WING `V-IMG`, `models/fx_enhance.rs` @
 //! 957b406).
 //!
@@ -8,8 +8,8 @@
 //! DSP: input ST: `M = (L+R)/2`, `S = (L-R)/2`; input M/S: `M = L`, `S = R` (an M/S-encoded
 //! source). Side: `S' = ws (S + (wl - 1) BP(S))` with `ws = 1 + StSpread/50` (0 = mono .. 2 =
 //! double width) and `wl = 1 + LMFSpread/50` acting on a low-mid band-pass ([`LMF_HZ`], Q
-//! [`LMF_Q`]) [I]. Centre distance: `M' = 10^(-CntrDist * CD_DB / 50 / 20) M` (+50 = the centre
-//! [`CD_DB`] dB further back, -50 = forward) [I]. Output ST: `L = M' + S'`, `R = M' - S'`;
+//! [`LMF_Q`]) \[I]. Centre distance: `M' = 10^(-CntrDist * CD_DB / 50 / 20) M` (+50 = the centre
+//! [`CD_DB`] dB further back, -50 = forward) \[I]. Output ST: `L = M' + S'`, `R = M' - S'`;
 //! output M/S: `L = M'`, `R = S'` (M/S in + ST out decodes, ST in + M/S out encodes: the two
 //! chained are the identity at neutral settings). Then BALANCE (linear balance law, +-50 = one side
 //! muted) and GAIN.
@@ -28,11 +28,11 @@ use x32_dsp::CorrelationMeter;
 use super::{balance, Fade, Lag, GLIDE_S};
 use crate::fx::{FxModel, ParamBank, TypeSpec};
 
-/// LMF spread band centre (Hz) [I].
+/// LMF spread band centre (Hz) \[I].
 pub const LMF_HZ: f64 = 400.0;
-/// LMF spread band Q [I].
+/// LMF spread band Q \[I].
 pub const LMF_Q: f64 = 0.7;
-/// Centre-distance range at +-50 (dB) [I].
+/// Centre-distance range at +-50 (dB) \[I].
 pub const CD_DB: f32 = 6.0;
 
 /// Positions.

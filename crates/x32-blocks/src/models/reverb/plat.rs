@@ -1,10 +1,10 @@
-//! `PLAT` (Plate Reverb, Lexicon PCM-70 plate [M32]): bright, modulated plate with an explicit bass
+//! `PLAT` (Plate Reverb, Lexicon PCM-70 plate \[M32]): bright, modulated plate with an explicit bass
 //! crossover. No WING model has this reference; its control set is exactly the WING `BPLATE`'s
 //! (`fx_reverb/plate.rs` `BPLATE_SPEC` @ 957b406: size, decay, bass mult + crossover, mod depth / speed),
-//! whose voicing is forked here [I]: 16 lines of 16..60 ms at size 100, deep chorus-like line modulation,
+//! whose voicing is forked here \[I]: 16 lines of 16..60 ms at size 100, deep chorus-like line modulation,
 //! HF ratio 0.45, a short low-level ER (plate attack).
 //!
-//! | pos | name | range | mapping [I] |
+//! | pos | name | range | mapping \[I] |
 //! |---|---|---|---|
 //! | 0 | PreDelay | 0..200 ms | pre-delay |
 //! | 1 | Decay | 0.5..10 s | mid T60 |

@@ -10,7 +10,7 @@
 //! | `DES` | stereo (ST linked or M/S) | [`deesser`] | 0 |
 //! | `DES2` | dual, interleaved positions ([`DES2_MAP`]) | [`deesser`] half | 0 |
 //! | `WAVD` | dual (`Split(3)`) | [`wave`] half | 0 |
-//! | `LIM` | stereo (link switch) | [`limiter`] | look-ahead, constant ([`limiter::Limiter::latency`]) |
+//! | `LIM` | stereo (link switch) | [`limiter`] | look-ahead, constant (`FxModel::latency`) |
 //! | `CMB` | stereo (linked detection) | [`combinator`] | 0 |
 //! | `CMB2` | dual (`Split(29)`) | [`combinator`] half | 0 |
 //!

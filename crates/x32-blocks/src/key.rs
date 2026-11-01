@@ -12,7 +12,7 @@
 //! aux in 1-8 with USB = aux in 7/8, FX returns 1L..4R) followed by the 16 mix busses, so source
 //! index = `keysrc - 1` ([`source_index`]).
 //!
-//! **Tap [I]**: a source publishes what its Input slot outputs ([`crate::input::InputBlock`] calls
+//! **Tap \[I]**: a source publishes what its Input slot outputs ([`crate::input::InputBlock`] calls
 //! [`KeyOut::publish`]): `IN/LC` on input strips (after headamp/trim, polarity, delay and low
 //! cut), the send sum (pre-processing) on busses. X32 documentation only says "key source"; which
 //! tap the console uses (e.g. bus post-fader) is a hardware check (proposed follow-up).

@@ -15,7 +15,7 @@
 //! by [`super::OS_LATENCY`]; `Spread` scales the side component of the enhancement by
 //! `1 + Spread/100` (stereo only); `Solo` removes the dry signal (added signal only).
 //!
-//! Maps [I] (WING's): BASS FREQ 1..50 -> 30..400 Hz, HI FREQ 1..50 -> 2..12 kHz (both log), MID Q
+//! Maps \[I] (WING's): BASS FREQ 1..50 -> 30..400 Hz, HI FREQ 1..50 -> 2..12 kHz (both log), MID Q
 //! 1..50 -> 0.3..8 (log). X32 defaults (`ENH` 11 / 25 / 40) give 51 Hz / Q 1.5 / 8.3 kHz.
 //! Band gains, `Spread`, `OutGain` and `Solo` glide over [`super::GLIDE_S`]; filter changes apply
 //! at the next commit (as WING). All band gains 0 with `Solo` off fades to a bit-exact, zero-latency

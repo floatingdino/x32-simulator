@@ -20,9 +20,18 @@ fn rivers_path() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/Rivers.scn")
 }
 
+/// A test's temp state dir, removed on drop (X063: these were left behind in the temp dir).
+struct TempDir(std::path::PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// The daemon's wiring (main.rs): power-on store, host hook, OSC (loopback, ephemeral port)
-/// with Rivers loaded, routing thread.
-fn daemon(soundcheck: bool, with_osc: bool) -> (ConsoleHost, Option<ServerHandle>) {
+/// with Rivers loaded, routing thread. Keep the returned [`TempDir`] alive for the test.
+fn daemon(soundcheck: bool, with_osc: bool) -> (ConsoleHost, Option<ServerHandle>, TempDir) {
     let mut store = x32_model::power_on();
     let prep = ConsoleHost::prepare(&mut store);
     let opts = OscOptions {
@@ -41,7 +50,11 @@ fn daemon(soundcheck: bool, with_osc: bool) -> (ConsoleHost, Option<ServerHandle
     let dir = crate::persist::tests::tmp(&format!("host{n}"));
     let bank = x32_engine::meters::LevelBank::shared();
     let mut c = osc::start(&opts, &dir, store, &bank, &mut |_| {}).unwrap();
-    (prep.start(c.store.clone(), soundcheck), c.server.take())
+    (
+        prep.start(c.store.clone(), soundcheck),
+        c.server.take(),
+        TempDir(dir),
+    )
 }
 
 fn console() -> Console {
@@ -84,7 +97,7 @@ fn wait_published(h: &ConsoleHost, n: u64) -> Duration {
 /// "MD" (source In 28) hears: card in 28 -> ch 24 -> P16 14 (`PRE+M`); card in 24 does not.
 #[test]
 fn rivers_soundcheck_card_in_reaches_recorded_channel() {
-    let (h, _) = daemon(true, false);
+    let (h, _, _dir) = daemon(true, false);
     let mut c = console();
     h.attach(&mut c).unwrap();
     assert!(c.params().is_attached());
@@ -119,7 +132,7 @@ fn rivers_soundcheck_card_in_reaches_recorded_channel() {
 /// path: the routing thread publishes on the store hook and the very next block uses it.
 #[test]
 fn osc_routing_switch_changes_audio_within_a_block() {
-    let (h, srv) = daemon(false, true);
+    let (h, srv, _dir) = daemon(false, true);
     let srv = srv.unwrap();
     let mut c = console();
     h.attach(&mut c).unwrap();
@@ -159,7 +172,7 @@ fn osc_routing_switch_changes_audio_within_a_block() {
 /// current routing before its first cycle; changes keep flowing to it.
 #[test]
 fn rebuilt_console_takes_over_store_and_routing() {
-    let (h, _) = daemon(true, false);
+    let (h, _, _dir) = daemon(true, false);
     let mut a = console();
     h.attach(&mut a).unwrap();
     h.detach(&mut a);
