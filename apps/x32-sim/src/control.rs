@@ -27,6 +27,9 @@
 //! soundcheck [on|off]   -> ok virtual soundcheck on, /config/routing REC, ...  (query / switch
 //!                                         virtual soundcheck, X025; the scene is not changed;
 //!                                         a switch is persisted in <state-dir>/virtual-soundcheck)
+//! midi-remote <op>      -> ok <protocol> <n> message(s): <hex>  (operate the group section in
+//!                                         DAW-remote mode, X057: fader N V | select N | solo N |
+//!                                         mute N | sof | layer dca|bus1-8|bus9-16|mtx)
 //! quit                  -> ok stopping
 //! ```
 //!
@@ -114,6 +117,9 @@ pub struct DaemonStatus {
     /// Current show (X054); omitted without a show library.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub show: Option<ShowReport>,
+    /// MIDI port, transmit counters and DAW-remote surface (X057); omitted with `--no-midi`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub midi: Option<crate::midi::MidiReport>,
 }
 
 /// Show state (`status.json` `show`, X054).
@@ -235,6 +241,8 @@ pub enum Command {
     StripSafes(Option<String>),
     /// Virtual soundcheck: `None` queries, `Some(on)` switches.
     Soundcheck(Option<bool>),
+    /// Operate the DAW-remote group section (X057, `midi::daw::parse_command`).
+    MidiRemote(String),
     Quit,
 }
 
@@ -273,6 +281,8 @@ impl Command {
                 "off" => Ok(Command::Soundcheck(Some(false))),
                 a => Err(format!("soundcheck takes on or off, not {a:?}")),
             },
+            "midi-remote" if arg.is_empty() => Err("midi-remote needs an operation".into()),
+            "midi-remote" => Ok(Command::MidiRemote(arg.into())),
             "quit" => no_arg(Command::Quit),
             "" => Err("empty command".into()),
             v => Err(format!("unknown command {v:?}")),
@@ -521,6 +531,11 @@ mod tests {
             Ok(Command::Soundcheck(Some(false)))
         );
         assert!(Command::parse("soundcheck maybe").is_err());
+        assert_eq!(
+            Command::parse("midi-remote fader 1 0.5"),
+            Ok(Command::MidiRemote("fader 1 0.5".into()))
+        );
+        assert!(Command::parse("midi-remote").is_err());
         assert!(Command::parse("ping now").is_err());
         assert!(Command::parse("hostio-off x").is_err());
         assert!(Command::parse("").is_err());
@@ -652,6 +667,36 @@ mod tests {
                 mode: "SCENES".into(),
                 position: 3,
                 item: "Verse".into(),
+            }),
+            midi: Some(crate::midi::MidiReport {
+                port: "X32 Simulator MIDI".into(),
+                available: true,
+                error: None,
+                ioenable: 2041,
+                enabled: true,
+                remote: "MC".into(),
+                received: 12,
+                sent: 34,
+                surface: Some(crate::midi::daw::SurfaceReport {
+                    protocol: "MC".into(),
+                    connected: true,
+                    layer: "BUS 9-16".into(),
+                    sends_on_fader: false,
+                    faders: vec![0.75, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+                    select: vec![true, false, false, false, false, false, false, false],
+                    solo: vec![false; 8],
+                    mute_leds: vec![false, true, false, false, false, false, false, false],
+                    names: vec![
+                        "Kick".into(),
+                        "Snare".into(),
+                        "".into(),
+                        "".into(),
+                        "".into(),
+                        "".into(),
+                        "".into(),
+                        "Vocals".into(),
+                    ],
+                }),
             }),
         };
         let fixture: serde_json::Value =
