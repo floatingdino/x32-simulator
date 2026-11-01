@@ -63,9 +63,11 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   - Files: Cargo.toml (member), apps/x32-sim/src/{lib.rs,session.rs,console_host.rs,console_host_tests.rs,main.rs,
     audio.rs,osc.rs,control.rs}, apps/x32-render/** , docs/user/x32-render.md.
   - How to test: `make check` (passes; x32-engine `deadline` test and x32-sim
-    `driver_session_reconfigures_host_outputs_live` each failed once under heavy machine load and pass on rerun:
+    `driver_session_reconfigures_host_outputs_live` and `milestone_v0_2` daemon test each failed once under heavy
+    machine load and pass on rerun:
     timing tests, untouched here); `cargo test -p x32-render`; real session:
     `X32_MULTITRACK="<path>/2025-10-13 (GRACE:ELLY)" cargo test --release -p x32-render --test real_multitrack -- --include-ignored --nocapture`.
   - Proposed follow-ups: `--preroll S` (process audio before `--start` and discard it, for settled reverb/dynamics);
     scene/snippet automation along the timeline (cue list); share wav.rs with a daemon recorder if one is added;
     not checked locally: `cargo clippy --target x86_64-pc-windows-msvc` (nothing OS-specific added; CI covers it).
+- 2026-11-01 agent-X050: merged main again (675b88a, X041a GEQs); fmt + clippy clean, workspace tests pass.
