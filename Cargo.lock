@@ -500,6 +500,10 @@ dependencies = [
 [[package]]
 name = "x32-model"
 version = "0.1.0"
+dependencies = [
+ "criterion",
+ "serde_json",
+]
 
 [[package]]
 name = "x32-proto"
