@@ -11,7 +11,11 @@
 | X020 | agent-X020 | task/X020 .claude/worktrees/x020 | 2026-11-01 | done (merged; awaiting human install) |
 | X021 | agent-X021 | task/X021 .claude/worktrees/x021 | 2026-11-01 | done (merged) |
 | X007 | agent-X007 | task/X007 .claude/worktrees/x007 | 2026-11-01 | done (merged) |
-| X010 | agent-X010 | task/X010 .claude/worktrees/x010 | 2026-11-01 | in_progress |
+| X010 | agent-X010 | task/X010 .claude/worktrees/x010 | 2026-11-01 | done (merged) |
 | X016 | agent-X016 | task/X016 .claude/worktrees/x016 | 2026-11-01 | in_progress |
 | X030 | agent-X030 | task/X030 .claude/worktrees/x030 | 2026-11-01 | in_progress |
 | X022 | agent-X022 | task/X022 .claude/worktrees/x022 | 2026-11-01 | in_progress |
+| X011 | agent-X011 | task/X011 .claude/worktrees/x011 | 2026-11-01 | in_progress |
+| X012 | agent-X012 | task/X012 .claude/worktrees/x012 | 2026-11-01 | in_progress |
+| X023 | agent-X023 | task/X023 .claude/worktrees/x023 | 2026-11-01 | in_progress |
+| X03A | agent-X03A | task/X03A .claude/worktrees/x03a | 2026-11-01 | in_progress |

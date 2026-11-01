@@ -2,7 +2,7 @@
 id: X010
 title: x32-model: generated node tree + values/tapers
 stage: S1
-status: review
+status: done
 owner: agent-X010
 depends: [X001, X003]
 branch: task/X010
@@ -70,3 +70,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
     run `Cparam::setString`/`processLine` to pin X32-Edit's exact parse step and OSC float rounding.
   - Power-on defaults (X016) should feed `ParamStore::new`/`reset_to_defaults` (currently step 0 / FX defaults).
   - X03A can port wing-engine params/pipeline onto `RtConsumer`/`Change::def` (FX type is the only selector).
+- 2026-11-01 coordinator: merged (make check passes).
