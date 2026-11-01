@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! x32-perf [--scene worst,worst-linked,rivers,rivers-reaper,power-on] [--block 64,32]
-//!          [--workers 0,3,5,7] [--hot N] [--paced N] [--profile] [--survey]
+//!          [--workers 0,3,5,7,a7,auto] [--hot N] [--paced N] [--profile] [--survey]
 //!          [--fx T1,..,T8] [--multitrack [RPP|DIR]] [--stress N] [--no-workgroup]
 //! ```
 //!
@@ -16,14 +16,14 @@ use x32_render::perf::{self, Input, Paced, RigConfig, SceneSpec};
 use x32_render::{plan_from_rpp, RppMapping};
 
 const USAGE: &str = "usage: x32-perf [--scene worst,worst-linked,rivers,rivers-reaper,power-on] \
-[--block 64,32] [--workers 0,3,5,7] [--hot N] [--paced N] [--profile] [--survey] [--fx T1,..,T8] \
-[--multitrack [RPP|DIR]] [--start S] [--stress N] [--no-workgroup] [--no-rt] \
+[--block 64,32] [--workers 0,3,5,7,a7,auto] [--hot N] [--paced N] [--profile] [--survey] [--fx T1,..,T8] \
+[--multitrack [RPP|DIR]] [--start S] [--stress N] [--stress-rt N,PCT] [--no-workgroup] [--no-rt] \
 [--burst FRAMES,..] [--deadline FRACTION|daemon,..]";
 
 struct Args {
     scenes: Vec<String>,
     blocks: Vec<usize>,
-    workers: Vec<Option<usize>>,
+    workers: Vec<(Option<usize>, bool)>,
     hot: usize,
     paced: usize,
     profile: bool,
@@ -32,6 +32,7 @@ struct Args {
     multitrack: Option<Option<PathBuf>>,
     start: f64,
     stress: usize,
+    stress_rt: Vec<u32>,
     workgroup: bool,
     rt: bool,
     burst: Vec<usize>,
@@ -53,7 +54,7 @@ fn parse() -> Result<Args, String> {
     let mut a = Args {
         scenes: vec!["worst".into()],
         blocks: vec![64],
-        workers: vec![Some(0), Some(3), Some(5), Some(7)],
+        workers: [0, 3, 5, 7].map(|w| (Some(w), false)).to_vec(),
         hot: 5000,
         paced: 3000,
         profile: false,
@@ -62,6 +63,7 @@ fn parse() -> Result<Args, String> {
         multitrack: None,
         start: 600.0,
         stress: 0,
+        stress_rt: vec![],
         workgroup: true,
         rt: true,
         burst: vec![0],
@@ -78,8 +80,13 @@ fn parse() -> Result<Args, String> {
                     .ok_or("--workers needs a value")?
                     .split(',')
                     .map(|w| match w.trim() {
-                        "auto" | "default" => Ok(None),
-                        n => n.parse().map(Some).map_err(|_| format!("--workers: {n}")),
+                        "default" => Ok((None, false)),
+                        "auto" => Ok((None, true)),
+                        n => match n.strip_prefix('a') {
+                            Some(m) => m.parse().map(|m| (Some(m), true)),
+                            None => n.parse().map(|n| (Some(n), false)),
+                        }
+                        .map_err(|_| format!("--workers: {n}")),
                     })
                     .collect::<Result<_, _>>()?
             }
@@ -87,6 +94,7 @@ fn parse() -> Result<Args, String> {
             "--paced" => a.paced = list(it.next(), "--paced")?[0],
             "--start" => a.start = list(it.next(), "--start")?[0],
             "--stress" => a.stress = list(it.next(), "--stress")?[0],
+            "--stress-rt" => a.stress_rt = list(it.next(), "--stress-rt")?,
             "--burst" => a.burst = list(it.next(), "--burst")?,
             "--deadline" => {
                 a.deadline = it
@@ -177,6 +185,11 @@ fn run(a: Args) -> Result<(), String> {
     if a.stress > 0 {
         println!("background: {} spinning threads", a.stress);
     }
+    let _stress_rt = (a.stress_rt.len() == 2)
+        .then(|| perf::Stress::start_rt(a.stress_rt[0] as usize, a.stress_rt[1]));
+    if let [n, pct] = a.stress_rt[..] {
+        println!("background: {n} RT threads busy {pct} % of 2.9 ms");
+    }
     for block in &a.blocks {
         let rate = 48_000u32;
         let input = Arc::new(match &a.multitrack {
@@ -218,6 +231,7 @@ fn run(a: Args) -> Result<(), String> {
                 block: *block,
                 workers: Some(0),
                 rt_workers: false,
+                adaptive: false,
             };
             let period = base.period_ns();
             println!(
@@ -263,17 +277,26 @@ fn run(a: Args) -> Result<(), String> {
             println!(
                 "| regime | workers | mean / p50 / p99 / p99.9 / max µs | p50 / p99 / max % | over / late |\n|---|---|---|---|---|"
             );
-            for &w in &a.workers {
-                let wname = w.map_or("auto".to_string(), |w| w.to_string());
+            for &(w, adaptive) in &a.workers {
+                let wname = match (w, adaptive) {
+                    (None, false) => "default".to_string(),
+                    (None, true) => "auto".to_string(),
+                    (Some(w), true) => format!("auto {w}"),
+                    (Some(w), false) => w.to_string(),
+                };
                 if a.hot > 0 {
                     let mut rig = perf::Rig::new(
                         &scene,
-                        RigConfig { workers: w, ..base },
+                        RigConfig {
+                            workers: w,
+                            adaptive,
+                            ..base
+                        },
                         input.clone(),
                         None,
                     )?;
                     let t = perf::hot(&mut rig, a.hot, period);
-                    println!("| hot | {wname} | {} |", t.row().replace(" | ", " | "));
+                    println!("| hot | {wname} | {} |", t.row());
                 }
                 if a.paced > 0 {
                     for &burst in &a.burst {
@@ -283,6 +306,7 @@ fn run(a: Args) -> Result<(), String> {
                                 RigConfig {
                                     workers: w,
                                     rt_workers: a.rt,
+                                    adaptive,
                                     ..base
                                 },
                                 input.clone(),
@@ -301,6 +325,11 @@ fn run(a: Args) -> Result<(), String> {
                                 format!("paced dl {dl}")
                             } else {
                                 "paced".into()
+                            };
+                            let wname = if adaptive {
+                                format!("{wname} -> {}", r.active_workers)
+                            } else {
+                                wname.clone()
                             };
                             println!("| {tag} | {wname} | {} | (load {})", r.cycles.row(), load());
                             if burst > *block {

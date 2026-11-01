@@ -592,6 +592,20 @@ impl Graph {
         }
     }
 
+    /// Per level: (sum, longest) of the nodes' smoothed costs (ns) into `out[..num_levels]`. No
+    /// allocation (the adaptive worker count, X060).
+    pub(crate) fn level_costs(&self, out: &mut [(u64, u64)]) {
+        for (o, &(a, b)) in out.iter_mut().zip(self.levels.iter()) {
+            let (mut sum, mut max) = (0u64, 0u64);
+            for c in &self.cost_ns[a..b] {
+                let c = u64::from(c.load(Relaxed));
+                sum += c;
+                max = max.max(c);
+            }
+            *o = (sum, max);
+        }
+    }
+
     /// Claim order = schedule order (between cycles only).
     pub(crate) fn reset_claim_order(&self) {
         for (i, c) in self.claim_order.iter().enumerate() {

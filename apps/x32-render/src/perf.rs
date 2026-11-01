@@ -258,6 +258,9 @@ pub struct RigConfig {
     pub workers: Option<usize>,
     /// Time-constraint policy on the workers.
     pub rt_workers: bool,
+    /// Adaptive worker count (the daemon's policy, `x32_engine::AdaptiveWorkers::default`):
+    /// `workers` is then the pool size.
+    pub adaptive: bool,
 }
 
 impl RigConfig {
@@ -304,12 +307,17 @@ impl Rig {
                 ..ConsoleConfig::default()
             },
         )?;
+        if cfg.adaptive {
+            s.console
+                .engine_mut()
+                .set_adaptive_workers(Some(x32_engine::AdaptiveWorkers::default()));
+        }
         // aux jacks + USB player: noise too (persists across cycles)
         if let Input::Noise(n) = &*input {
-            for k in 0..8 {
+            for (k, lane) in n.iter().take(8).enumerate() {
                 let b = s.console.aux_in_mut(k);
                 let len = b.len();
-                b.copy_from_slice(&n[k][1000..1000 + len]);
+                b.copy_from_slice(&lane[1000..1000 + len]);
             }
         }
         let mut r = Self { s, input, pos: 0 };
@@ -552,6 +560,8 @@ pub struct PacedResult {
     pub cycles: Timing,
     /// Whole bursts, from wake-up to the end of the last cycle (period = the burst).
     pub bursts: Timing,
+    /// Workers taking part at the end of the run (adaptive count).
+    pub active_workers: usize,
 }
 
 /// Build a rig on a dedicated RT thread and run it paced: per period of `opts.burst` frames, a
@@ -635,11 +645,13 @@ pub fn paced(
                 }
             }
             drop(membership);
+            let active_workers = rig.console().engine().active_workers();
             drop(rig);
             drop(wi);
             Ok(PacedResult {
                 cycles: Timing::from(v, period, late),
                 bursts: Timing::from(vb, burst_ns, late),
+                active_workers,
             })
         })
         .map_err(|e| e.to_string())?
@@ -655,6 +667,50 @@ pub struct Stress {
 }
 
 impl Stress {
+    /// Start `n` real-time competitors: time-constraint threads (period 2.9 ms, unrelated to
+    /// ours) each busy for `busy_pct` % of every period, like other audio processes' RT threads
+    /// (a second simulator's workers, a DAW's audio threads).
+    pub fn start_rt(n: usize, busy_pct: u32) -> Self {
+        const PERIOD_NS: u64 = 2_900_000;
+        let busy = PERIOD_NS * u64::from(busy_pct.min(90)) / 100;
+        x32_shm::clock::init();
+        let stop = Arc::new(AtomicBool::new(false));
+        let handles = (0..n)
+            .map(|_| {
+                let s = stop.clone();
+                std::thread::spawn(move || {
+                    let _ = rt::set_current_thread_time_constraint(TimeConstraint {
+                        period_ns: PERIOD_NS,
+                        computation_ns: busy.max(100_000),
+                        constraint_ns: PERIOD_NS,
+                        preemptible: true,
+                    });
+                    let mut x = 1u64;
+                    let p = x32_shm::clock::ns_to_ticks(PERIOD_NS);
+                    let b = x32_shm::clock::ns_to_ticks(busy);
+                    let mut next = x32_shm::clock::now_ticks();
+                    while !s.load(Relaxed) {
+                        let end = next + b;
+                        while x32_shm::clock::now_ticks() < end {
+                            x = x.wrapping_mul(6364136223846793005).wrapping_add(1);
+                        }
+                        std::hint::black_box(x);
+                        next += p;
+                        let now = x32_shm::clock::now_ticks();
+                        if next > now {
+                            std::thread::sleep(Duration::from_nanos(x32_shm::clock::ticks_to_ns(
+                                next - now,
+                            )));
+                        } else {
+                            next = now;
+                        }
+                    }
+                })
+            })
+            .collect();
+        Self { stop, handles }
+    }
+
     /// Start `n` spinning threads.
     pub fn start(n: usize) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
