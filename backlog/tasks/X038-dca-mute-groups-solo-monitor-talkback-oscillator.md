@@ -2,7 +2,7 @@
 id: X038
 title: DCA, mute groups, solo/monitor, talkback, oscillator
 stage: S3
-status: review
+status: done
 owner: agent-X038
 depends: [X036]
 branch: task/X038
@@ -102,3 +102,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   generator injection gains on linked bus / matrix pairs are mirrored to the partner's `PAIR_SEND` sum too (the
   partner sum reads the same inputs, generator inputs included). `make check` and `make check-full` pass. Status
   stays review.
+- 2026-11-01 coordinator: merged after re-merge (make check passes). Human solo check -> HUMAN-ACTIONS #3 (v0.3 checklist).
