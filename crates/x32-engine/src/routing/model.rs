@@ -281,8 +281,10 @@ impl RoutingControl {
 /// composer uses for `POST` and sends) read from `store`.
 fn mute_state(ids: &Ids, store: &ParamStore) -> MuteState {
     let g = |id: ParamId| store.get_raw(id);
-    let mut m = MuteState::default();
-    m.mc_link = g(ids.mono_link) != 0;
+    let mut m = MuteState {
+        mc_link: g(ids.mono_link) != 0,
+        ..MuteState::default()
+    };
     for (k, &i) in ids.mute_groups.iter().enumerate() {
         m.groups |= ((g(i) != 0) as u8) << k;
     }
