@@ -21,6 +21,13 @@
 //! - [`allpass_of`]: all-pass with the poles of a section; [`LrCrossover`] and [`BandSplitter`]: LR4 / LR8
 //!   two-way and N-way splits whose bands sum to an all-pass (flat magnitude), f64 state (forked from
 //!   wing-simulator `fx_eqdyn/combinator.rs` `Xover` @ 957b406).
+//! - [`AnalogSection`] + [`Discretisation`]: a 1st/2nd-order analog prototype `N(s)/D(s)` (s normalised to the
+//!   design frequency) discretised either by the bilinear transform pre-warped at the design frequency (exact
+//!   analog response at the warped frequency; X32-Edit's `eqHelper` law, X007) or magnitude-matched
+//!   (Vicanek 2016: impulse-invariant poles, numerator matched to the analog magnitude at DC, the design
+//!   frequency and Nyquist; no bilinear cramping). [`proto`] holds the prototypes of the X32 EQ band types,
+//!   including the X32 **VEQ** ("vintage" peak, X007: boost `(s^2 + s G/Q + 1)/(s^2 + s/Q + 1)`, cut the
+//!   inverse), which is the RBJ peak with a gain-dependent Q `Q' = Q 10^(-|g|/40)` (proportional-Q).
 
 use crate::biquad::{butterworth, BiquadF64, Coeffs, CutKind, Sections};
 use crate::Complex;
@@ -464,6 +471,243 @@ impl BandSplitter {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// Analog prototype sections: bilinear (pre-warped) or magnitude-matched discretisation
+// ---------------------------------------------------------------------------------------------------------
+
+/// How an [`AnalogSection`] is turned into a digital biquad.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Discretisation {
+    /// Bilinear transform pre-warped at the design frequency: the digital response at `f` is the analog
+    /// prototype at `tan(pi f/fs) / tan(pi f0/fs)`. Exact at DC and `f0`, cramped towards Nyquist.
+    #[default]
+    Bilinear,
+    /// Magnitude-matched (Vicanek, "Matched Second Order Digital Filters", 2016): impulse-invariant poles,
+    /// numerator chosen so `|H|` equals the analog prototype at DC, `f0` and Nyquist (1st order: DC and Nyquist;
+    /// high-passes: zeros kept at DC and matched at `f0`). Falls back to [`Discretisation::Bilinear`] when the
+    /// match has no real solution or `f0 >= 0.45 fs`.
+    Matched,
+}
+
+/// Analog section `(n2 s^2 + n1 s + n0) / (d2 s^2 + d1 s + d0)`, `s` normalised to the design frequency
+/// (`s = j f/f0`). A first-order section has `n2 == d2 == 0`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AnalogSection {
+    /// `[n2, n1, n0]`.
+    pub num: [f64; 3],
+    /// `[d2, d1, d0]`.
+    pub den: [f64; 3],
+}
+
+impl AnalogSection {
+    /// Pass-through.
+    pub const UNITY: Self = Self {
+        num: [0.0, 0.0, 1.0],
+        den: [0.0, 0.0, 1.0],
+    };
+
+    pub const fn new(num: [f64; 3], den: [f64; 3]) -> Self {
+        Self { num, den }
+    }
+
+    /// Inverse section (`D/N`).
+    pub const fn inverse(self) -> Self {
+        Self {
+            num: self.den,
+            den: self.num,
+        }
+    }
+
+    /// True for a first-order section.
+    pub fn first_order(&self) -> bool {
+        self.num[0] == 0.0 && self.den[0] == 0.0
+    }
+
+    /// Analog response at normalised frequency `x = f/f0`.
+    pub fn response(&self, x: f64) -> Complex {
+        let s = Complex::new(0.0, x);
+        let p = |c: &[f64; 3]| s * s * c[0] + s * c[1] + Complex::new(c[2], 0.0);
+        p(&self.num) / p(&self.den)
+    }
+
+    /// `|H|^2` at normalised frequency `x`.
+    fn mag2(&self, x: f64) -> f64 {
+        let x2 = x * x;
+        let p = |c: &[f64; 3]| {
+            let re = c[2] - c[0] * x2;
+            let im = c[1] * x;
+            re * re + im * im
+        };
+        p(&self.num) / p(&self.den)
+    }
+
+    /// Digital biquad at sample rate `fs` with the normalised frequency 1 at `f0` Hz.
+    pub fn design(&self, fs: f64, f0: f64, d: Discretisation) -> Coeffs {
+        match d {
+            Discretisation::Bilinear => self.bilinear(fs, f0),
+            Discretisation::Matched => self
+                .matched(fs, f0)
+                .unwrap_or_else(|| self.bilinear(fs, f0)),
+        }
+    }
+
+    /// Bilinear transform pre-warped at `f0` (`K = tan(pi f0/fs)`, `f0` clamped below Nyquist).
+    pub fn bilinear(&self, fs: f64, f0: f64) -> Coeffs {
+        let k = (PI * f0.clamp(1e-6, fs * 0.4999) / fs).tan();
+        if self.first_order() {
+            let p = |c: &[f64; 3]| (c[1] + c[2] * k, c[2] * k - c[1]);
+            let (n0, n1) = p(&self.num);
+            let (d0, d1) = p(&self.den);
+            return Coeffs::from_raw(n0, n1, 0.0, d0, d1, 0.0);
+        }
+        let kk = k * k;
+        let p = |c: &[f64; 3]| {
+            (
+                c[0] + c[1] * k + c[2] * kk,
+                2.0 * (c[2] * kk - c[0]),
+                c[0] - c[1] * k + c[2] * kk,
+            )
+        };
+        let (n0, n1, n2) = p(&self.num);
+        let (d0, d1, d2) = p(&self.den);
+        Coeffs::from_raw(n0, n1, n2, d0, d1, d2)
+    }
+
+    /// Magnitude-matched design, `None` when it does not exist (see [`Discretisation::Matched`]).
+    pub fn matched(&self, fs: f64, f0: f64) -> Option<Coeffs> {
+        if !(f0 > 0.0 && f0 < 0.45 * fs) {
+            return None;
+        }
+        let w0 = 2.0 * PI * f0 / fs;
+        let x_ny = fs / (2.0 * f0);
+        let s1 = (w0 / 2.0).sin();
+        let p1 = s1 * s1; // sin^2(w/2) at f0
+        let p0 = 1.0 - p1;
+        let hm = self.mag2(1.0);
+        if self.first_order() {
+            let [_, d1, d0] = self.den;
+            if d1 == 0.0 || d0 / d1 <= 0.0 {
+                return None;
+            }
+            let a1 = -(-w0 * d0 / d1).exp();
+            let (aa0, aa1) = ((1.0 + a1) * (1.0 + a1), (1.0 - a1) * (1.0 - a1));
+            if self.num[2] == 0.0 {
+                // zero at DC (high-pass): b = g (1, -1); |num|^2 = 4 g^2 sin^2(w/2)
+                let g = (hm * (aa0 * p0 + aa1 * p1) / (4.0 * p1)).sqrt();
+                return Some(Coeffs::from_raw(g, -g, 0.0, 1.0, a1, 0.0));
+            }
+            let sb0 = (aa0 * self.mag2(0.0)).sqrt();
+            let sb1 = (aa1 * self.mag2(x_ny)).sqrt();
+            return Some(Coeffs::from_raw(
+                (sb0 + sb1) / 2.0,
+                (sb0 - sb1) / 2.0,
+                0.0,
+                1.0,
+                a1,
+                0.0,
+            ));
+        }
+        let [d2, d1, d0] = self.den;
+        if d2 <= 0.0 || d0 <= 0.0 || d1 <= 0.0 {
+            return None;
+        }
+        let wp = w0 * (d0 / d2).sqrt();
+        let zeta = d1 / (2.0 * (d0 * d2).sqrt());
+        let e = (-zeta * wp).exp();
+        let a1 = if zeta <= 1.0 {
+            -2.0 * e * ((1.0 - zeta * zeta).sqrt() * wp).cos()
+        } else {
+            -2.0 * e * ((zeta * zeta - 1.0).sqrt() * wp).cosh()
+        };
+        let a2 = e * e;
+        let aa0 = (1.0 + a1 + a2) * (1.0 + a1 + a2);
+        let aa1 = (1.0 - a1 + a2) * (1.0 - a1 + a2);
+        let aa2 = -4.0 * a2;
+        let p2 = 4.0 * p0 * p1;
+        let den_m = aa0 * p0 + aa1 * p1 + aa2 * p2;
+        if self.num[1] == 0.0 && self.num[2] == 0.0 {
+            // double zero at DC (high-pass): b = g (1, -2, 1); |num|^2 = 16 g^2 sin^4(w/2)
+            let g = (hm * den_m / (16.0 * p1 * p1)).sqrt();
+            return Some(Coeffs::from_raw(g, -2.0 * g, g, 1.0, a1, a2));
+        }
+        let bb0 = aa0 * self.mag2(0.0);
+        let bb1 = aa1 * self.mag2(x_ny);
+        let bb2 = (hm * den_m - bb0 * p0 - bb1 * p1) / p2;
+        let (sb0, sb1) = (bb0.sqrt(), bb1.sqrt());
+        let w = (sb0 + sb1) / 2.0;
+        let disc = w * w + bb2;
+        if !(disc >= 0.0) || w <= 0.0 {
+            return None;
+        }
+        let b0 = (w + disc.sqrt()) / 2.0;
+        let b1 = (sb0 - sb1) / 2.0;
+        let b2 = -bb2 / (4.0 * b0);
+        Some(Coeffs::from_raw(b0, b1, b2, 1.0, a1, a2))
+    }
+}
+
+/// Analog prototypes (s normalised to the band frequency) of the X32 EQ band types (X007,
+/// `docs/research/reference-curves.md` section 1; X32-Edit `eqHelper` types 16..21) and the cut sections of its
+/// crossover types. Gains in dB, `G = 10^(|g|/20)`.
+pub mod proto {
+    use super::AnalogSection;
+    use core::f64::consts::SQRT_2;
+
+    /// Constant-Q (RBJ) peak: `(s^2 + s A/Q + 1) / (s^2 + s/(A Q) + 1)`, `A = 10^(g/40)`. Boost and cut with the
+    /// same `q` are exact inverses.
+    pub fn peak(q: f64, gain_db: f64) -> AnalogSection {
+        let a = 10f64.powf(gain_db / 40.0);
+        AnalogSection::new([1.0, a / q, 1.0], [1.0, 1.0 / (a * q), 1.0])
+    }
+
+    /// X32 VEQ ("vintage" peak): boost `(s^2 + s G/Q + 1) / (s^2 + s/Q + 1)` (pole Q fixed, so the bell widens
+    /// with gain), cut its exact inverse. Identical to [`peak`] with `Q' = Q 10^(-|g|/40)`.
+    pub fn vintage_peak(q: f64, gain_db: f64) -> AnalogSection {
+        let g = 10f64.powf(gain_db.abs() / 20.0);
+        let s = AnalogSection::new([1.0, g / q, 1.0], [1.0, 1.0 / q, 1.0]);
+        if gain_db >= 0.0 {
+            s
+        } else {
+            s.inverse()
+        }
+    }
+
+    /// 2nd-order shelf with Butterworth poles: low `(s^2 + sqrt(2G) s + G) / (s^2 + sqrt(2) s + 1)`, high
+    /// `(G s^2 + sqrt(2G) s + 1) / (s^2 + sqrt(2) s + 1)`; cut = inverse. `f0` is the corner on the unity side
+    /// (|H(f0)|^2 = (G^2 + 1)/2).
+    pub fn shelf(high: bool, gain_db: f64) -> AnalogSection {
+        let g = 10f64.powf(gain_db.abs() / 20.0);
+        let r = (2.0 * g).sqrt();
+        let num = if high { [g, r, 1.0] } else { [1.0, r, g] };
+        let s = AnalogSection::new(num, [1.0, SQRT_2, 1.0]);
+        if gain_db >= 0.0 {
+            s
+        } else {
+            s.inverse()
+        }
+    }
+
+    /// 2nd-order low-pass `1 / (s^2 + s/Q + 1)`.
+    pub fn lowpass2(q: f64) -> AnalogSection {
+        AnalogSection::new([0.0, 0.0, 1.0], [1.0, 1.0 / q, 1.0])
+    }
+
+    /// 2nd-order high-pass `s^2 / (s^2 + s/Q + 1)`.
+    pub fn highpass2(q: f64) -> AnalogSection {
+        AnalogSection::new([1.0, 0.0, 0.0], [1.0, 1.0 / q, 1.0])
+    }
+
+    /// 1st-order low-pass `1 / (s + 1)`.
+    pub fn lowpass1() -> AnalogSection {
+        AnalogSection::new([0.0, 0.0, 1.0], [0.0, 1.0, 1.0])
+    }
+
+    /// 1st-order high-pass `s / (s + 1)`.
+    pub fn highpass1() -> AnalogSection {
+        AnalogSection::new([0.0, 1.0, 0.0], [0.0, 1.0, 1.0])
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -647,5 +891,119 @@ mod tests {
             assert!(crate::dtft(&b0, 2.0 * PI * 320.0 / FS).db() < -20.0);
             s.reset();
         }
+    }
+
+    #[test]
+    fn analog_section_bilinear_is_warped_analog() {
+        let secs = [
+            proto::peak(2.0, 9.0),
+            proto::vintage_peak(0.7, -12.0),
+            proto::shelf(false, 6.0),
+            proto::shelf(true, -15.0),
+            proto::lowpass2(0.5219),
+            proto::highpass2(1.3066),
+            proto::lowpass1(),
+            proto::highpass1(),
+        ];
+        for s in &secs {
+            for &f0 in &[30.0, 1000.0, 9000.0, 20_000.0] {
+                let c = s.bilinear(FS, f0);
+                let k0 = (PI * f0 / FS).tan();
+                for f in [20.0, 200.0, 2000.0, 12_000.0, 23_000.0] {
+                    let x = (PI * f / FS).tan() / k0;
+                    let d = c.magnitude_db(FS, f) - s.response(x).db();
+                    assert!(d.abs() < 1e-6, "{s:?} {f0} {f}: {d}");
+                    let ph = (c.response(FS, f).arg() - s.response(x).arg()).sin();
+                    assert!(ph.abs() < 1e-6, "{s:?} {f0} {f}: phase");
+                }
+            }
+        }
+        // 2nd-order cut equals the RBJ cookbook design
+        let a = proto::highpass2(0.707).bilinear(FS, 120.0);
+        let b = Coeffs::highpass(FS, 120.0, 0.707);
+        for f in [30.0, 120.0, 1000.0] {
+            assert!((a.magnitude_db(FS, f) - b.magnitude_db(FS, f)).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn veq_is_proportional_q_peak_and_inverts() {
+        for &q in &[0.3, 1.0, 4.0, 10.0] {
+            for &g in &[-15.0, -6.0, 3.0, 15.0] {
+                let v = proto::vintage_peak(q, g);
+                let p = proto::peak(q * 10f64.powf(-f64::abs(g) / 40.0), g);
+                let inv = proto::vintage_peak(q, -g);
+                for x in [0.05, 0.5, 0.9, 1.0, 1.3, 4.0, 30.0] {
+                    assert!((v.response(x).db() - p.response(x).db()).abs() < 1e-9);
+                    assert!((v.response(x).db() + inv.response(x).db()).abs() < 1e-9);
+                }
+                assert!((v.response(1.0).db() - g).abs() < 1e-9);
+            }
+        }
+        // +12 dB, Q 3.72 one octave up (analog; X007 quotes +0.47 / +1.59 dB on the 96 kHz display at 632 Hz)
+        assert!((proto::peak(3.72, 12.0).response(2.0).db() - 0.488).abs() < 0.001);
+        assert!((proto::vintage_peak(3.72, 12.0).response(2.0).db() - 1.650).abs() < 0.001);
+        // shelf: +6 dB reads +3.96 dB at the corner; DC / HF asymptotes
+        let ls = proto::shelf(false, 6.0);
+        assert!((ls.response(1.0).db() - 3.96).abs() < 0.01);
+        assert!((ls.response(1e-4).db() - 6.0).abs() < 1e-6);
+        assert!(proto::shelf(true, -9.0).response(1e-4).db().abs() < 1e-6);
+        assert!((proto::shelf(true, -9.0).response(1e4).db() + 9.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn matched_sections_track_analog() {
+        let cases = [
+            (proto::peak(1.0, 12.0), 12_000.0),
+            (proto::peak(4.0, -12.0), 8000.0),
+            (proto::vintage_peak(2.0, 9.0), 10_000.0),
+            (proto::shelf(true, 12.0), 10_000.0),
+            (proto::shelf(false, -9.0), 3000.0),
+            (proto::lowpass2(core::f64::consts::FRAC_1_SQRT_2), 12_000.0),
+            (proto::highpass2(core::f64::consts::FRAC_1_SQRT_2), 8000.0),
+            (proto::lowpass1(), 10_000.0),
+            (proto::highpass1(), 5000.0),
+        ];
+        for (s, f0) in cases {
+            let m = s.matched(FS, f0).expect("matched design exists");
+            let b = s.bilinear(FS, f0);
+            let an = |f: f64| s.response(f / f0).db();
+            // exact at the matching points
+            if s.num[2] != 0.0 {
+                assert!((m.magnitude_db(FS, 1.0) - an(1.0)).abs() < 1e-3, "{s:?} dc");
+            }
+            if s.num[2] != 0.0 {
+                assert!(
+                    (m.response_w(PI).db() - an(FS / 2.0)).abs() < 1e-3,
+                    "{s:?} nyq"
+                );
+            }
+            if !s.first_order() {
+                assert!((m.magnitude_db(FS, f0) - an(f0)).abs() < 1e-6, "{s:?} f0");
+            }
+            // closer to the analog prototype than the bilinear design above f0
+            let err = |c: &Coeffs| {
+                [1.2, 1.5, 1.8]
+                    .iter()
+                    .map(|r| (c.magnitude_db(FS, f0 * r) - an(f0 * r)).abs())
+                    .fold(0.0, f64::max)
+            };
+            assert!(err(&m) < err(&b), "{s:?}: {} vs {}", err(&m), err(&b));
+            assert!(err(&m) < 1.0, "{s:?}: {}", err(&m));
+            // and the same as bilinear far below Nyquist
+            let lo = proto::peak(1.0, 6.0);
+            let d = lo
+                .design(FS, 100.0, Discretisation::Matched)
+                .magnitude_db(FS, 150.0)
+                - lo.design(FS, 100.0, Discretisation::Bilinear)
+                    .magnitude_db(FS, 150.0);
+            assert!(d.abs() < 1e-3);
+        }
+        // no solution -> bilinear fallback
+        assert!(proto::peak(1.0, 6.0).matched(FS, 23_000.0).is_none());
+        assert_eq!(
+            proto::peak(1.0, 6.0).design(FS, 23_000.0, Discretisation::Matched),
+            proto::peak(1.0, 6.0).bilinear(FS, 23_000.0)
+        );
     }
 }
