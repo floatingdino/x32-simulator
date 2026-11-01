@@ -475,6 +475,7 @@ dependencies = [
  "criterion",
  "serde_json",
  "x32-dsp",
+ "x32-engine",
 ]
 
 [[package]]

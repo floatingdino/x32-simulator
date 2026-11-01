@@ -42,13 +42,15 @@
 //! # Real time
 //! No allocation anywhere (fixed-size state). [`Dynamics::set_param`] only stores; [`Dynamics::commit`] /
 //! [`Dynamics::set_params`] recompute coefficients (a few `exp`/`tan`, block rate); `process*` is allocation-,
-//! lock- and syscall-free. The block mirrors the engine's `StripBlock` surface (`set_param`, `commit`,
-//! telemetry value, `latency`, `reset`) so the strip assembly (X035) wraps it with a thin adapter; x32-blocks
-//! does not depend on x32-engine.
+//! lock- and syscall-free. [`DynBlock`] is the engine's `StripBlock` for the `Dyn` slot (mono strips and the
+//! stereo main LR); it publishes the GR meter as `GAIN_REDUCTION_DB` telemetry.
 
 use x32_dsp::biquad::{BiquadF64, Coeffs};
 use x32_dsp::gain::{db_to_lin, db_to_lin_fast, lin_to_db_fast};
 use x32_dsp::smooth::{one_pole_coeff, LinearRamp};
+use x32_engine::params::telemetry_kind;
+use x32_engine::strip::{StripAudio, StripBlock};
+use x32_engine::{ProcessCtx, TelemetryWriter};
 
 /// Maximum channels per instance (mono strip, or stereo main LR / linked pair).
 pub const MAX_CHANNELS: usize = 2;
@@ -855,6 +857,97 @@ impl Dynamics {
     }
 }
 
+/// The `Dyn` slot block of a strip: [`Dynamics`] behind the engine's [`StripBlock`] trait.
+///
+/// - Parameters: [`param`] numbers with engineering values; applied at `commit` (once per cycle).
+/// - Stereo strips (main LR) are processed linked unless [`param::LINK`] is 0; linked channel pairs (X035)
+///   set `LINK` and run one instance over both channels.
+/// - Key source: `process` keys the strip itself. External keys (`keysrc` != 0) are fed by the strip
+///   assembly through [`DynBlock::process_keyed`] (X035 + X032's key bank).
+/// - Position: [`DynBlock::position`] tells X035 where to order the slot (it also sees [`param::POS`]).
+/// - Telemetry: the block's peak GR (dB >= 0) of the last cycle, kind `GAIN_REDUCTION_DB`.
+pub struct DynBlock {
+    dynamics: Dynamics,
+    channels: usize,
+}
+
+impl DynBlock {
+    /// A block for a strip with `channels` (1 or 2) at `fs`.
+    pub fn new(params: DynParams, fs: f64, channels: usize) -> Self {
+        let mut dynamics = Dynamics::new(params);
+        dynamics.prepare(fs, channels);
+        Self {
+            dynamics,
+            channels: channels.clamp(1, MAX_CHANNELS),
+        }
+    }
+
+    /// The wrapped processor.
+    pub fn dynamics(&self) -> &Dynamics {
+        &self.dynamics
+    }
+
+    /// Mutable access to the wrapped processor (typed parameter sets, control side).
+    pub fn dynamics_mut(&mut self) -> &mut Dynamics {
+        &mut self.dynamics
+    }
+
+    /// Pre/post-EQ position.
+    pub fn position(&self) -> Position {
+        self.dynamics.position()
+    }
+
+    /// Process with an external key (one slice per channel or one mono slice; `None` = self key).
+    pub fn process_keyed(
+        &mut self,
+        ctx: &ProcessCtx,
+        audio: &mut StripAudio<'_>,
+        key: Option<&[&[f32]]>,
+    ) {
+        let fs = ctx.sample_rate as f64;
+        if (fs - self.dynamics.sample_rate()).abs() > 0.5 && fs > 0.0 {
+            // Rate change between cycles (control rebuilds normally re-create blocks): no allocation.
+            self.dynamics.prepare(fs, self.channels);
+        }
+        match audio.split() {
+            (l, Some(r)) => self.dynamics.process(&mut [l, r], key),
+            (l, None) => self.dynamics.process(&mut [l], key),
+        }
+    }
+}
+
+impl StripBlock for DynBlock {
+    fn process(&mut self, ctx: &ProcessCtx, audio: &mut StripAudio<'_>) {
+        self.process_keyed(ctx, audio, None);
+    }
+
+    fn set_param(&mut self, param: u16, value: f32) {
+        if value.is_finite() {
+            self.dynamics.set_param(param, value);
+        }
+    }
+
+    fn commit(&mut self) {
+        self.dynamics.commit();
+    }
+
+    fn telemetry(&mut self, block: u8, out: &mut TelemetryWriter<'_>) {
+        out.push(
+            block,
+            telemetry_kind::GAIN_REDUCTION_DB,
+            self.dynamics.block_peak_gain_reduction_db(),
+        );
+    }
+
+    fn latency(&self) -> usize {
+        self.dynamics.latency()
+    }
+
+    fn reset(&mut self) {
+        self.dynamics.reset();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1499,5 +1592,65 @@ mod tests {
             assert!(l.iter().chain(r.iter()).all(|v| *v == 0.0));
             assert!(d.gain_reduction_db().is_finite());
         }
+    }
+
+    #[test]
+    fn strip_block_adapter() {
+        let ctx = ProcessCtx {
+            cycle: 1,
+            block_size: 64,
+            sample_rate: 48_000.0,
+        };
+        let mut b: Box<dyn StripBlock> = Box::new(DynBlock::new(DynParams::default(), FS, 2));
+        for (id, v) in [
+            (param::ON, 1.0),
+            (param::DET, 0.0),
+            (param::THR, -20.0),
+            (param::RATIO, 6.0),
+            (param::KNEE, 0.0),
+            (param::ATTACK, 0.0),
+            (param::THR, f32::NAN),
+        ] {
+            b.set_param(id, v);
+        }
+        b.commit();
+        let g = static_gain_db(DynMode::Comp, -20.0, 4.0, 0.0, 0.0);
+        let mut l = [1.0f32; 64];
+        let mut r = [0.01f32; 64];
+        for _ in 0..20 {
+            l.fill(1.0);
+            r.fill(0.01);
+            b.process(&ctx, &mut StripAudio::stereo(&mut l, &mut r));
+        }
+        assert!((20.0 * l[63].log10() - g).abs() < 0.01);
+        assert!(
+            (20.0 * (r[63] / 0.01).log10() - g).abs() < 0.01,
+            "main LR linked by default"
+        );
+        assert_eq!(b.latency(), 0);
+        // rate change re-prepares; external key path
+        let ctx44 = ProcessCtx {
+            sample_rate: 44_100.0,
+            ..ctx
+        };
+        let mut d = DynBlock::new(
+            DynParams {
+                thr_db: -20.0,
+                ratio: 4.0,
+                ..base(DynMode::Comp)
+            },
+            FS,
+            1,
+        );
+        let key = [1.0f32; 64];
+        let mut m = [0.01f32; 64];
+        for _ in 0..20 {
+            m.fill(0.01);
+            d.process_keyed(&ctx44, &mut StripAudio::mono(&mut m), Some(&[&key]));
+        }
+        assert_eq!(d.dynamics().sample_rate(), 44_100.0);
+        assert!((20.0 * (m[63] / 0.01).log10() - g).abs() < 0.01);
+        assert_eq!(d.position(), Position::Post);
+        b.reset();
     }
 }

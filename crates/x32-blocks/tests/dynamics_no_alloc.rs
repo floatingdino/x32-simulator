@@ -99,4 +99,30 @@ fn dynamics_rt_paths_do_not_allocate() {
         d.process_mono(&mut l, Some(&key));
     });
     assert_eq!(n, 0, "allocations on the RT path");
+
+    // the engine adapter (StripBlock), incl. a rate change between cycles
+    use x32_engine::strip::{StripAudio, StripBlock};
+    let mut b = DynBlock::new(
+        DynParams {
+            on: true,
+            ..DynParams::default()
+        },
+        48_000.0,
+        2,
+    );
+    let n = count_allocs(|| {
+        for cyc in 0..500u64 {
+            let ctx = x32_engine::ProcessCtx {
+                cycle: cyc + 1,
+                block_size: 64,
+                sample_rate: if cyc < 250 { 48_000.0 } else { 44_100.0 },
+            };
+            b.set_param(param::THR, -((cyc % 60) as f32));
+            b.commit();
+            l.fill(0.5);
+            r.fill(0.25);
+            b.process(&ctx, &mut StripAudio::stereo(&mut l, &mut r));
+        }
+    });
+    assert_eq!(n, 0, "allocations in DynBlock");
 }
