@@ -369,9 +369,14 @@ fn main() {
     let bank = x32_engine::meters::LevelBank::shared();
     let mut args = args;
     args.audio.meters = Some(audio::MeterBank(bank.clone()));
-    let osc_start = osc::start(&args.osc, &args.state_dir, store, &bank, &mut |m| {
-        println!("{m}")
-    });
+    let osc_start = osc::start_with(
+        &args.osc,
+        &args.state_dir,
+        store,
+        &bank,
+        &|s| prep.shared(s),
+        &mut |m| println!("{m}"),
+    );
     let mut console = match osc_start {
         Ok(c) => c,
         Err(e) => {

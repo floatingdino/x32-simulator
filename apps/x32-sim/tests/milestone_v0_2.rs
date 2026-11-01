@@ -1,0 +1,209 @@
+//! X024 milestone v0.2 (audio passthrough), end to end against the shipped `x32-sim` binary in
+//! driver mode: the test plays the HAL driver's part on a private shared-memory segment
+//! (`x32_shm::sim::DriverSim`, the Rust port of the driver's ring logic; never the installed
+//! driver, never a sound device) and the DAW's part (32 tracks, real-time 256-frame cycles).
+//!
+//! With `fixtures/unity-passthrough.scn` (card in N -> ch N -> Out / P16 N at the strip's PRE
+//! tap -> card out N) every card out returns its card in **bit-exact**, exactly the driver's
+//! input delay later (the latency the driver reports to the HAL); an OSC edit while audio
+//! runs (X32-Edit moving the routing) changes the audio within a few blocks.
+
+#![cfg(target_os = "macos")]
+
+use std::io::{BufRead, BufReader};
+use std::net::{Ipv4Addr, UdpSocket};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use x32_proto::{Arg, Message};
+use x32_shm::sim::DriverSim;
+use x32_shm::{OpenOptions, Segment, CHANNELS};
+
+struct Sim {
+    child: Child,
+    port: u16,
+    shm: String,
+}
+
+impl Drop for Sim {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = Segment::unlink(&self.shm);
+    }
+}
+
+/// DAW track `c` at sample `s` (distinct per channel, never zero, period 1000 frames).
+fn sig(c: usize, s: i64) -> f32 {
+    (((s * 7 + c as i64 * 131) % 1000) as f32 / 1000.0 - 0.5)
+        + if s % 1000 == 0 { 0.25 } else { 0.0 }
+}
+
+const BUF: usize = 256;
+
+/// One simulated HAL IO cycle at `now` (as the driver orders it: ReadInput(now - BUF) for the
+/// DAW's recording, WriteMix(now + BUF) of the DAW's playback). Returns the recorded block.
+fn hal_cycle(drv: &DriverSim, now: i64, io: &mut [f32]) -> Vec<f32> {
+    let ti = now - BUF as i64;
+    drv.read_input(ti, io, BUF, CHANNELS);
+    let rec = io.to_vec();
+    let to = now + BUF as i64;
+    for f in 0..BUF {
+        for c in 0..CHANNELS {
+            io[f * CHANNELS + c] = sig(c, to + f as i64);
+        }
+    }
+    drv.write_output(to, io, BUF, CHANNELS);
+    rec
+}
+
+#[test]
+fn daemon_driver_mode_unity_passthrough_bit_exact() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let shm = format!("/x32m2.{}", std::process::id());
+    let _ = Segment::unlink(&shm);
+    let create = OpenOptions {
+        create: true,
+        ..Default::default()
+    };
+    let drv = DriverSim::new(Segment::open(&shm, &create).unwrap(), 48_000);
+    drv.set_running(true);
+    let delay = drv.segment().header().input_delay_frames as i64;
+    let state = std::env::temp_dir().join(format!("x32sim-x024-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&state);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_x32-sim"))
+        .args(["--shm", &shm, "--no-rt", "--no-hostio", "--seconds", "60"])
+        .args([
+            "--osc-port",
+            "0",
+            "--osc-bind",
+            "127.0.0.1",
+            "--ip",
+            "127.0.0.1",
+        ])
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("--scene")
+        .arg(root.join("fixtures/unity-passthrough.scn"))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn x32-sim");
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut port = None;
+    let mut log = Vec::new();
+    for line in lines.by_ref().take(40) {
+        let line = line.unwrap();
+        if let Some(rest) = line.strip_prefix("osc listening on 127.0.0.1:") {
+            port = rest.split_whitespace().next().and_then(|p| p.parse().ok());
+            break;
+        }
+        log.push(line);
+    }
+    std::thread::spawn(move || for _ in lines {});
+    let sim = Sim {
+        child,
+        port: port.unwrap_or_else(|| panic!("no OSC port: {log:?}")),
+        shm: shm.clone(),
+    };
+    assert!(
+        log.iter()
+            .any(|l| l.contains("unity-passthrough.scn") && l.contains(", 0 rejected")),
+        "{log:?}"
+    );
+
+    // real-time HAL cycles until the daemon is attached (it retries every second), then 1 s
+    let mut io = vec![0.0f32; BUF * CHANNELS];
+    let t0 = Instant::now();
+    let mut k = 0i64;
+    let mut run = |cycles: Option<usize>, until_alive: bool| -> Vec<(i64, Vec<f32>)> {
+        let mut rec = Vec::new();
+        let mut n = 0;
+        loop {
+            let now = k * BUF as i64;
+            let block = hal_cycle(&drv, now, &mut io);
+            rec.push((now - BUF as i64, block));
+            k += 1;
+            n += 1;
+            let due = t0 + Duration::from_secs_f64(k as f64 * BUF as f64 / 48_000.0);
+            if let Some(d) = due.checked_duration_since(Instant::now()) {
+                std::thread::sleep(d);
+            }
+            if until_alive && drv.daemon_alive() {
+                break;
+            }
+            if cycles.is_some_and(|c| n >= c) {
+                break;
+            }
+            assert!(
+                t0.elapsed() < Duration::from_secs(20),
+                "daemon never attached"
+            );
+        }
+        rec
+    };
+    let attached_at = run(None, true).len();
+    let rec = run(Some(200), false);
+    // after the session's console warm-up and the first full blocks, every recorded frame is
+    // the DAW's playback `delay` frames earlier, all 32 channels, bit for bit
+    let (mut checked, mut bad, mut first_bad) = (0usize, 0usize, None);
+    for (ti, block) in &rec[40..] {
+        for f in 0..BUF {
+            let src = ti + f as i64 - delay;
+            checked += 1;
+            let ok = (0..CHANNELS).all(|c| block[f * CHANNELS + c] == sig(c, src));
+            if !ok && first_bad.is_none() {
+                first_bad = Some((src, block[f * CHANNELS], sig(0, src)));
+            }
+            bad += !ok as usize;
+        }
+    }
+    assert_eq!(
+        bad, 0,
+        "of {checked}: first {first_bad:?} (attached after {attached_at} cycles)"
+    );
+    // the measured shift is exactly the driver's input delay, not one engine block more
+    let (ti, block) = &rec[100];
+    let shifted = (0..BUF).all(|f| block[f * CHANNELS] == sig(0, ti + f as i64 - delay - 64));
+    assert!(!shifted);
+    let h = drv.segment().header();
+    let underruns = h
+        .from_daemon
+        .underruns
+        .load(std::sync::atomic::Ordering::Relaxed);
+
+    // X32-Edit switches ch 5's direct output tap to POST and pulls its fader down while audio
+    // runs: card out 5 goes silent, the others stay bit-exact
+    let s = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    for (addr, arg) in [
+        ("/outputs/main/05/pos", Arg::Int(8)),
+        ("/ch/05/mix/fader", Arg::Float(0.0)),
+    ] {
+        s.send_to(
+            &Message::new(addr, vec![arg]).to_vec(),
+            ("127.0.0.1", sim.port),
+        )
+        .unwrap();
+    }
+    run(Some(20), false);
+    let rec = run(Some(20), false);
+    for (ti, block) in &rec {
+        for f in 0..BUF {
+            let src = ti + f as i64 - delay;
+            assert_eq!(
+                block[f * CHANNELS + 4],
+                0.0,
+                "card out 5 muted by the fader"
+            );
+            assert_eq!(block[f * CHANNELS + 5], sig(5, src));
+        }
+    }
+    eprintln!(
+        "x32-sim driver mode: {checked} frames x 32 ch bit-exact, round trip {delay} frames \
+         ({:.2} ms at 48 kHz), {underruns} driver-side underruns (session start, before the checked window)",
+        delay as f64 / 48.0
+    );
+    drop(sim);
+    let _ = std::fs::remove_dir_all(&state);
+}
