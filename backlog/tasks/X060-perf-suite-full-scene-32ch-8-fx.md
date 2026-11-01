@@ -29,3 +29,11 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 coordinator: (X041j) add [profile.dev.package.x32-dsp] opt-level=2 so oversampled FX don't run ~30x slower in debug tests; move delay.rs buffers onto ArenaStorage; user's live daemon showed 16 xruns at 8.6% load under machine load ~19 (X03C) — investigate RT thread priority/workgroup under contention.
 - 2026-11-01 coordinator (X064): run make perf on an idle machine and record numbers; consider running daemon integration tests against the release daemon.
 - 2026-11-01 agent-X060: started in worktree .claude/worktrees/x060 (branch task/X060). Plan: full-scene bench with 8 heavy FX + inserts, RT contention investigation, docs/perf.md.
+- 2026-11-01 agent-X060: (1) delay.rs lines moved into ArenaStorage (DLY/3TAP/4TAP share the FX slot arena; unit
+  test `lines_live_in_the_slot_arena`). (2) `x32-perf` bin + `x32_render::perf` (worst-case scene, FX survey,
+  per-node profile + level bound, hot / paced / burst regimes; `x32_sim::workgroup` now in the lib). First numbers
+  (load 4-6): worst scene serial 209 us (15.7 %), paced p99 5.8 % at 5 workers; worst-linked serial 225 us; 7+ workers
+  worse paced p99 than 3-5 again. (3) FOUND an xrun cause: the daemon's work-interval deadline = full driver buffer;
+  at 512+ frames (>= ~8 ms) the OS performance controller runs the RT thread + workers ~7x slower (Rivers cycle
+  33 us -> 230 us, burst 512 = 18-21 % of the buffer, worst scene 35 % p99 per cycle). Fixed: deadline capped at
+  2.5 ms (`workgroup::interval_deadline_ns`). Next: adaptive worker count in the scheduler, contention runs, docs.
