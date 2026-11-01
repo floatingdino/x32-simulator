@@ -9,14 +9,18 @@ fn bench(c: &mut Criterion) {
     const LANES: usize = 32;
     let ring = RecordRing::new(LANES, 48_000);
     let lanes: Vec<Vec<f32>> = (0..LANES)
-        .map(|k| (0..N).map(|i| ((i * (k + 3)) as f32 * 0.07).sin()).collect())
+        .map(|k| {
+            (0..N)
+                .map(|i| ((i * (k + 3)) as f32 * 0.07).sin())
+                .collect()
+        })
         .collect();
     let mut out = Vec::with_capacity(48_000 * LANES);
     let mut k = 0u64;
     c.bench_function("record capture 32 lanes / block (64)", |b| {
         b.iter(|| {
             k += 1;
-            if k % 100 == 0 {
+            if k.is_multiple_of(100) {
                 out.clear();
                 ring.pop(&mut out, usize::MAX);
             }

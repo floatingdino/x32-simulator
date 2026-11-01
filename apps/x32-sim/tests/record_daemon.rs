@@ -170,12 +170,18 @@ fn daemon_records_bit_exact_and_follows_the_usb_recorder_panel() {
     assert!(frames >= 48_000, "{frames}");
     assert_eq!(frames % 64, 0, "whole blocks");
     // the recording starts at some block of the run: find it from the first block
-    let first: Vec<f32> = data.chunks_exact(2).take(64).map(|f| f[0]).collect();
+    let first: Vec<f32> = data
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .take(64)
+        .map(|f| f[0])
+        .collect();
     let start = (0..48_000u64 / 64)
         .map(|k| k * 64)
         .find(|&o| (0..64).all(|i| tone(o + i).to_bits() == first[i as usize].to_bits()))
         .expect("first block is a block of the tone");
-    for (i, f) in data.chunks_exact(2).enumerate() {
+    for (i, f) in data.as_chunks::<2>().0.iter().enumerate() {
         let want = tone(start + i as u64);
         assert!(
             f[0].to_bits() == want.to_bits() && f[1].to_bits() == want.to_bits(),

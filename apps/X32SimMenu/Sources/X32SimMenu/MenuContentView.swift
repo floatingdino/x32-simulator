@@ -24,6 +24,7 @@ struct MenuContentView: View {
                     openWindow(id: "diff")
                     NSApp.activate(ignoringOtherApps: true)
                 }
+                RecordSection(model: model)
             }
             Toggle("Virtual soundcheck (card in → recorded channels)", isOn: Binding(
                 get: { model.soundcheck },
@@ -241,5 +242,70 @@ struct ABSection: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
         }
+    }
+}
+
+/// Record outputs to WAV (X051): taps selector, format, Record / Pause / Stop, and the USB
+/// recorder X32-Edit drives.
+struct RecordSection: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        let rec = model.record ?? RecordReport()
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Record").font(.subheadline.bold())
+                Text(rec.summary)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(rec.isRecording && !rec.isPaused ? .red : .secondary)
+                    .lineLimit(1).truncationMode(.tail)
+                Spacer()
+                if rec.isRecording {
+                    Button(rec.isPaused ? "Resume" : "Pause") { model.recordPause(!rec.isPaused) }
+                    Button("Stop") { model.recordStop() }
+                } else {
+                    Button("Record") { model.recordStart() }
+                        .disabled(model.recordTaps.isEmpty
+                                  && RecordCommand.customTaps(model.recordCustom).isEmpty)
+                }
+            }
+            HStack {
+                Menu("Taps (\(model.recordTaps.count + RecordCommand.customTaps(model.recordCustom).count))") {
+                    ForEach(RecordTapChoice.presets) { c in
+                        Toggle(c.label, isOn: Binding(
+                            get: { model.recordTaps.contains(c.tap) },
+                            set: { on in
+                                if on { model.recordTaps.insert(c.tap) } else { model.recordTaps.remove(c.tap) }
+                            }))
+                    }
+                }
+                .fixedSize()
+                TextField("more taps: ch/1-4 aux/1-2", text: $model.recordCustom)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.caption)
+                Picker("", selection: $model.recordFormat) {
+                    ForEach(RecordFormat.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+            .disabled(rec.isRecording)
+            if let e = rec.error {
+                Text(e).font(.caption).foregroundStyle(.red)
+            }
+            HStack {
+                if rec.usb.isRecording {
+                    Text("USB recorder (X32-Edit): \(rec.usb.state) \(RecordCommand.clock(rec.usb.seconds))")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.red)
+                } else if let last = rec.last {
+                    Text(last).font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle).help(last)
+                }
+                Spacer()
+                Button("Recordings") { model.revealRecordings() }
+                    .font(.caption)
+            }
+        }
+        .disabled(model.busy)
     }
 }
