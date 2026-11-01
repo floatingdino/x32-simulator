@@ -7,4 +7,5 @@ publish.workspace = true
 
 [dependencies]
 socket2.workspace = true
+x32-engine = { path = "../x32-engine" }
 x32-model = { path = "../x32-model" }

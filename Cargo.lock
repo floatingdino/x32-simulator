@@ -537,6 +537,7 @@ name = "x32-proto"
 version = "0.1.0"
 dependencies = [
  "socket2",
+ "x32-engine",
  "x32-model",
 ]
 
