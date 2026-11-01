@@ -138,9 +138,9 @@ final class AppModel {
 
     // MARK: scenes and show
 
-    /// Open a `.scn`: while stopped it is used at the next start; while running the daemon is
-    /// restarted with `--scene` (x32-sim has no scene-file load command; the console state is
-    /// autosaved, then the file is recalled on top of it).
+    /// Open a `.scn`: while stopped it is used at the next start; while running it is recalled
+    /// into the live console with the daemon's `scene-load` command (X063; routing follows at once,
+    /// the result is autosaved). A daemon too old for `scene-load` is restarted with `--scene`.
     func openScene() {
         guard let url = Self.chooseScene(title: "Open Scene") else { return }
         guard isRunning else {
@@ -148,6 +148,27 @@ final class AppModel {
             report("\(url.lastPathComponent) will be loaded when x32-sim starts.")
             return
         }
+        busy = true
+        report("Loading \(url.lastPathComponent)…")
+        let client = client
+        Task {
+            do {
+                report(try await client.request(SceneCommand.load(url)))
+                busy = false
+                refresh()
+            } catch {
+                busy = false
+                if SceneCommand.isUnsupported(error) {
+                    restart(scene: url)
+                } else {
+                    report("Loading \(url.lastPathComponent) failed: \(error)", error: true)
+                }
+            }
+        }
+    }
+
+    /// Restart the daemon with `--scene` (fallback for daemons without `scene-load`).
+    private func restart(scene url: URL) {
         let wasExternal = !startedHere
         let paths = paths
         perform("Restarting x32-sim with \(url.lastPathComponent)") { client in

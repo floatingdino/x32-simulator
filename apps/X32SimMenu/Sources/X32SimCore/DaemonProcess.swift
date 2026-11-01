@@ -93,3 +93,18 @@ public enum DaemonProcess {
         }
     }
 }
+
+/// x32-sim's `scene-load <path>` control command (X063): recall a `.scn` into the running console
+/// without restarting the daemon.
+public enum SceneCommand {
+    public static func load(_ file: URL) -> String {
+        "scene-load \(file.path(percentEncoded: false))"
+    }
+
+    /// The daemon predates `scene-load` (it answered `err unknown command "scene-load"`): the app
+    /// falls back to restarting it with `--scene`.
+    public static func isUnsupported(_ error: Error) -> Bool {
+        guard case .daemon(let m)? = error as? ControlError else { return false }
+        return m.contains("unknown command") && m.contains("scene-load")
+    }
+}
