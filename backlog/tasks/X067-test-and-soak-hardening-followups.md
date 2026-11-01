@@ -2,7 +2,7 @@
 id: X067
 title: Follow-ups: flaky recorder test, soak warm-up/RSS trend, host bridge in soak
 stage: S6
-status: review
+status: done
 owner: agent-X067
 depends: [X061, X066]
 branch: task/X067
@@ -60,3 +60,4 @@ branch: task/X067
   (b) on adopting an epoch mid-run the daemon starts at w - 512, so the driver's next read (about one
   buffer + input delay earlier) gets zeros / stale ring content, not counted as underruns: consider starting
   the cursor at input_time - input_delay; (c) an 8 h soak with the bridge and IO restarts.
+- 2026-11-02 coordinator: merged (make check passes).
