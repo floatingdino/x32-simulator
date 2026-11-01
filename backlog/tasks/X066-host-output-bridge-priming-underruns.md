@@ -2,10 +2,10 @@
 id: X066
 title: Host output bridge stuck in Priming / underruns on the live daemon
 stage: S6
-status: todo
-owner: -
+status: in_progress
+owner: agent-X066
 depends: [X060]
-branch: -
+branch: task/X066
 ---
 
 ## Goal
@@ -24,3 +24,10 @@ state/fill/drift/underruns clearly in status.json and the menu app.
 
 ## Log
 - 2026-11-01 coordinator: created from X060 observation of the user's live daemon.
+- 2026-11-01 agent-X066: started in worktree .claude/worktrees/x066 (branch task/X066). Live snapshot (status.json,
+  daemon pid 56600 no longer running, file stale): default = Scarlett 2i4 USB 48 kHz / 512 (read-only device query),
+  bridge Priming, fill -16.2 ms vs target 26.3 ms (= 512 burst + 512 device + 5 ms), drift est -125 ppm, 13 underruns.
+  A negative fill estimate while priming means the producer-position model put the producer *behind* the reader:
+  the consumer's host time is far behind the producer's stamps. Suspect: `coreaudio/output.rs::timebase()` reduces
+  ns/1e9 to a u32 fraction; for the Apple-silicon timebase 125/3 that is 20833333333/500000000 and the numerator
+  overflows u32 (-> 3653464149), so IO-proc `now_ns` = mHostTime * 7.31 instead of * 41.67 (5.7x too small).
