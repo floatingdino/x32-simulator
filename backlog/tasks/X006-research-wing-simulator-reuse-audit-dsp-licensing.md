@@ -2,7 +2,7 @@
 id: X006
 title: Research: Wing Simulator reuse audit + DSP licensing
 stage: S0
-status: review
+status: done
 owner: agent-X006
 depends: []
 branch: task/X006
@@ -40,3 +40,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
     derived FX latency in tests, no test binds UDP 10023.
   - X041 split per wing-reuse.md §5; X040 adds Dual and M/S model wrappers.
   - Confirm FX 5-8 type list (CMB/CMB2?) and stereo/dual enum order from X32-Edit (X003).
+- 2026-11-01 coordinator: merged; follow-ups applied (task notes, README rules, new X007, X021 told to restore set_param/telemetry).

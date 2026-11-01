@@ -3,19 +3,20 @@
 Source of truth is each task file's header. `python3 tools/backlog.py [--ready]`.
 
 ```
-X001  S0 todo        -            Repo scaffold: workspace + forked reusable crates
+X001  S0 done        agent-X001   Repo scaffold: workspace + forked reusable crates
 X002  S0 todo        -            Research: X32 OSC protocol + X32-Edit session
 X003  S0 todo        -            Research: X32 parameter schema (every node)
 X004  S0 todo        -            Research: X32 signal flow + DSP model catalog
-X005  S0 todo        -            Research: X32 firmware container (timeboxed 2h)
-X006  S0 todo        -            Research: Wing Simulator reuse audit + DSP licensing
+X005  S0 done        agent-X005   Research: X32 firmware container (timeboxed 2h)
+X006  S0 done        agent-X006   Research: Wing Simulator reuse audit + DSP licensing
+X007  S0 todo        -            Research: X32-Edit emulation harness -> exact tapers + EQ/GEQ/dyn curves
 X010  S1 todo        -            x32-model: generated node tree + values/tapers
 X011  S1 todo        -            Scene .scn load/save round-trip (+ presets)
 X012  S1 todo        -            OSC server UDP 10023 (get/set/node/subscriptions)
 X013  S1 todo        -            Meter transport (synthetic)
 X014  S1 todo        -            Milestone v0.1: X32-Edit control loop
 X015  S1 todo        -            Shows, scenes, snippets, cues, libraries + persistence
-X020  S2 todo        -            HAL driver: X32 Simulator 32x32
+X020  S2 done        agent-X020   HAL driver: X32 Simulator 32x32
 X021  S2 todo        -            Engine RT host + parallel scheduler (X32 graph skeleton)
 X022  S2 todo        -            Host output bridge + routing config
 X023  S2 todo        -            X32 I/O routing (input blocks, user patch, output patch)

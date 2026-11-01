@@ -4,7 +4,7 @@ title: EPIC: FX models (decompose after X004/X006)
 stage: S4
 status: todo
 owner: -
-depends: [X004, X006, X040]
+depends: [X004, X006, X007, X040]
 branch: -
 ---
 
@@ -20,3 +20,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 
 ## Log
 - 2026-11-01 coordinator: created.
+- 2026-11-01 coordinator (from X006 docs/research/wing-reuse.md): use wing-reuse.md section 5 (61 types -> Wing models, ~18.5 agent-days) together with X004 models.md to decompose.

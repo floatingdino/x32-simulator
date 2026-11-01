@@ -4,7 +4,7 @@ title: Gate block (EXP2/EXP3/EXP4/GATE/DUCK + key)
 stage: S3
 status: todo
 owner: -
-depends: [X030, X004]
+depends: [X030, X004, X007]
 branch: -
 ---
 
@@ -21,3 +21,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 
 ## Log
 - 2026-11-01 coordinator: created.
+- 2026-11-01 coordinator (from X006 docs/research/wing-reuse.md): Wing gate.rs GATE/DUCK is the xseries algorithm (X32 lineage): adapt, don't rewrite.
