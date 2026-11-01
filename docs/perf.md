@@ -59,6 +59,24 @@ card in 1-32. Nothing opens an audio device.
 * **paced burst N**: per period of N frames a burst of N / block cycles back to back, then sleep: the driver
   mode with a host IO buffer of N frames (e.g. REAPER at 512). "burst total" = the whole burst vs its period.
 
+## Final run on an idle machine (2026-11-01 22:19-22:21, load avg 1.5-2.7)
+
+`x32-perf --scene worst,worst-linked --block 64,32 --workers 0,4,7,a7 --hot 0 --paced 4000 --burst 0,512`
+(paced: one cycle per period; burst 512: driver mode with a 512-frame host buffer, daemon deadline). Cycle p99 /
+max as % of the period; 0 cycles over the period and 0 late wake-ups in every row.
+
+| scene, block | 0 workers (serial) | 4 workers | 7 workers | **adaptive (7 -> 4, the daemon)** | adaptive, burst 512: cycle p99 / burst p99 |
+|---|---|---|---|---|---|
+| worst, 64 | 16.7 % / 17.8 % | 6.0 % / 6.2 % | 8.9 % / 11.6 % | **5.9 % / 6.1 %** (79.2 µs) | 6.4 % / 5.7 % |
+| worst-linked, 64 | 18.4 % / 19.5 % | 6.2 % / 6.4 % | 8.9 % / 12.0 % | **6.3 % / 6.6 %** (83.7 µs) | 6.8 % / 6.0 % |
+| worst, 32 | 18.1 % / 19.2 % | 7.1 % / 7.5 % | 13.3 % / 14.8 % | **7.1 % / 7.3 %** (47.2 µs) | 7.6 % / 6.0 % |
+| worst-linked, 32 | 20.9 % / 23.2 % | 7.6 % / 8.0 % | 13.5 % / 14.1 % | **7.6 % / 7.8 %** (50.6 µs) | 8.2 % / 6.5 % |
+
+`make perf` (all `perf_*` gates incl. `perf_worst_case_scene_48k_64_*`, `X32_PERF=1` strict FX budgets, release):
+**pass**, 954 tests, 0 failed, 1 min 46 s, load avg 3.8 -> 2.1.
+
+The tables below were taken earlier under background load (4-14) while developing; they agree with this run.
+
 ## Results (48 kHz)
 
 ### Serial work and the level schedule (64 samples, `--profile`, min of 5 rounds per node)
@@ -229,10 +247,6 @@ per slot shared with the reverbs / combos instead of 3 x 4.2 MB per FX 1-4 slot 
   Keep the daemon and other RT audio processes (a second simulator, the DAW) from competing for the same P-cores
   where possible; the adaptive count keeps the exposure low.
 * **Scenes**: no restriction from CPU: every FX type in every slot, every insert, every link.
-
-## `make perf`
-
-See the task log (backlog/tasks/X060-...) for the run recorded with this page: result, load average.
 
 ## Follow-ups
 
