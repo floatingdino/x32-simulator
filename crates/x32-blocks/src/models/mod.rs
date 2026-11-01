@@ -8,9 +8,16 @@
 use crate::fx::ModelEntry;
 
 pub mod geq; // X040 reference (family F1: X041a)
+pub mod reverb; // X041b (family F2: Lexicon-style reverbs)
 
 /// Every implemented FX type (see the module docs). One line per model.
 pub static MODELS: &[ModelEntry] = &[
-    geq::GEQ,  // X040
-    geq::GEQ2, // X040
+    geq::GEQ,     // X040
+    geq::GEQ2,    // X040
+    reverb::HALL, // X041b
+    reverb::AMBI, // X041b
+    reverb::RPLT, // X041b
+    reverb::ROOM, // X041b
+    reverb::CHAM, // X041b
+    reverb::PLAT, // X041b
 ];
