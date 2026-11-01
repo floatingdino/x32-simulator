@@ -2,7 +2,7 @@
 //! (`x32_engine::params::console_map::layout`, what the store pipeline delivers) and the X031-X034
 //! blocks' own numbering, plus the strip-assembly behaviour the blocks leave to X035: the Dyn slot's
 //! external key (key bank -> [`DynBlock::process_keyed`]) and position, the EQ's state rescale on a
-//! reorder, and the Insert slot (no-op until X040, with the [`InsertRack`] hook).
+//! reorder, and the Insert slot (with the [`InsertRack`] hook the X040 FX rack implements).
 //!
 //! All adapters are allocation-, lock- and syscall-free after construction.
 
@@ -213,18 +213,40 @@ impl StripBlock for EqSlot {
     }
 }
 
-/// What an insert runs (X040 implements it on the FX rack): process `audio` in place through insert
-/// source `sel` (`/insert/sel` index: 1 = FX1L .. 16 = FX8R, 17.. = AUX1..6).
+/// What an insert runs (X040: [`crate::fx::FxInsert`] on the FX rack): process `audio` in place
+/// through insert source `sel` (`/insert/sel` index: 1 = FX1L .. 16 = FX8R, 17.. = AUX1..6).
 pub trait InsertRack: Send {
+    /// Process `audio` through `sel` (the insert is on).
     fn process(&mut self, sel: u16, ctx: &ProcessCtx, audio: &mut StripAudio<'_>);
+
+    /// The insert's switch / selection after a parameter commit (driver thread, between cycles;
+    /// the FX rack claims the selected slot half here). Default: nothing.
+    fn configure(&mut self, on: bool, sel: u16) {
+        let _ = (on, sel);
+    }
+
+    /// Called every block while a source is selected, on or off (the FX rack fades on/off
+    /// changes). Default: [`InsertRack::process`] while on.
+    fn process_insert(&mut self, on: bool, sel: u16, ctx: &ProcessCtx, audio: &mut StripAudio<'_>) {
+        if on {
+            self.process(sel, ctx, audio);
+        }
+    }
+
+    /// Latency the insert adds (samples).
+    fn latency(&self) -> usize {
+        0
+    }
 }
 
-/// Insert slot (`/insert {on, pos, sel}`): a no-op until an [`InsertRack`] is attached (X040); `pos`
+/// Insert slot (`/insert {on, pos, sel}`): runs its [`InsertRack`] (X040 FX rack; no-op without); `pos`
 /// orders the slot PRE / POST EQ (`StripBlock::post_eq`). Default POST, off.
 pub struct InsertSlot {
     on: bool,
     post: bool,
     sel: u16,
+    /// `(on, sel)` last handed to [`InsertRack::configure`].
+    configured: Option<(bool, u16)>,
     rack: Option<Box<dyn InsertRack>>,
 }
 
@@ -241,6 +263,7 @@ impl InsertSlot {
             on: false,
             post: true,
             sel: 0,
+            configured: None,
             rack,
         }
     }
@@ -254,9 +277,9 @@ impl InsertSlot {
 impl StripBlock for InsertSlot {
     #[inline]
     fn process(&mut self, ctx: &ProcessCtx, audio: &mut StripAudio<'_>) {
-        if self.on && self.sel != 0 {
+        if self.sel != 0 {
             if let Some(r) = self.rack.as_mut() {
-                r.process(self.sel, ctx, audio);
+                r.process_insert(self.on, self.sel, ctx, audio);
             }
         }
     }
@@ -272,8 +295,20 @@ impl StripBlock for InsertSlot {
             _ => {}
         }
     }
+    fn commit(&mut self) {
+        let now = (self.on, self.sel);
+        if self.configured != Some(now) {
+            self.configured = Some(now);
+            if let Some(r) = self.rack.as_mut() {
+                r.configure(self.on, self.sel);
+            }
+        }
+    }
     fn post_eq(&self) -> Option<bool> {
         Some(self.post)
+    }
+    fn latency(&self) -> usize {
+        self.rack.as_ref().map_or(0, |r| r.latency())
     }
 }
 
