@@ -2,7 +2,7 @@
 id: X016
 title: Research: power-on defaults + .shw/.snp/.bnk headers via X32-Edit emulation
 stage: S1
-status: review
+status: done
 owner: agent-X016
 depends: [X003]
 branch: task/X016
@@ -43,3 +43,4 @@ Add `--allow-short` mode to validate_scn.py for preset files.
   Proposed follow-ups: (1) crates/x32-model: load x32-defaults.scn (+internal) as the power-on state;
   (2) human: save a show/snippet/preset on a real console and diff against fixtures/formats (console may differ,
   e.g. it adds the /-stat scene tail); (3) x32-model loaders for .snp/.shw/.chn/.efx/.rou per §6.
+- 2026-11-01 coordinator: merged; defaults/format loaders routed to X011 (in flight) and X015.
