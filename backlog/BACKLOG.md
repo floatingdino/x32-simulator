@@ -51,17 +51,19 @@ X041j S4 done        agent-X041j  FX family: Vintage compressors (Fair/Leisure/U
 X041k S4 done        agent-X041k  FX family: Enhancers and stereo tools
 X041l S4 done        agent-X041l  FX family: Amp and tube
 X050  S5 done        agent-X050   Offline renderer (x32-render)
-X051  S5 todo        -            Record/bounce outputs from the daemon
+X051  S5 done        agent-X051   Record/bounce outputs from the daemon
 X052  S5 done        agent-X052   A/B scenes + save console-compatible .scn
 X053  S5 done        agent-X053   Scene diff tool (x32-diff)
 X054  S5 done        agent-X054   Menu-bar app (X32SimMenu)
 X055  S5 done        agent-X055   DAW sync: scene/snippet recall via OSC/MIDI
 X056  S5 done        agent-X056   Engineer tools: LUFS/true-peak, correlation, reference A/B
 X057  S5 done        agent-X057   MIDI transmit + DAW remote modes (Mackie/HUI/CC)
-X060  S6 todo        -            Perf suite: full scene 32ch + 8 FX
-X061  S6 todo        -            Soak test 8h
-X062  S6 todo        -            Fidelity suite + report
-X063  S6 todo        -            Packaging, user docs, release CI
+X060  S6 done        agent-X060   Perf suite: full scene 32ch + 8 FX
+X061  S6 done        agent-X061   Soak test 8h
+X062  S6 done        agent-X062   Fidelity suite + report
+X063  S6 done        agent-X063   Packaging, user docs, release CI
 X064  S3 done        agent-X064   Harden load-sensitive timing tests
 X065  S3 done        agent-X065   Bind remaining audio params (mono/link, solo masterctrl/mute, tape gains)
+X066  S6 done        agent-X066   Host output bridge stuck in Priming / underruns on the live daemon
+X067  S6 todo        -            Follow-ups: flaky recorder test, soak warm-up/RSS trend, host bridge in soak
 ```

@@ -2,7 +2,7 @@
 id: X061
 title: Soak test 8h
 stage: S6
-status: review
+status: done
 owner: agent-X061
 depends: [X03C]
 branch: task/X061
@@ -53,3 +53,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   0 control errors, clean quit. Status review; not merged.
   Proposed follow-up (added): the 60 s warm-up leaves the memory baseline in the daemon's settling phase;
   consider a longer default warm-up (e.g. 15 min) or a tail-slope criterion for runs >= 2 h.
+- 2026-11-02 coordinator: merged. 8 h PASS: 0 engine xruns after warm-up (2 start-up underruns inside warm-up), p99 7.4%, RSS +4.45% (settled by 1.5 h).
