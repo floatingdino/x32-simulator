@@ -61,3 +61,4 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
   balance law, MODD Factor on both sides, chorus centre/anti-phase, room presets and the Decay unit; (2) if slot
   memory matters, MODD could run one mono line (both sides share Time x Factor) to bring the slot arena to 1.55 MB;
   (3) docs/research/fx-framework.md section 6 memory note could list the combos (left unedited to keep merges small).
+- 2026-11-01 coordinator: merged a598ac4; debug make check fails drv_generic/modd_generic click bound -> sent back for fix (in progress).
