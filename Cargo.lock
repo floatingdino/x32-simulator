@@ -546,6 +546,7 @@ name = "x32-render"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "x32-blocks",
  "x32-dsp",
  "x32-engine",
  "x32-hostio",

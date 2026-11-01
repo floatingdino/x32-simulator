@@ -39,6 +39,15 @@ opt-level = 2
 [profile.dev.package.x32-dsp]
 opt-level = 2
 
+# The console engine drives every offline render: unoptimised, a render runs ~6x real time in dev
+# tests instead of ~27x (X062 hardware-kit tests render scenes and fit parameters).
+[profile.dev.package.x32-engine]
+opt-level = 2
+
+# The hardware kit's analysis (FFT alignment, band levels) and render loop (X062).
+[profile.dev.package.x32-render]
+opt-level = 2
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

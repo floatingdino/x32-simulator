@@ -14,10 +14,13 @@
 //! * [`wav`]: dependency-free WAV reader / writer (float, 24-bit, RF64; re-exported from
 //!   [`x32_sim::wav`], shared with the daemon's recorder, X051).
 //! * [`report_json`]: the JSON render report (`--report`).
+//! * [`verify`]: the hardware verification kit (X062, `x32-verify`): stimulus, scenes, REAPER
+//!   session, analysis and parameter fitting against recordings from a real X32.
 
 pub mod inputs;
 pub mod render;
 pub mod rpp;
+pub mod verify;
 pub use x32_sim::{taps, wav};
 
 use serde_json::{json, Value};

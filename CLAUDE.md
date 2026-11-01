@@ -9,6 +9,8 @@ here: never edit or commit in that repo).
 - `make check-full`: plus `cargo test --workspace --release -- --include-ignored`; run before finishing a DSP task.
   Any test slower than ~10 s in dev must be `#[ignore = "slow: run with make check-full"]` with a sampled fast variant.
 - `make perf`: strict timing suite (`X32_PERF=1`, `perf_*` tests, exact FX CPU budgets); idle machine only.
+- `make fidelity-report`: regenerate docs/fidelity-report.md (every block + FX type vs its oracle; sampled variant
+  `fidelity_all` is in `make check`). Hardware kit (`x32-verify`): tools/verify-hardware/README.md, docs/VERIFY-ON-HARDWARE.md.
 - `make bench`, `make fmt`, `make build`
 - `make doc`: rustdoc with `-D warnings` (CI). Write evidence markers in doc comments as `\[I]`, `\[H]`, ... (an
   unescaped `[I]` is a broken intra-doc link).
