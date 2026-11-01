@@ -100,4 +100,30 @@ FAIL if any of (after the warm-up):
 
 ## Results
 
-(filled in below by the runs)
+Machine: Apple M4 Max, macOS 26, in normal use (the user's own `x32-sim` daemon and REAPER running on
+the real driver, other agents building). `nice -n 10`, RT policy on.
+
+### 20-minute validation run (2026-11-01 22:45-23:06): **PASS**
+
+Raw data: `docs/soak/2026-11-01-20min.csv` (121 measured rows), `docs/soak/2026-11-01-20min-summary.md`.
+
+| metric | result |
+|---|---|
+| engine cycles | 900,072 of 1333 µs: p50 66 / p99 98 (7.4 %) / p99.9 106 / max 213 µs (16 %); 0 over the period |
+| xruns | 0 driver underruns, 0 daemon overruns, 0 loopback cycles after the warm-up |
+| memory | RSS 67.0 -> 64.4 MB (median first / last 5 min, -3.9 %), max 72.2 MB; footprint 56.8 -> 45.4 MB |
+| fds / threads | floor 6 -> 6 (max 11 while recording) / 21 -> 21 (max 22) |
+| margin (drift / latency) | 640 frames throughout (output always 640 frames ahead of the HAL read) |
+| OSC | 1,203 probes: p50 0.12 / p99 0.23 / max 2.25 ms, 0 lost |
+| meters | 24,233 `/meters/0` packets, longest gap 214 ms, 100 % changing |
+| load | 60,506 OSC sets (95,440 change notifications), 4 scene loads, 27 A/B toggles, 121 FX type switches, 2 recordings (0 frames dropped), 242 loudness polls, 0 control errors |
+
+The two xruns in every run's first seconds come from the attach (the daemon's first cycles after it
+attaches to a running ring); they are inside the warm-up and are not counted. Worst-case scene
+cycles p50 ~74-82 µs, Rivers ~45 µs (adaptive workers drop to 1), in line with docs/perf.md.
+
+### Full 8 h run
+
+Started 2026-11-01 23:07 with `SOAK_LABEL=2026-11-01-8h tools/soak/soak.sh 480 --quiet`; results
+in `docs/soak/2026-11-01-8h.csv` / `-summary.md` when it ends (live log:
+`target/soak/2026-11-01-8h/soak.log` in the X061 worktree).

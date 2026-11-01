@@ -2,7 +2,7 @@
 id: X061
 title: Soak test 8h
 stage: S6
-status: in_progress
+status: review
 owner: agent-X061
 depends: [X03C]
 branch: task/X061
@@ -16,7 +16,7 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 /Users/sam/code/wing-simulator (backlog/tasks, docs/research) — read-only.
 
 ## Acceptance criteria
-- [ ] docs/soak.md
+- [x] docs/soak.md (harness + 20-min run; 8 h run: see Log)
 
 ## Log
 - 2026-11-01 coordinator: created.
@@ -26,3 +26,18 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   `tools/soak/soak.sh [MINUTES]` / `make soak MINUTES=N`; the engine keeps a cumulative cycle-time
   histogram (x32-engine stats.rs) served by the new daemon control command `cycles`. Smoke runs (2 min,
   multitrack and synthetic) PASS. Next: 20-min validation run, then 8 h in the background.
+- 2026-11-01 agent-X061: 20-min validation run PASS (docs/soak/2026-11-01-20min.csv / -summary.md): 0 xruns,
+  cycle p99 98 us (7.4 %), max 213 us, RSS 67.0 -> 64.4 MB, fds 6 -> 6, threads 21 -> 21, OSC p99 0.23 ms,
+  meter gap max 214 ms, margin 640 frames constant; 60 k OSC sets, 4 scene loads, 27 A/B, 121 FX switches.
+  `make check` passes (one run hit a flaky existing test, record::tests::usb_recorder_follows_the_panel,
+  tests.rs:326 `tetime` still 1 right after STOP; passes 3/3 alone and on the rerun; untouched by X061).
+  8 h run started 23:07 in the background:
+  `SOAK_LABEL=2026-11-01-8h tools/soak/soak.sh 480 --quiet` (in the worktree; writes
+  docs/soak/2026-11-01-8h.csv + -summary.md, live log target/soak/2026-11-01-8h/soak.log). If no result is
+  recorded below, rerun that command (`make soak MINUTES=480`) and commit the two docs/soak files.
+  Files changed: crates/x32-engine/src/{stats,lib}.rs (cycle histogram), apps/x32-sim/src/{control,main,audio}.rs
+  (`cycles` command), apps/x32-render/{Cargo.toml,src/lib.rs,src/soak.rs,src/bin/x32-soak.rs}, tools/soak/soak.sh,
+  Makefile (`soak`), docs/soak.md, docs/soak/. Test: `cargo test -p x32-render --lib soak`,
+  `cargo test -p x32-engine --lib stats`, `make soak`.
+  Proposed follow-ups: fix the flaky usb_recorder_follows_the_panel race; optionally alternate HAL buffer
+  sizes (64/512 IO restarts) and add the host bridge (simulated device) to the soak once X066 lands.
