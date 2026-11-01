@@ -7,8 +7,9 @@
 //!   of any parameter or node through the `x32-model` store, `/node` and `/` text lines,
 //!   `/showdump`, `/xremote` clients with change pushes, `/subscribe /formatsubscribe
 //!   /batchsubscribe /meters /renew /unsubscribe`, library command stubs ([`Library`], X015).
-//! - [`meters`]: `/meters/N` blob sizes and the [`MeterSource`] interface (synthetic zeros until
-//!   X013).
+//! - [`meters`]: `/meters/0..16` blob layouts ([`meters::encode`] of a [`meters::MeterFrame`])
+//!   and the [`MeterSource`]s: [`BankMeters`] (the engine's lock-free level bank),
+//!   [`SyntheticMeters`] (moving test values), [`ZeroMeters`] (X013).
 //! - [`server`]: the UDP socket and its receive and tick threads.
 //!
 //! Store changes reach the network through a lock-free coalescing [`service::ChangeFeed`]: the
@@ -19,7 +20,9 @@ pub mod osc;
 pub mod server;
 pub mod service;
 
-pub use meters::{MeterSource, ZeroMeters, METER_WORDS};
+pub use meters::{
+    BankMeters, FrameSource, MeterFrame, MeterSource, SyntheticMeters, ZeroMeters, METER_WORDS,
+};
 pub use osc::{Arg, DecodeError, Message};
 pub use server::{detect_ip, Attachment, Server, ServerConfig, ServerHandle};
 pub use service::{

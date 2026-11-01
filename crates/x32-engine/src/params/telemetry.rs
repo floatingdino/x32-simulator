@@ -57,6 +57,9 @@ pub struct TelemetryWriter<'a> {
     pub(crate) shared: &'a Shared,
     pub(crate) node: u32,
     pub(crate) cycle: u32,
+    /// The node's meter cells, if metering is on (X013): gain-reduction records are also
+    /// folded into the [`crate::meters::LevelBank`].
+    pub(crate) meter: Option<crate::meters::GrTarget<'a>>,
 }
 
 impl TelemetryWriter<'_> {
@@ -71,6 +74,9 @@ impl TelemetryWriter<'_> {
             value,
             cycle: self.cycle,
         };
+        if let Some(m) = &self.meter {
+            m.record(block, kind, value);
+        }
         if self.shared.queue.push(t).is_err() {
             self.shared.dropped.fetch_add(1, Relaxed);
         }

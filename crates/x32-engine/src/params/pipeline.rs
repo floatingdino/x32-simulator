@@ -19,6 +19,7 @@ use super::map::{Kind, ParamMap, ParamMapBuilder, SendPart, NONE, NO_INPUT, NO_M
 use super::telemetry::{self, TelemetryRx, TelemetryWriter};
 use super::{NodeMsg, ParamMsg, ParamSender, ProcessorAccess, TARGET_BASE};
 use crate::graph::NodeId;
+use crate::meters::{GrTarget, LevelBank};
 use crate::queue::BoundedQueue;
 use crate::sched::Engine;
 use crate::strip::{block, param};
@@ -135,6 +136,8 @@ pub struct ParamPipeline {
     telemetry_nodes: Box<[NodeId]>,
     direct: Arc<BoundedQueue<NodeMsg>>,
     messages: usize,
+    /// Meter bank and, per telemetry node, its meter strip (`u32::MAX`: none) (X013).
+    meters: Option<(Arc<LevelBank>, Box<[u32]>)>,
 }
 
 impl ParamPipeline {
@@ -158,7 +161,16 @@ impl ParamPipeline {
             direct: Arc::new(BoundedQueue::new(cfg.direct_capacity.max(1))),
             cfg,
             messages: 0,
+            meters: None,
         }
+    }
+
+    /// Also fold gate / dynamics telemetry (`GAIN_REDUCTION_DB`, `GATE_STATE`) into `bank`:
+    /// telemetry node `k` writes the cells of meter strip `strips[k]` (`u32::MAX` or missing:
+    /// none) (X013, [`crate::meters`]). Control thread, between cycles.
+    pub fn set_meters(&mut self, bank: Arc<LevelBank>, mut strips: Vec<u32>) {
+        strips.resize(self.telemetry_nodes.len(), u32::MAX);
+        self.meters = Some((bank, strips.into()));
     }
 
     /// Take `store`'s RT consumer and bind it through `map`; prepares the mirrors from the store's
@@ -521,10 +533,18 @@ impl ParamPipeline {
         }
         for k in 0..self.telemetry_nodes.len() {
             let node = self.telemetry_nodes[k];
+            let meter = self.meters.as_ref().and_then(|(bank, strips)| {
+                let s = strips[k];
+                (s != u32::MAX).then_some(GrTarget {
+                    bank,
+                    strip: s as usize,
+                })
+            });
             let mut w = TelemetryWriter {
                 shared: &self.telem,
                 node: node.0,
                 cycle: cycle as u32,
+                meter,
             };
             procs.processor(node).telemetry(&mut w);
         }

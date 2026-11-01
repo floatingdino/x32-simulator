@@ -241,6 +241,13 @@ fn bench_meters(c: &mut Criterion) {
 
 fn bench_design(c: &mut Criterion) {
     let mut g = c.benchmark_group("design");
+    let veq = design::proto::vintage_peak(1.4, -9.0);
+    g.bench_function("veq_bilinear", |b| {
+        b.iter(|| black_box(veq).bilinear(FS, black_box(9000.0)))
+    });
+    g.bench_function("veq_matched_with_check", |b| {
+        b.iter(|| black_box(veq).design(FS, black_box(9000.0), design::Discretisation::Matched))
+    });
     g.bench_function("peak_orfanidis", |b| {
         b.iter(|| design::peak_orfanidis(FS, black_box(9000.0), 1.4, 6.0))
     });

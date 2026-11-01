@@ -29,6 +29,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use x32_engine::meters::LevelBank;
 use x32_engine::rt::{set_current_thread_time_constraint, TimeConstraint};
 use x32_engine::{Console, ConsoleConfig, EngineConfig, WorkgroupMembership};
 use x32_hostio::HostRouter;
@@ -64,6 +65,18 @@ pub struct AudioOptions {
     /// Dummy-clock mode: card inputs (bit *n* = card in *n* + 1) carrying the -20 dBFS 1 kHz
     /// test tone (default card in 1-2).
     pub dummy_tone: u32,
+    /// Meter bank every console of this service publishes into (X013).
+    pub meters: Option<MeterBank>,
+}
+
+/// The engine's meter bank, shared with the OSC meter source (compares by identity).
+#[derive(Debug, Clone)]
+pub struct MeterBank(pub Arc<LevelBank>);
+
+impl PartialEq for MeterBank {
+    fn eq(&self, o: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &o.0)
+    }
 }
 
 impl Default for AudioOptions {
@@ -76,11 +89,22 @@ impl Default for AudioOptions {
             dummy_rate: 48_000,
             status_every: Duration::from_secs(10),
             dummy_tone: 0b11,
+            meters: None,
         }
     }
 }
 
 impl AudioOptions {
+    /// Build the console for this service (placeholder blocks) and attach the meter bank.
+    fn build_console(&self, rate: u32, wi: Option<&WorkInterval>) -> Result<Console, String> {
+        let mut c = Console::placeholder(self.console_config(rate, wi))
+            .map_err(|e| format!("building the console: {e}"))?;
+        if let Some(m) = &self.meters {
+            c.set_meters(m.0.clone());
+        }
+        Ok(c)
+    }
+
     fn console_config(&self, rate: u32, wi: Option<&WorkInterval>) -> ConsoleConfig {
         let mut engine = EngineConfig {
             rt_workers: self.rt,
@@ -244,8 +268,7 @@ fn start_session(
     log: Log<'_>,
 ) -> Result<Session, String> {
     let t0 = Instant::now();
-    let mut console = Console::placeholder(opts.console_config(rate, wi.as_deref()))
-        .map_err(|e| format!("building the console: {e}"))?;
+    let mut console = opts.build_console(rate, wi.as_deref())?;
     if let Some(h) = host {
         if let Err(e) = h.attach(&mut console) {
             log(&format!("audio: {e}"));
@@ -604,8 +627,9 @@ fn spawn_dummy(
         None
     };
     let rate = opts.dummy_rate;
-    let mut console =
-        Console::placeholder(opts.console_config(rate, wi.as_deref())).expect("console builds");
+    let mut console = opts
+        .build_console(rate, wi.as_deref())
+        .expect("console builds");
     if let Some(h) = host {
         if let Err(e) = h.attach(&mut console) {
             eprintln!("audio: {e}");

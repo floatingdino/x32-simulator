@@ -4,13 +4,16 @@
 //! One [`Console::cycle`]: apply queued parameters ([`ParamPipeline`]: the attached x32-model
 //! store's changes, see [`Console::attach_store`], then the direct lane) -> card in 1-32 from the
 //! caller -> parallel engine cycle -> card out 1-32 to the caller -> FX 1-4 outputs and bus
-//! 1-16 POST copied to the FX-return / bus-feedback externals for the next cycle -> telemetry
-//! poll. Routing tables (X023) are published through [`Console::take_routing`]. RT-safe: no allocation, locks or
+//! 1-16 POST copied to the FX-return / bus-feedback externals for the next cycle -> meter capture
+//! ([`Console::set_meters`]) -> telemetry poll. Routing tables (X023) are published through [`Console::take_routing`]. RT-safe: no allocation, locks or
 //! syscalls (the engine makes one futex wake only if a worker sleeps).
 
 use std::time::Duration;
 
+use std::sync::Arc;
+
 use crate::graph::{GraphError, Port};
+use crate::meters::{telemetry_strips, LevelBank, PortMeters};
 use x32_model::{ParamStore, RtConsumer};
 
 use crate::params::console_map::bind_console;
@@ -69,6 +72,7 @@ pub struct Console {
     cfg: ConsoleConfig,
     last_apply: ApplyReport,
     routing: Option<RoutingSender>,
+    meters: Option<PortMeters>,
 }
 
 /// Why a store could not be attached.
@@ -119,7 +123,24 @@ impl Console {
             cfg,
             last_apply: ApplyReport::default(),
             routing: Some(routing),
+            meters: None,
         })
+    }
+
+    /// Publish meters into `bank` from now on (X013): after every cycle the strip taps, input
+    /// sources, outputs and FX returns are peak-metered into it, and gain-reduction telemetry is
+    /// folded into the strips' GR cells ([`crate::meters`]). Control thread, allocates; marks
+    /// the bank attached.
+    pub fn set_meters(&mut self, bank: Arc<LevelBank>) {
+        self.params
+            .set_meters(bank.clone(), telemetry_strips(&self.topo));
+        bank.set_attached(true);
+        self.meters = Some(PortMeters::for_console(bank, &self.topo));
+    }
+
+    /// The meter bank, if metering is on.
+    pub fn meters(&self) -> Option<&Arc<LevelBank>> {
+        self.meters.as_ref().map(|m| m.bank())
     }
 
     /// Drive the console from `store` (X03A): binds every engine-consumed X32 parameter
@@ -268,6 +289,9 @@ impl Console {
                     .copy_to_external(Port::node(fx, side), EXT_FX_RETURN + 2 * k + side as usize);
             }
         }
+        if let Some(m) = &self.meters {
+            m.capture(&self.engine);
+        }
         for b in 0..BUSES {
             let p = Port::node(self.topo.buses[b], crate::strip::tap::POST);
             self.engine.copy_to_external(p, EXT_BUS_FEEDBACK + b);
@@ -303,6 +327,14 @@ impl Console {
     /// console runs [`RoutingTable::passthrough`].
     pub fn take_routing(&mut self) -> Option<RoutingSender> {
         self.routing.take()
+    }
+}
+
+impl Drop for Console {
+    fn drop(&mut self) {
+        if let Some(m) = &self.meters {
+            m.bank().set_attached(false);
+        }
     }
 }
 
@@ -400,6 +432,61 @@ mod tests {
         assert_eq!(outs, [0.0, 0.5, 1.0]);
         assert_eq!(c.port(Port::node(t.inputs[0], tap::PRE))[0], 3.0);
         assert_eq!(c.port(Port::node(t.fx[0], 1))[0], 1.5);
+    }
+
+    #[test]
+    fn meters_follow_taps_and_gr_telemetry() {
+        use crate::meters::{self as m, LevelBank};
+        use crate::params::{telemetry_kind, TelemetryWriter};
+        use crate::strip::{Bypass, Slot, StripAudio, StripBlock};
+        struct Gr;
+        impl StripBlock for Gr {
+            fn process(&mut self, _: &crate::ProcessCtx, a: &mut StripAudio<'_>) {
+                a.channel(0).iter_mut().for_each(|x| *x *= 0.5);
+            }
+            fn telemetry(&mut self, b: u8, out: &mut TelemetryWriter<'_>) {
+                out.push(b, telemetry_kind::GAIN_REDUCTION_DB, 6.0);
+            }
+        }
+        let mut f = |s: StripRef, slot: Slot| -> Box<dyn StripBlock> {
+            match (s, slot) {
+                (StripRef::Ch(2), Slot::Dyn) => Box::new(Gr),
+                _ => Box::new(Bypass),
+            }
+        };
+        let mut c = Console::build(
+            ConsoleConfig {
+                telemetry_every: 1,
+                ..cfg(2)
+            },
+            &mut f,
+        )
+        .unwrap();
+        let t = c.topology().clone();
+        let bank = LevelBank::shared();
+        c.set_meters(bank.clone());
+        assert!(bank.is_attached());
+        let tx = c.param_sender();
+        tx.set(t.inputs[2], block::MIX, param::FADER, 0.25).unwrap();
+        // first cycle ramps the fader (X03A block ramps); meter the settled second cycle
+        c.cycle(|ch, b| b.fill(if ch == 2 { -0.8 } else { 0.0 }), |_, _| {});
+        bank.clear();
+        c.cycle(|ch, b| b.fill(if ch == 2 { -0.8 } else { 0.0 }), |_, _| {});
+        let ch3 = |w| bank.take(m::strip_cell(m::strip::CH + 2, w));
+        assert_eq!(ch3(m::word::IN), 0.8);
+        assert_eq!(ch3(m::word::PRE_L), 0.4);
+        assert_eq!(ch3(m::word::POST_L), 0.1);
+        assert_eq!(bank.get(m::strip_cell(2, m::word::DYN_GR)), 6.0);
+        assert_eq!(bank.get(m::strip_cell(2, m::word::GATE_GR)), 0.0);
+        assert_eq!(bank.get(m::strip_cell(3, m::word::DYN_GR)), 0.0);
+        assert_eq!(bank.take(m::input_cell(2)), 0.8);
+        assert_eq!(bank.take(m::input_cell(3)), 0.0);
+        // main LR = ch 3 post (pan centre, unity assign); card out 3 = ch 3 POST
+        assert_eq!(bank.take(m::strip_cell(m::strip::LR, m::word::POST_R)), 0.1);
+        assert_eq!(bank.take(m::output_cell(m::out::CARD + 2)), 0.1);
+        assert_eq!(bank.cycles(), 2);
+        drop(c);
+        assert!(!bank.is_attached());
     }
 
     #[test]

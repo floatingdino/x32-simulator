@@ -4,7 +4,7 @@ title: Milestone v0.1: X32-Edit control loop
 stage: S1
 status: todo
 owner: -
-depends: [X011, X012, X013]
+depends: [X011, X012, X013, X015, X025]
 branch: -
 ---
 
@@ -22,3 +22,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 ## Log
 - 2026-11-01 coordinator: created.
 - 2026-11-01 coordinator (from X011): x32-sim must start from x32-model power_on() and switch --scene to the X011 loader (files.rs/scene.rs) instead of raw apply_line.
+- 2026-11-01 coordinator: now also depends on X015 (persistence/library) and X025 (single daemon console: power_on + scene loader + store attached); the milestone verifies the integrated daemon.

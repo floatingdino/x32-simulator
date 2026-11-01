@@ -321,7 +321,8 @@ mod tests {
             scene: Some(rivers_path()),
             ..OscOptions::default()
         };
-        let (store, srv) = osc::start(&opts, store, &mut |_| {}).unwrap();
+        let bank = x32_engine::meters::LevelBank::shared();
+        let (store, srv) = osc::start(&opts, store, &bank, &mut |_| {}).unwrap();
         (prep.start(store, soundcheck), srv)
     }
 
