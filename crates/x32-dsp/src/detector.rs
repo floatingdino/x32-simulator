@@ -7,6 +7,8 @@
 //! - [`EnvelopeFollower`]: branching one-pole attack/release on `|x|` (peak) or `x^2` (mean-square, output is
 //!   RMS), with optional program-dependent release (dual time constant).
 //! - [`RmsWindow`]: exact moving-window RMS over a fixed number of samples (preallocated).
+//! - [`AhrEnvelope`]: attack / hold / release follower on `|x|` (FX envelope sections: phaser, filter,
+//!   tremolo env-mod). Forked from wing-simulator wing-blocks `models/fx_mod.rs` @ 957b406.
 
 use crate::smooth::one_pole_coeff;
 
@@ -242,6 +244,80 @@ impl RmsWindow {
     }
 }
 
+/// Attack / hold / release envelope follower on `|x|`: one-pole attack and release (time constants in ms),
+/// hold timer restarted whenever the input reaches the envelope.
+#[derive(Clone, Copy, Debug)]
+pub struct AhrEnvelope {
+    env: f32,
+    att: f32,
+    rel: f32,
+    hold: u32,
+    ctr: u32,
+}
+
+impl Default for AhrEnvelope {
+    fn default() -> Self {
+        Self {
+            env: 0.0,
+            att: 1.0,
+            rel: 1.0,
+            hold: 0,
+            ctr: 0,
+        }
+    }
+}
+
+impl AhrEnvelope {
+    pub fn new(att_ms: f32, hold_ms: f32, rel_ms: f32, fs: f64) -> Self {
+        let mut e = Self::default();
+        e.set_times(att_ms, hold_ms, rel_ms, fs);
+        e
+    }
+
+    pub fn set_times(&mut self, att_ms: f32, hold_ms: f32, rel_ms: f32, fs: f64) {
+        let c = |ms: f32| (1.0 - one_pole_coeff(ms.max(0.01) as f64 * 1e-3, fs)) as f32;
+        self.att = c(att_ms);
+        self.rel = c(rel_ms);
+        self.hold = (hold_ms.max(0.0) as f64 * 1e-3 * fs) as u32;
+    }
+
+    pub fn reset(&mut self) {
+        self.env = 0.0;
+        self.ctr = 0;
+    }
+
+    #[inline]
+    pub fn tick(&mut self, x: f32) -> f32 {
+        let a = x.abs();
+        if a >= self.env {
+            self.env += self.att * (a - self.env);
+            self.ctr = self.hold;
+        } else if self.ctr > 0 {
+            self.ctr -= 1;
+        } else {
+            self.env += self.rel * (a - self.env);
+        }
+        self.env
+    }
+
+    /// Raw envelope (linear peak).
+    pub fn value(&self) -> f32 {
+        self.env
+    }
+
+    /// Envelope normalised to `full_scale` (the level that counts as "full" envelope), clamped to 0..1.
+    #[inline]
+    pub fn normalized(&self, full_scale: f32) -> f32 {
+        (self.env / full_scale).min(1.0)
+    }
+
+    pub fn flush_denormals(&mut self) {
+        if self.env < 1e-12 {
+            self.env = 0.0;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,5 +402,31 @@ mod tests {
         let mut r = RmsWindow::new(100, 100);
         let v = (0..100).map(|_| r.process(1.0)).last().unwrap();
         assert!((v - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn ahr_attack_hold_release() {
+        let mut e = AhrEnvelope::new(1.0, 10.0, 100.0, FS);
+        for _ in 0..48 {
+            e.tick(1.0);
+        }
+        assert!((e.value() - E1).abs() < 2e-3, "{}", e.value());
+        for _ in 0..4800 {
+            e.tick(1.0);
+        }
+        let top = e.value();
+        // hold: 10 ms of silence leaves the envelope untouched
+        for _ in 0..479 {
+            e.tick(0.0);
+        }
+        assert_eq!(e.value(), top);
+        // then 100 ms release to 1/e
+        for _ in 0..(1 + 4800) {
+            e.tick(0.0);
+        }
+        assert!((e.value() / top - (1.0 - E1)).abs() < 3e-3, "{}", e.value());
+        assert!((e.normalized(0.25) - 1.0).abs() < 1e-6);
+        e.reset();
+        assert_eq!(e.value(), 0.0);
     }
 }
