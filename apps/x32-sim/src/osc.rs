@@ -1,4 +1,5 @@
-//! OSC side of the daemon: the parameter store, the initial scene and the OSC server (X012).
+//! OSC side of the daemon: the parameter store, the initial scene and the OSC server (X012),
+//! with `/meters/N` from the engine's level bank or synthetic values (X013).
 //! (The daemon's front-end control socket is [`crate::control`], X022.)
 //!
 //! The scene is applied line by line with `x32-model`'s `apply_line` until X011's scene loader
@@ -9,8 +10,12 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use x32_engine::meters::LevelBank;
 use x32_model::{ParamStore, ORIGIN_LOCAL};
-use x32_proto::{Attachment, Server, ServerConfig, ServerHandle, X32_OSC_PORT};
+use x32_proto::{
+    Attachment, BankMeters, MeterSource, Server, ServerConfig, ServerHandle, ServiceConfig,
+    SyntheticMeters, X32_OSC_PORT,
+};
 
 /// OSC server options.
 #[derive(Debug, Clone, PartialEq)]
@@ -27,6 +32,8 @@ pub struct OscOptions {
     pub ip: Option<Ipv4Addr>,
     /// Scene applied at start.
     pub scene: Option<PathBuf>,
+    /// Stream moving test values on `/meters/N` instead of the engine's levels (X013).
+    pub synthetic_meters: bool,
 }
 
 impl Default for OscOptions {
@@ -38,6 +45,7 @@ impl Default for OscOptions {
             name: "X32-SIM".into(),
             ip: None,
             scene: None,
+            synthetic_meters: false,
         }
     }
 }
@@ -87,9 +95,20 @@ pub fn apply_scene_file(store: &ParamStore, path: &Path) -> io::Result<SceneRepo
     Ok(apply_scene_text(store, &String::from_utf8_lossy(&bytes)))
 }
 
-/// Build the store, apply the scene, start the OSC server (if enabled).
+/// The `/meters/N` source: the engine's level bank, or synthetic test values.
+pub fn meter_source(opts: &OscOptions, bank: &Arc<LevelBank>) -> Arc<dyn MeterSource> {
+    if opts.synthetic_meters {
+        Arc::new(SyntheticMeters::new())
+    } else {
+        Arc::new(BankMeters::new(bank.clone()))
+    }
+}
+
+/// Build the store, apply the scene, start the OSC server (if enabled). Meters come from
+/// `bank` (the audio engine publishes into it) unless `opts.synthetic_meters`.
 pub fn start(
     opts: &OscOptions,
+    bank: &Arc<LevelBank>,
     log: &mut dyn FnMut(String),
 ) -> io::Result<(Arc<ParamStore>, Option<ServerHandle>)> {
     let mut store = ParamStore::new();
@@ -115,6 +134,10 @@ pub fn start(
         bind: SocketAddrV4::new(opts.bind, opts.port),
         name: opts.name.clone(),
         advertise_ip: opts.ip,
+        service: ServiceConfig {
+            meters: meter_source(opts, bank),
+            ..Default::default()
+        },
         ..Default::default()
     };
     let srv = Server::bind(store.clone(), att, cfg).map_err(|e| {
@@ -132,6 +155,14 @@ pub fn start(
         id.ip,
         id.model,
         id.firmware
+    ));
+    log(format!(
+        "osc meters: {}",
+        if opts.synthetic_meters {
+            "synthetic test values (--synthetic-meters)"
+        } else {
+            "engine levels"
+        }
     ));
     Ok((store, Some(h)))
 }
