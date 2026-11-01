@@ -2,7 +2,7 @@
 id: X041e
 title: FX family: Chorus, flanger, phaser, dimension
 stage: S4
-status: review
+status: done
 owner: agent-X041e
 depends: [X030, X040, X007]
 branch: task/X041e
@@ -67,3 +67,4 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
   Proposed follow-ups: X062 hardware captures for CRS/FLNG width/feedback laws, PHAS Base/Depth/EnvMod octave
   mapping and the DIMC button table (SDD-320 schematic values); X041g reuses `ModDelayCore` (set mix 100 % and blend
   outside, or use `mix_pct`).
+- 2026-11-01 coordinator: merged (fmt/clippy/x32-blocks tests pass; full make check deferred to idle machine, X064).
