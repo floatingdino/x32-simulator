@@ -2,7 +2,7 @@
 id: X039
 title: Real metering (all /meters banks + RTA)
 stage: S3
-status: review
+status: done
 owner: agent-X039
 depends: [X013, X035]
 branch: task/X039
@@ -83,3 +83,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
     `RtaFeed::active()` is its GEQ selection); real per-FX-type `/meters/10`/`14` word layouts (protocol.md 12.6,
     needs a console capture) and models implementing `fx_meters` (X041); X032 gate could also push `GATE_STATE`;
     RTA peak hold and exact X32 decay law unknown (live capture); `DYN_KEY_DB` still unused by any bank.
+- 2026-11-01 coordinator: merged (make check passes).

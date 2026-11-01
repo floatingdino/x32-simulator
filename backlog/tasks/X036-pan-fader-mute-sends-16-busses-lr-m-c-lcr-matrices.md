@@ -2,7 +2,7 @@
 id: X036
 title: Pan, fader, mute, sends, 16 busses, LR, M/C (LCR), matrices
 stage: S3
-status: review
+status: done
 owner: agent-X036
 depends: [X035]
 branch: task/X036
@@ -71,3 +71,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   second computation; (5) the generic X03A send groups (`ParamMapBuilder::send_group`) are now unused by
   console_map (remove or keep for other callers); (6) note for test authors: `ParamStore::new()` has every strip
   OFF and every DCA muted, use `x32_model::power_on()` for audible defaults.
+- 2026-11-01 coordinator: merged (make check passes).

@@ -22,3 +22,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 coordinator: created.
 - 2026-11-01 coordinator (from X033): use EqKind::Bus / EqKind::MainMatrix (xover types on bands 1/6 silence 2/5) via the X035 adapter.
 - 2026-11-01 coordinator (from X035, engine.md + assembly/): bus/main/M-C/mtx strips already have Dyn + 6-band EQ via assembly adapters; add linked detection for bus/mtx pairs, insert, full behaviour.
+- 2026-11-01 coordinator: (from X036) outputs copied from local outs via routing blocks (AES50/card) not delayed; remove or keep unused ParamMapBuilder::send_group; ParamStore::new() starts all strips off -> use power_on() in tests.

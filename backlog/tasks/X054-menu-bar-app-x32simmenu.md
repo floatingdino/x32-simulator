@@ -2,7 +2,7 @@
 id: X054
 title: Menu-bar app (X32SimMenu)
 stage: S5
-status: review
+status: done
 owner: agent-X054
 depends: [X022, X024]
 branch: task/X054
@@ -79,3 +79,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   routes joining taps with `+` are not editable in the routing window (the file then shows an error and the
   default config); diff window: strip filter / markdown output (X053 follow-ups) once x32-diff has them;
   `make dist` packaging of the app (X32SIM_REPO_ROOT="" in build.sh); show list / show-load from the menu.
+- 2026-11-01 coordinator: merged (make check passes).

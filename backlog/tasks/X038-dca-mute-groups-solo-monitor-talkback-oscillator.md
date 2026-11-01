@@ -25,3 +25,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 coordinator (from X03A, engine.md contract): add DCA/mute-group composer in the param dispatcher like send groups.
 - 2026-11-01 coordinator (from X031-X032): key solo routing: GateBlock::key_signal() exists.
 - 2026-11-01 coordinator (from milestones): milestone checklist listens on local/15-16 because cr is silent until X038 lands.
+- 2026-11-01 coordinator: (from X036) extend mix::MuteState (DCA faders + mute groups already there) — no second mute calc; (from X039) fill out::MON and misc::OSC meter cells; RTA monitor source currently reads main LR post until monitor bus exists; /config/mono/link not modelled.
