@@ -60,3 +60,4 @@ assertions to `#[ignore = "slow: ..."]` / an env-gated perf suite with a fast fu
   option is to run those integration tests against the release daemon; (3) fx_reverb `decaying_tail_costs_no_more_cpu_than_audio`
   compares medians and held up here, but is relative timing: candidate for perf gating if it flakes.
 
+- 2026-11-01 agent-X064: merged main again (X041c vintage reverbs); `make check` passes after the merge.
