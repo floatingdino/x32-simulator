@@ -1,0 +1,361 @@
+import AppKit
+import Foundation
+import Observation
+import UniformTypeIdentifiers
+import X32SimCore
+
+/// App state: daemon status (polled from `status.json`), daemon process, scene, soundcheck,
+/// routing and compare actions. Main-actor isolated (module default); blocking socket/process
+/// work runs in `@concurrent` helpers of X32SimCore. Forked from WingSimMenu (T064).
+@Observable
+final class AppModel {
+    let paths: DaemonPaths
+    let locator: BinaryLocator
+    let client: ControlClient
+
+    /// Latest status document while the daemon is live.
+    private(set) var status: DaemonStatus?
+    /// The daemon process this app started (if any, while it runs).
+    private(set) var child: Process?
+    private(set) var busy = false
+    /// Last action result / error for the menu.
+    private(set) var message: String?
+    private(set) var isError = false
+    /// Scene file to start the daemon from (chosen with Open while stopped).
+    private(set) var pendingScene: URL?
+    /// A fresher x32-sim build than the one the app would run (dev builds only).
+    private(set) var newerBuild: (found: URL, newer: URL)?
+    private(set) var useNewerBuild = false
+    /// Virtual soundcheck setting for the next start (while stopped).
+    private(set) var savedSoundcheck: Bool
+
+    /// Routing being edited (the hostio TOML) and the devices to pick from.
+    var routing: HostIOConfig
+    private(set) var savedRouting: HostIOConfig
+    private(set) var devices: [OutputDevice] = []
+
+    /// Compare window: the two files, an optional `--only` section list and the last report.
+    var diffA: URL?
+    var diffB: URL?
+    var diffOnly = ""
+    private(set) var diffResult: SceneDiff?
+    private(set) var diffError: String?
+
+    private var poller: Task<Void, Never>?
+
+    init(paths: DaemonPaths = .standard(), locator: BinaryLocator = .standard()) {
+        self.paths = paths
+        self.locator = locator
+        client = ControlClient(socketURL: paths.socketURL)
+        savedSoundcheck = paths.savedSoundcheck() ?? true
+        let loaded = Self.loadRouting(paths)
+        routing = loaded.config
+        savedRouting = loaded.config
+        if let e = loaded.error { report(e, error: true) }
+        refresh()
+        startPolling()
+    }
+
+    // MARK: status
+
+    var isRunning: Bool { status != nil }
+    var startedHere: Bool { child?.isRunning == true }
+    var sceneFile: URL? {
+        status?.sceneFile.map { URL(filePath: $0) } ?? pendingScene
+    }
+    var routingDirty: Bool { routing != savedRouting }
+    /// Virtual soundcheck as running, else as the next start will have it.
+    var soundcheck: Bool { status?.virtualSoundcheck ?? savedSoundcheck }
+
+    func startPolling() {
+        guard poller == nil else { return }
+        poller = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.refresh()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    /// Re-read `status.json` (small file; cheap enough for the main actor once a second).
+    func refresh() {
+        let s = StatusReader(stateDir: paths.stateDir).read()
+        status = (s?.isLive() == true) ? s : nil
+        newerBuild = locator.newerBuild(of: "x32-sim")
+        if let c = child, !c.isRunning {
+            child = nil
+            if status == nil, c.terminationStatus != 0 {
+                let tail = DaemonProcess.logTail(paths: paths, maxLines: 3)
+                report("x32-sim exited (\(c.terminationStatus)): \(tail)", error: true)
+            }
+        }
+    }
+
+    // MARK: daemon
+
+    func start(scene: URL? = nil) {
+        guard !isRunning else { return }
+        let preferred = useNewerBuild ? newerBuild?.newer : nil
+        guard let bin = preferred ?? locator.find("x32-sim") else {
+            let dirs = locator.searchDirs.prefix(3).map { $0.path(percentEncoded: false) }.joined(separator: ", ")
+            report("x32-sim not found (looked in \(dirs) and PATH). Run `make build` or `make app`.", error: true)
+            return
+        }
+        do {
+            let s = scene ?? pendingScene
+            child = try DaemonProcess.launch(binary: bin, paths: paths, scene: s)
+            report("Starting x32-sim (pid \(child?.processIdentifier ?? 0))\(s.map { " with \($0.lastPathComponent)" } ?? "")…")
+            pendingScene = nil
+        } catch {
+            report("Starting x32-sim failed: \(error.localizedDescription)", error: true)
+        }
+    }
+
+    func adoptNewerBuild() {
+        useNewerBuild = true
+        report("Using the newer x32-sim build\(isRunning ? "; stop and start x32-sim to switch" : "").")
+    }
+
+    func stop() {
+        perform("Stopping x32-sim") { client in
+            try await client.request("quit")
+        } then: { [weak self] _ in
+            self?.report("x32-sim stopped.")
+            self?.terminateChildLater()
+        } onError: { [weak self] in
+            self?.child?.terminate()
+        }
+    }
+
+    /// A child that ignores `quit` gets SIGTERM after 5 s.
+    private func terminateChildLater() {
+        guard let c = child else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            if c.isRunning { c.terminate() }
+        }
+    }
+
+    // MARK: scenes and show
+
+    /// Open a `.scn`: while stopped it is used at the next start; while running the daemon is
+    /// restarted with `--scene` (x32-sim has no scene-file load command; the console state is
+    /// autosaved, then the file is recalled on top of it).
+    func openScene() {
+        guard let url = Self.chooseScene(title: "Open Scene") else { return }
+        guard isRunning else {
+            pendingScene = url
+            report("\(url.lastPathComponent) will be loaded when x32-sim starts.")
+            return
+        }
+        let wasExternal = !startedHere
+        let paths = paths
+        perform("Restarting x32-sim with \(url.lastPathComponent)") { client in
+            _ = try await client.request("quit")
+            // wait for the old daemon to write its final status (running: false)
+            for _ in 0..<100 {
+                try? await Task.sleep(for: .milliseconds(100))
+                if StatusReader(stateDir: paths.stateDir).read()?.isLive() != true { break }
+            }
+            return ""
+        } then: { [weak self] _ in
+            guard let self else { return }
+            self.refresh()
+            if self.isRunning {
+                self.report("x32-sim did not stop; scene not loaded.", error: true)
+                return
+            }
+            self.child = nil
+            self.start(scene: url)
+            if wasExternal {
+                self.message? += " (the previous x32-sim was not started by this app; its flags were not kept)"
+            }
+        }
+    }
+
+    func revealSceneFile() {
+        guard let f = sceneFile else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([f])
+    }
+
+    // MARK: virtual soundcheck
+
+    /// Switch virtual soundcheck (live and persisted by the daemon), or the setting for the
+    /// next start while stopped.
+    func setSoundcheck(_ on: Bool) {
+        guard isRunning else {
+            do {
+                try paths.saveSoundcheck(on)
+                savedSoundcheck = on
+                report("Virtual soundcheck \(on ? "on" : "off") from the next start.")
+            } catch {
+                report("Saving the soundcheck setting failed: \(error.localizedDescription)", error: true)
+            }
+            return
+        }
+        perform("Virtual soundcheck \(on ? "on" : "off")") { client in
+            try await client.request("soundcheck \(on ? "on" : "off")")
+        } then: { [weak self] reply in
+            self?.savedSoundcheck = on
+            self?.report(reply)
+        }
+    }
+
+    // MARK: compare scenes
+
+    /// Defaults: A = the daemon's start scene, B = the autosaved current state.
+    func prepareDiff() {
+        if diffA == nil { diffA = sceneFile }
+        if diffB == nil, FileManager.default.fileExists(atPath: paths.stateURL.path(percentEncoded: false)) {
+            diffB = paths.stateURL
+        }
+    }
+
+    func chooseDiffFile(a: Bool) {
+        guard let url = Self.chooseScene(title: a ? "Compare: File A" : "Compare: File B", any: true) else { return }
+        if a { diffA = url } else { diffB = url }
+    }
+
+    func useCurrentState(a: Bool) {
+        if a { diffA = paths.stateURL } else { diffB = paths.stateURL }
+    }
+
+    func runDiff() {
+        guard let a = diffA, let b = diffB else { return }
+        guard let tool = locator.find("x32-diff") else {
+            diffError = "x32-diff not found. Run `make build` or `make app`."
+            return
+        }
+        let only = diffOnly.split(whereSeparator: { $0 == " " || $0 == "," }).map(String.init)
+        let extra = only.isEmpty ? [] : ["--only", only.joined(separator: ",")]
+        diffError = nil
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                diffResult = try await DaemonProcess.diff(x32Diff: tool, a, b, extra: extra)
+            } catch {
+                diffResult = nil
+                diffError = "\(error)"
+            }
+        }
+    }
+
+    func copyDiff() {
+        guard let t = diffResult?.text else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(t, forType: .string)
+    }
+
+    // MARK: routing
+
+    /// Devices from the daemon's `devices` command while it runs, else from CoreAudio.
+    func reloadDevices() {
+        guard isRunning else {
+            devices = AudioDevices.outputDevices()
+            return
+        }
+        let client = client
+        Task {
+            do {
+                devices = try AudioDevices.decode(devicesReply: try await client.request("devices"))
+            } catch {
+                devices = AudioDevices.outputDevices()
+            }
+        }
+    }
+
+    func revertRouting() {
+        routing = savedRouting
+    }
+
+    /// Validate, write `<state-dir>/hostio.toml`, and reload the daemon's bridges if it runs.
+    func applyRouting() {
+        do {
+            try routing.validate()
+            try FileManager.default.createDirectory(at: paths.stateDir, withIntermediateDirectories: true)
+            try routing.toml().write(to: paths.hostioURL, atomically: true, encoding: .utf8)
+            savedRouting = routing
+        } catch {
+            report("Routing not saved: \(error)", error: true)
+            return
+        }
+        guard isRunning else {
+            report("Routing saved; applies when x32-sim starts.")
+            return
+        }
+        let path = paths.hostioURL.path(percentEncoded: false)
+        perform("Reloading host outputs") { client in
+            try await client.request("reload-hostio \(path)")
+        }
+    }
+
+    func hostOutputsOff() {
+        perform("Host outputs off") { client in
+            try await client.request("hostio-off")
+        }
+    }
+
+    // MARK: misc
+
+    func openLog() {
+        NSWorkspace.shared.open(paths.logURL)
+    }
+
+    func revealStateDir() {
+        NSWorkspace.shared.activateFileViewerSelecting([paths.stateDir])
+    }
+
+    private func report(_ text: String, error: Bool = false) {
+        message = text
+        isError = error
+    }
+
+    /// Run a control request off the main actor, then report its reply.
+    private func perform<T: Sendable>(_ what: String,
+                                      _ body: @escaping @Sendable (ControlClient) async throws -> T,
+                                      then: ((T) -> Void)? = nil,
+                                      onError: (() -> Void)? = nil) {
+        busy = true
+        report("\(what)…")
+        let client = client
+        Task {
+            defer { busy = false }
+            do {
+                let r = try await body(client)
+                if let then {
+                    then(r)
+                } else {
+                    let s = (r as? String) ?? ""
+                    report(s.isEmpty ? "\(what): done" : s)
+                }
+            } catch {
+                report("\(what) failed: \(error)", error: true)
+                onError?()
+            }
+            refresh()
+        }
+    }
+
+    private static func chooseScene(title: String, any: Bool = false) -> URL? {
+        NSApp.activate(ignoringOtherApps: true)
+        let p = NSOpenPanel()
+        p.title = title
+        // x32-diff also takes snippets and presets
+        let exts = any ? ["scn", "snp", "chn", "efx", "rou"] : ["scn"]
+        p.allowedContentTypes = exts.compactMap { UTType(filenameExtension: $0) }
+        p.allowsOtherFileTypes = true
+        return p.runModal() == .OK ? p.url : nil
+    }
+
+    private static func loadRouting(_ paths: DaemonPaths) -> (config: HostIOConfig, error: String?) {
+        guard let text = try? String(contentsOf: paths.hostioURL, encoding: .utf8) else {
+            return (.defaultConfig, nil)
+        }
+        do {
+            return (try HostIOConfig.parse(toml: text), nil)
+        } catch {
+            return (.defaultConfig, "\(paths.hostioURL.lastPathComponent): \(error)")
+        }
+    }
+}
