@@ -14,6 +14,10 @@ path = "src/lib.rs"
 name = "x32-render"
 path = "src/main.rs"
 
+[[bin]]
+name = "x32-verify"
+path = "src/bin/x32-verify.rs"
+
 # X060 perf suite CLI (docs/perf.md)
 [[bin]]
 name = "x32-perf"

@@ -1,4 +1,4 @@
-.PHONY: check check-full perf fmt build bench app dist doc
+.PHONY: check check-full perf fidelity-report fmt build bench app dist doc
 
 check:
 	cargo fmt --all --check
@@ -11,6 +11,12 @@ check-full:
 	cargo fmt --all --check
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo test --workspace --release -- --include-ignored --skip perf_
+
+# Regenerate docs/fidelity-report.md (X062): every block and FX type measured against its oracle
+# (X007 reference curves, parameter specs, model contracts), full grids, release build. The sampled
+# variant (`fidelity_all_sampled`) runs inside `make check`. Hardware kit: tools/verify-hardware/.
+fidelity-report:
+	X32_FIDELITY_REPORT=$(CURDIR)/docs/fidelity-report.md cargo test -p x32-blocks --release --test fidelity_all -- --ignored fidelity_all_full --nocapture
 
 # Strict perf suite (X064): the release test set with X32_PERF=1 (exact FX CPU budgets and other
 # timing assertions) plus the `perf_*` tests (scheduler deadline p99). Needs an idle machine.

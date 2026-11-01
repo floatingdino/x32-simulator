@@ -16,11 +16,14 @@
 //! * [`perf`]: the X060 performance suite (worst-case scene, serial / hot / paced timing; the
 //!   `x32-perf` binary, `docs/perf.md`).
 //! * [`report_json`]: the JSON render report (`--report`).
+//! * [`verify`]: the hardware verification kit (X062, `x32-verify`): stimulus, scenes, REAPER
+//!   session, analysis and parameter fitting against recordings from a real X32.
 
 pub mod inputs;
 pub mod perf;
 pub mod render;
 pub mod rpp;
+pub mod verify;
 pub use x32_sim::{taps, wav};
 
 use serde_json::{json, Value};
