@@ -823,6 +823,34 @@ mod tests {
         ((s * 7 + c as i64 * 131) % 1000) as f32 / 1000.0 - 0.5
     }
 
+    /// Generous bound for conditions a loaded machine (parallel builds) can delay (X064).
+    const WAIT: Duration = Duration::from_secs(30);
+
+    /// Run the driver service's control loop (as the daemon's main loop does) until `cond`
+    /// holds, failing after [`WAIT`] with `what` and the last report.
+    fn poll_until(
+        svc: &mut DriverService,
+        hostio: &mut HostIo,
+        what: &str,
+        mut cond: impl FnMut(&AudioReport, &HostIo) -> bool,
+    ) -> AudioReport {
+        let mut log = |_: &str| {};
+        let end = Instant::now() + WAIT;
+        loop {
+            svc.poll(hostio, &mut log);
+            hostio.tick();
+            let rep = svc.report(hostio);
+            if cond(&rep, hostio) {
+                return rep;
+            }
+            assert!(
+                Instant::now() < end,
+                "timed out waiting for {what}: {rep:?}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     /// DAW plays into the driver -> daemon service -> console (unity skeleton) -> driver input:
     /// card out n == card in n, delayed by the driver's input delay.
     #[test]
@@ -887,13 +915,15 @@ mod tests {
         let sh = shared.clone();
         let h = std::thread::spawn(move || rt_loop(link, console, no_router(), sh, false, None));
         let silence = vec![0.0f32; 256 * CHANNELS];
+        // one block at a time, each once the loop has taken the previous one: on a loaded
+        // machine a burst could leave it more than MAX_LAG_FRAMES behind (it would then skip
+        // ahead, as it must), X064
+        let deadline = Instant::now() + WAIT;
         for k in 0..20 {
             drv.write_output(k * 256, &silence, 256, CHANNELS);
-            std::thread::sleep(Duration::from_millis(2));
-        }
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while shared.frames.load(Relaxed) < 20 * 256 && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(1));
+            while shared.frames.load(Relaxed) < (k as u64 + 1) * 256 && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(1));
+            }
         }
         assert_eq!(shared.frames.load(Relaxed), 20 * 256);
         // rate change -> exit with the new rate
@@ -1003,7 +1033,6 @@ mod tests {
             },
             None,
         );
-        let mut log = |_: &str| {};
         // DAW side: plays 0.5 on card 31 and -0.25 on card 32, 256-frame cycles in real time
         let stop = Arc::new(AtomicBool::new(false));
         let st = stop.clone();
@@ -1024,21 +1053,19 @@ mod tests {
                 }
             }
         });
-        let run = |svc: &mut DriverService, hostio: &mut HostIo, ms: u64, log: Log<'_>| {
-            let end = Instant::now() + Duration::from_millis(ms);
-            while Instant::now() < end {
-                svc.poll(hostio, log);
-                hostio.tick();
-                std::thread::sleep(Duration::from_millis(10));
-            }
-        };
-        run(&mut svc, &mut hostio, 500, &mut log);
-        let rep = svc.report(&hostio);
-        assert!(rep.attached, "{rep:?}");
-        assert!(rep.frames > 0);
-        assert_eq!(hostio.applied_generation(), Some(0));
-        // DC steps through the sinc resampler: allow its overshoot (< 10 %)
+        // DC steps through the sinc resampler: allow its overshoot (< 10 %); wait for the levels
+        // (not a fixed time: a loaded machine delays the session start and the bridge's priming)
         let near = |p: f32, v: f32| p >= v * 0.98 && p <= v * 1.1;
+        let reached = |dev: usize, ch: usize, v: f32| {
+            peaks.lock().unwrap().len() > dev && peak(&peaks, dev, ch) >= v * 0.98
+        };
+        let rep = poll_until(&mut svc, &mut hostio, "audio on A", |rep, h| {
+            rep.attached
+                && rep.frames > 0
+                && h.applied_generation() == Some(0)
+                && reached(0, 0, 0.5)
+                && reached(0, 1, 0.25)
+        });
         assert!(near(peak(&peaks, 0, 0), 0.5), "{}", peak(&peaks, 0, 0));
         assert!(near(peak(&peaks, 0, 1), 0.25), "{}", peak(&peaks, 0, 1));
         let frames_before = rep.frames;
@@ -1046,13 +1073,17 @@ mod tests {
         // live switch: card 32 -> device B
         let summary = hostio.set(routes(&[r#"card/32 -> "B" 2"#]));
         assert!(summary.contains("card/32 -> \"B\" 2"), "{summary}");
-        run(&mut svc, &mut hostio, 500, &mut log);
+        let rep = poll_until(&mut svc, &mut hostio, "audio on B", |rep, h| {
+            h.applied_generation() == Some(1)
+                && rep.frames > frames_before
+                && rep.bridges.first().is_some_and(|b| b.state == "Running")
+                && reached(1, 0, 0.25)
+        });
         assert_eq!(
             hostio.applied_generation(),
             Some(1),
             "RT thread adopted the new set"
         );
-        let rep = svc.report(&hostio);
         assert!(
             rep.attached && rep.frames > frames_before,
             "session kept running"
@@ -1233,7 +1264,6 @@ mod tests {
             },
             Some(host.clone()),
         );
-        let mut log = |_: &str| {};
         let stop = Arc::new(AtomicBool::new(false));
         let st = stop.clone();
         let card_out_peak = Arc::new(AtomicU32::new(0));
@@ -1245,8 +1275,12 @@ mod tests {
             let t0 = Instant::now();
             while !st.load(Relaxed) {
                 drv.read_input((k - 1) * 256, &mut back, 256, CHANNELS);
-                let p = back.iter().fold(0.0f32, |m, x| m.max(x.abs()));
-                cop.fetch_max(p.to_bits(), Relaxed);
+                // a stalled daemon (loaded machine) makes the driver loop the DAW back itself:
+                // only blocks the daemon served say what the card outs carry (X064)
+                if drv.segment().header().loopback_active.load(Relaxed) == 0 {
+                    let p = back.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+                    cop.fetch_max(p.to_bits(), Relaxed);
+                }
                 for f in 0..256 {
                     let t = ((k + 1) * 256 + f as i64) as f32 / 48_000.0;
                     let x = (std::f32::consts::TAU * 1000.0 * t).sin();
@@ -1262,22 +1296,27 @@ mod tests {
                 }
             }
         });
-        // at least 1.5 s of audio, then until every bridge runs (slow on a loaded machine)
+        // until every bridge runs and the mix has reached both devices (slow on a loaded
+        // machine: wait on the condition, not a fixed time)
+        let heard = |dev: usize, ch: usize| {
+            peaks.lock().unwrap().len() > dev && peak(&peaks, dev, ch) > 0.01
+        };
+        let rep = poll_until(&mut svc, &mut hostio, "FOH + IEM audio", |rep, _| {
+            rep.attached
+                && rep.frames > 0
+                && rep.bridges.len() == 2
+                && rep.bridges.iter().all(|b| b.latency_ms.is_some())
+                && heard(0, 0)
+                && heard(0, 1)
+                && heard(1, 0)
+        });
+        // a little more audio for the card-out (stage box) silence check
         let t0 = Instant::now();
-        let rep = loop {
-            svc.poll(&mut hostio, &mut log);
+        while t0.elapsed() < Duration::from_millis(300) {
+            svc.poll(&mut hostio, &mut |_| {});
             hostio.tick();
             std::thread::sleep(Duration::from_millis(10));
-            if t0.elapsed() < Duration::from_millis(1500) {
-                continue;
-            }
-            let rep = svc.report(&hostio);
-            if t0.elapsed() > Duration::from_secs(8)
-                || rep.bridges.iter().all(|b| b.latency_ms.is_some())
-            {
-                break rep;
-            }
-        };
+        }
         let routing = host.report();
         stop.store(true, Relaxed);
         daw.join().unwrap();

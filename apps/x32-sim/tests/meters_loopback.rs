@@ -29,7 +29,7 @@ fn spawn(tag: &str, extra: &[&str]) -> Sim {
     let state = std::env::temp_dir().join(format!("x32sim-x013-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&state);
     let mut child = Command::new(env!("CARGO_BIN_EXE_x32-sim"))
-        .args(["--dummy-clock", "--no-rt", "--seconds", "20", "--no-hostio"])
+        .args(["--dummy-clock", "--no-rt", "--seconds", "60", "--no-hostio"])
         .args(["--no-control", "--osc-port", "0", "--osc-bind", "127.0.0.1"])
         .args(["--ip", "127.0.0.1", "--state-dir"])
         .arg(&state)
@@ -93,6 +93,25 @@ fn subscribe(sim: &Sim, meters: &[(usize, [i32; 2])], wait: Duration) -> Vec<(St
     got
 }
 
+/// [`subscribe`] again (a fresh `wait` window each time) until `ok` holds for the blobs, for at
+/// most ~20 s: on a loaded machine the `--no-rt` daemon misses cycles and its meters sag or lag
+/// for a while (X064). Returns the last blobs either way; the caller asserts on them.
+fn subscribe_until(
+    sim: &Sim,
+    meters: &[(usize, [i32; 2])],
+    wait: Duration,
+    ok: impl Fn(&[(String, Vec<u8>)]) -> bool,
+) -> Vec<(String, Vec<u8>)> {
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        let got = subscribe(sim, meters, wait);
+        let good = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ok(&got)));
+        if good.unwrap_or(false) || Instant::now() > end {
+            return got;
+        }
+    }
+}
+
 fn floats(got: &[(String, Vec<u8>)], alias: &str) -> Vec<f32> {
     let b = &got
         .iter()
@@ -135,7 +154,8 @@ fn subscribed_meters_reflect_engine_levels() {
             ("/main/st/mix/fader", 0.75),
         ],
     );
-    let got = subscribe(
+    let lr = 0.2 * std::f32::consts::FRAC_1_SQRT_2;
+    let got = subscribe_until(
         &sim,
         &[
             (0, [0, 0]),
@@ -145,6 +165,18 @@ fn subscribed_meters_reflect_engine_levels() {
             (16, [0, 0]),
         ],
         Duration::from_millis(600),
+        |g| {
+            let (m0, m2) = (floats(g, "meters/0"), floats(g, "meters/2"));
+            let (m4, m6) = (floats(g, "meters/4"), floats(g, "meters/6"));
+            near(m0[0], 0.1)
+                && near(m0[1], 0.1)
+                && near(m2[22], lr)
+                && near(m2[23], lr)
+                && near(m4[0], 0.1)
+                && near(m4[1], 0.1)
+                && near(m6[0], 0.1)
+                && near(m6[3], 0.1)
+        },
     );
     // /meters/0: ch 1-2 carry the tone (pre-fader), the rest is silent
     let m0 = floats(&got, "meters/0");
@@ -154,7 +186,6 @@ fn subscribed_meters_reflect_engine_levels() {
     // /meters/2: main LR (both channels centre-panned into LR, X036 -3 dB pan law) = 0.2 / sqrt 2
     // each side, unity dyn gains
     let m2 = floats(&got, "meters/2");
-    let lr = 0.2 * std::f32::consts::FRAC_1_SQRT_2;
     assert!(near(m2[22], lr) && near(m2[23], lr), "{m2:?}");
     assert!(m2[25..].iter().all(|&g| g == 1.0), "{m2:?}");
     // /meters/4: input sources 1-2
@@ -184,7 +215,7 @@ fn rta_follows_setrtasrc() {
     let m = Message::new("/-action/setrtasrc", vec![Arg::Int(0)]);
     s.send_to(&m.to_vec(), dst).unwrap();
     std::thread::sleep(Duration::from_millis(100));
-    let got = subscribe(
+    let got = subscribe_until(
         &sim,
         &[
             (15, [0, 0]),
@@ -194,6 +225,11 @@ fn rta_follows_setrtasrc() {
             (14, [0, 0]),
         ],
         Duration::from_millis(1200),
+        |g| {
+            let b = &g.iter().find(|(a, _)| a == "meters/15").unwrap().1;
+            let v = i16::from_le_bytes([b[4 + 2 * 57], b[5 + 2 * 57]]) as f32 / 256.0;
+            (-22.0..-19.0).contains(&v)
+        },
     );
     let b = &got
         .iter()

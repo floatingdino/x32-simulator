@@ -45,6 +45,9 @@ pub const BLOCK: usize = 64;
 /// 1333 µs period, so 8 slots stay within the ARCHITECTURE target (< 25 % of a cycle for the full
 /// scene) next to the strips (~7.4 %, engine.md X035).
 pub const BUDGET_US: f64 = 30.0;
+/// Outside the perf suite the CPU check only catches gross regressions (denormal storms, an
+/// accidental O(n^2)): the budget times this factor, so `make check` holds on a loaded machine.
+pub const FUNCTIONAL_CPU_SLACK: f64 = 8.0;
 /// Most values tested per position in the round trip.
 pub const ROUND_TRIP_STEPS: usize = 64;
 /// Click threshold above the signal's own slope (-60 dBFS).
@@ -109,18 +112,33 @@ pub fn check_type(case: &TypeCase) {
         dual_independence(t);
     }
     no_alloc(t);
-    let us = cpu_us_per_block(t, 400);
-    let budget = if cfg!(debug_assertions) {
-        case.budget_us * 4.0
+    check_cpu(case.token, cpu_us_per_block(t, 400), case.budget_us);
+    click_free_switch(t);
+}
+
+/// Whether the strict perf suite is on (`X32_PERF=1`, set by `make perf`): CPU budgets and
+/// other timing assertions are then enforced as specified, which needs an idle machine.
+pub fn perf_mode() -> bool {
+    std::env::var_os("X32_PERF").is_some_and(|v| v != "0" && !v.is_empty())
+}
+
+/// Assert `us` (µs per block, from [`cpu_us_per_block`]) against `budget_us` (release). Debug
+/// builds get 4x; outside [`perf_mode`] the bound is relaxed by [`FUNCTIONAL_CPU_SLACK`].
+pub fn check_cpu(token: &str, us: f64, budget_us: f64) {
+    let mut budget = if cfg!(debug_assertions) {
+        budget_us * 4.0
     } else {
-        case.budget_us
+        budget_us
     };
+    let strict = perf_mode();
+    if !strict {
+        budget *= FUNCTIONAL_CPU_SLACK;
+    }
     assert!(
         us <= budget,
-        "{}: {us:.2} µs per block > budget {budget:.1} µs",
-        case.token
+        "{token}: {us:.2} µs per block > budget {budget:.1} µs ({})",
+        if strict { "perf" } else { "functional" }
     );
-    click_free_switch(t);
 }
 
 /// A fresh stereo instance of type `t` at the harness rate (dual types through `Dual`).
@@ -411,7 +429,8 @@ pub fn no_alloc_model(spec: &TypeSpec, make: &dyn Fn() -> Box<dyn FxModel>) {
     assert_eq!(n, 0, "{}: {n} allocations on RT paths", spec.token);
 }
 
-/// CPU time per stereo block at the defaults on noise (µs, after a warm-up).
+/// CPU time per stereo block at the defaults on noise (µs, after a warm-up; the best of 5
+/// batches of `blocks / 5`).
 pub fn cpu_us_per_block(t: u16, blocks: usize) -> f64 {
     cpu_us_per_block_model(&|| build(t), blocks)
 }
@@ -428,15 +447,23 @@ pub fn cpu_us_per_block_model(make: &dyn Fn() -> Box<dyn FxModel>, blocks: usize
         r.copy_from_slice(&src[BLOCK..2 * BLOCK]);
         m.process(&mut l, &mut r);
     }
-    let t0 = Instant::now();
-    for b in 0..blocks {
-        let o = (b % 16) * 2 * BLOCK;
-        l.copy_from_slice(&src[o..o + BLOCK]);
-        r.copy_from_slice(&src[o + BLOCK..o + 2 * BLOCK]);
-        m.process(&mut l, &mut r);
-        std::hint::black_box(&l);
+    // best of a few batches: preemption by other tests / processes only ever adds time, so the
+    // fastest batch is the block's own cost (X064)
+    const BATCHES: usize = 5;
+    let per = blocks.div_ceil(BATCHES).max(1);
+    let mut best = f64::INFINITY;
+    for k in 0..BATCHES {
+        let t0 = Instant::now();
+        for b in 0..per {
+            let o = ((k * per + b) % 16) * 2 * BLOCK;
+            l.copy_from_slice(&src[o..o + BLOCK]);
+            r.copy_from_slice(&src[o + BLOCK..o + 2 * BLOCK]);
+            m.process(&mut l, &mut r);
+            std::hint::black_box(&l);
+        }
+        best = best.min(t0.elapsed().as_secs_f64() * 1e6 / per as f64);
     }
-    t0.elapsed().as_secs_f64() * 1e6 / blocks as f64
+    best
 }
 
 /// A slot offering `t` (prefer the insert-only slots) and another type of that slot to switch
