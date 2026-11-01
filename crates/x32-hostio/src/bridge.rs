@@ -154,12 +154,16 @@ pub struct StatsSnapshot {
     pub ring_frames: f64,
     /// Fill target (input frames).
     pub target_frames: f64,
-    /// Ratio correction in ppm (positive = consuming faster than nominal).
+    /// Ratio correction in ppm: the change in source frames consumed per device frame
+    /// (positive = more, the device clock runs slow against the source). A device whose clock
+    /// runs N ppm fast settles at about -N ppm (`tests/drift.rs`: expected
+    /// `1 / (1 + N ppm) - 1`).
     pub correction_ppm: f64,
-    /// The controller's drift estimate in ppm (the correction without the fill-error part).
+    /// The controller's drift estimate in ppm (the correction without the fill-error part;
+    /// same sign: about -N ppm for a device N ppm fast).
     pub drift_ppm: f64,
-    /// Drift ratio applied on top of the nominal device/source rate ratio
-    /// (`1 / (1 + correction)`; < 1 means the device clock runs fast).
+    /// Drift ratio applied on top of the nominal device/source rate ratio, in device frames
+    /// per source frame (`1 / (1 + correction)`; > 1 means the device clock runs fast).
     pub ratio: f64,
     /// Callbacks that found too little data while the producer was running (output silence
     /// and re-primed).

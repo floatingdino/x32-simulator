@@ -36,7 +36,8 @@ use crate::wake::{Mechanism, Waiter, WakeMode};
 /// (counted in `to_daemon.overruns`). Must stay below
 /// `RING_FRAMES - RING_GUARD_FRAMES`.
 pub const MAX_LAG_FRAMES: i64 = RING_FRAMES as i64 / 2;
-/// Backlog kept when skipping ahead after an overrun.
+/// Backlog kept when skipping ahead after an overrun. (Joining an epoch starts at the
+/// driver's read position instead, see [`DaemonLink::next_block`].)
 pub const RESYNC_BACKLOG_FRAMES: i64 = 512;
 /// Consecutive undelivered os_sync wakes before falling back to polling.
 pub const MISSED_WAKES_BEFORE_FALLBACK: u32 = 3;
@@ -228,6 +229,11 @@ impl DaemonLink {
     /// Next span to process, at most `max_frames` long, or `None` if the
     /// daemon is caught up. Handles epoch changes (sample-time restarts),
     /// record-only clocking and overruns.
+    ///
+    /// On adopting an epoch (first call, IO restart, or a daemon joining a running driver)
+    /// the cursor starts at the driver's next read position (input time - input delay,
+    /// clamped to the driver's written output), so the driver's first read of daemon data
+    /// is this daemon's fresh output (X068).
     pub fn next_block(&mut self, max_frames: usize) -> Option<Block> {
         let h = self.seg.header();
         let e = h.io_epoch.load(Acquire);
@@ -236,14 +242,12 @@ impl DaemonLink {
         let record_only = it > w;
 
         if self.epoch != Some(e) {
-            // New driver IO session (or first attach): sample time restarted.
-            // Keep at most RESYNC_BACKLOG_FRAMES of what the driver already
-            // wrote in this epoch, skip anything older.
+            // New driver IO session (or first attach, possibly mid-epoch).
             self.epoch = Some(e);
             self.cursor = if record_only {
                 w.max(it - self.input_delay)
             } else {
-                (w - RESYNC_BACKLOG_FRAMES).max(0)
+                join_cursor(w, it, self.input_delay)
             };
             h.from_daemon.write_time.store(self.cursor, Release);
             h.from_daemon.epoch.store(e, Release);
@@ -317,6 +321,22 @@ impl DaemonLink {
             cursor: self.cursor,
         }
     }
+}
+
+/// Where the daemon starts producing output when it adopts an epoch whose driver writes
+/// `to_daemon` (`w` = its write end, `it` = the end of the driver's latest read, `delay` = the
+/// driver's input delay): the driver's next read position, `it - delay` (X068).
+///
+/// The daemon's output for sample time `s` is its processing of input `s`: engine blocks run
+/// in place inside the input-delay window, so the engine latency on the ring is zero (X024)
+/// and the read position is also the first output the driver will still read. Starting later
+/// (the old `w - 512`) left the driver's next read (one buffer + the input delay before `w`)
+/// to zeros or stale ring content that the driver did not count as an underrun; starting
+/// earlier only processes frames nobody reads. Clamped to `[w - MAX_LAG_FRAMES, w]` (input
+/// still in the ring, no overrun on the first block) and to sample time 0 (an epoch's first
+/// read starts there or before it).
+fn join_cursor(w: i64, it: i64, delay: i64) -> i64 {
+    (it - delay).max(w - MAX_LAG_FRAMES).min(w).max(0)
 }
 
 impl Drop for DaemonLink {
