@@ -2,7 +2,7 @@
 id: X034
 title: Dynamics block (COMP/EXP, RMS/PEAK, LIN/LOG, key)
 stage: S3
-status: review
+status: done
 owner: agent-X034
 depends: [X030, X004, X007]
 branch: task/X034
@@ -61,3 +61,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   3. X062 hardware: detector constants (RMS window, PEAK release), LIN/LOG shapes, AUTO, attack 0 ms floor,
      the 1.0034 threshold factor, whether make-up is pre- or post-mix, EXP floor.
   4. Perf (optional): precompute the static-law constants per commit (~8 ns/sample now).
+- 2026-11-01 coordinator: merged (make check passes). Key-filter dedupe -> X035.

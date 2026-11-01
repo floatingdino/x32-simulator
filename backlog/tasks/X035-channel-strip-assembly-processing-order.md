@@ -24,3 +24,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 coordinator (from X006 docs/research/wing-reuse.md): fork ModelSlot/FaderGain from wing-engine params/strip.rs; routing/feedback.rs for key-source loop checks.
 - 2026-11-01 coordinator (X004): channel delay position, pre-send tap vs POST insert, pan/LCR laws, GRP send level, oscillator injection are open questions in docs/research/signal-flow.md; VEQ/shelf/cut curve shapes unmeasured -> use X007 curves.
 - 2026-11-01 coordinator (from X021, see docs/research/engine.md): implement StripBlock (crates/x32-engine/src/strip.rs; slots Input/Gate/Dyn/Eq/Insert, reorderable); fork wing-engine probe.rs.
+- 2026-11-01 coordinator (from X034): dedupe key filter (dynamics.rs local copy vs X031-X032 key.rs); feed external keys via DynBlock::process_keyed; order Dyn slot by position(); set link on linked pairs.
