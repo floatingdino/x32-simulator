@@ -2,10 +2,10 @@
 id: X041e
 title: FX family: Chorus, flanger, phaser, dimension
 stage: S4
-status: todo
-owner: -
+status: in_progress
+owner: agent-X041e
 depends: [X030, X040, X007]
-branch: -
+branch: task/X041e
 ---
 
 ## Goal
@@ -24,3 +24,6 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
 ## Log
 - 2026-11-01 coordinator: created from X004 models.md §9 decomposition.
 - 2026-11-01 coordinator (from X040, docs/research/fx-framework.md): follow the 'adding a model' checklist; pass fx::harness::check_type per type; each slot preallocates one instance per offered type — keep model memory modest, or build the per-slot pool described in the doc if your family needs large buffers (reverbs/delays/pitch).
+- 2026-11-01 agent-X041e: started in worktree .claude/worktrees/x041e (branch task/X041e). Plan: one family module
+  `models/modulation.rs` forking WING `fx_mod.rs` (`ModDelay` CHORUS/FLANGER, `Phaser`, `DimensionChorus`) onto the
+  X32 schema positions; crate-public `ModDelayCore` (settings struct, no ParamBank) for X041g's combos.
