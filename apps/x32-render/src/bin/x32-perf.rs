@@ -17,7 +17,7 @@ use x32_render::{plan_from_rpp, RppMapping};
 
 const USAGE: &str = "usage: x32-perf [--scene worst,worst-linked,rivers,rivers-reaper,power-on] \
 [--block 64,32] [--workers 0,3,5,7,a7,auto] [--hot N] [--paced N] [--profile] [--survey] [--fx T1,..,T8] \
-[--multitrack [RPP|DIR]] [--start S] [--stress N] [--stress-rt N,PCT] [--no-workgroup] [--no-rt] \
+[--multitrack [RPP|DIR]] [--start S] [--stress N] [--stress-rt N,PCT] [--no-workgroup] [--no-rt] [--write-scene[-linked] PATH] \
 [--burst FRAMES,..] [--deadline FRACTION|daemon,..]";
 
 struct Args {
@@ -28,6 +28,7 @@ struct Args {
     paced: usize,
     profile: bool,
     survey: bool,
+    write_scene: Option<(PathBuf, bool)>,
     fx: Option<[String; 8]>,
     multitrack: Option<Option<PathBuf>>,
     start: f64,
@@ -59,6 +60,7 @@ fn parse() -> Result<Args, String> {
         paced: 3000,
         profile: false,
         survey: false,
+        write_scene: None,
         fx: None,
         multitrack: None,
         start: 600.0,
@@ -109,6 +111,10 @@ fn parse() -> Result<Args, String> {
             }
             "--profile" => a.profile = true,
             "--survey" => a.survey = true,
+            "--write-scene" | "--write-scene-linked" => {
+                let p = it.next().ok_or("--write-scene needs a path")?;
+                a.write_scene = Some((p.into(), f.ends_with("linked")));
+            }
             "--no-workgroup" => a.workgroup = false,
             "--no-rt" => a.rt = false,
             "--fx" => {
@@ -180,6 +186,17 @@ fn run(a: Args) -> Result<(), String> {
             .collect::<Vec<_>>()
             .join(", ")
     );
+    if let Some((path, linked)) = &a.write_scene {
+        // the worst-case scene as a .scn for the daemon (`x32-sim --scene`)
+        let mut text = String::from("#4.0# \"X060 worst case\" \"\" %000000000 1\n");
+        for l in perf::worst_case_lines(&fx, *linked) {
+            text.push_str(&l);
+            text.push('\n');
+        }
+        std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        println!("wrote {}", path.display());
+        return Ok(());
+    }
     let root = perf::repo_root();
     let _stress = (a.stress > 0).then(|| perf::Stress::start(a.stress));
     if a.stress > 0 {
