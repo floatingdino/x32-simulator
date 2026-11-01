@@ -210,6 +210,12 @@ Snippet masks (from emulating `saveBit` with one filter bit at a time; the filte
   bits 0-5 `/mtx/01-06`, 6 `/main/st`, 7 `/main/m`, 8-15 `/dca/1-8`.
 - An empty selection makes X32-Edit show "Sorry, Snippet has no data!" and write nothing.
 
+**Scene safes** (X011, from `SceneControl`): X32-Edit's scene list has 8 safe columns after No/Name/Note:
+`Rou Out HA Con Ch Bus FX TB` ("Routing I/O", "Out Patch/User", "Preamp (HA)", "Configuration", "Chan Process",
+"Buses", "Effects", "Talkback"); `safesClicked(row, col)` toggles bit `0x100 >> (col-4)`, so Rou = bit 8 ... TB =
+bit 1 of the 9-bit `%safes`; bit 0 has no column. A set bit protects that group on recall. The node sets per group
+are x32-model's reading of the labels (`SceneSafes::group_of`), not taken from console firmware.
+
 **Embedded factory presets.** X32-Edit embeds 134 library presets (`_binary_101`..: 76 channel, 54 effect,
 4 routing) in the older `#2.0#` format: header `#2.0# <pos> "<name>" <type> <flags> <hasdata>` (FX flags in
 decimal; channel/routing headers are padded like 4.x, FX headers are not). Their lines carry fewer fields
