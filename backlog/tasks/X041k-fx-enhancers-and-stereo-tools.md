@@ -2,7 +2,7 @@
 id: X041k
 title: FX family: Enhancers and stereo tools
 stage: S4
-status: review
+status: done
 owner: agent-X041k
 depends: [X030, X040, X007]
 branch: task/X041k
@@ -76,3 +76,4 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
     zero-latency on X32.
   - Proposed follow-ups: EDI correlation into /meters once protocol.md 12.6 settles; a faster ln_cosh (would cut
     ENH ~40 %, output change within ADAA accuracy).
+- 2026-11-01 coordinator: merged (make check passes).
