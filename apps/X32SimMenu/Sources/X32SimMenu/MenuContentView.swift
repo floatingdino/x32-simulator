@@ -24,6 +24,10 @@ struct MenuContentView: View {
                     openWindow(id: "diff")
                     NSApp.activate(ignoringOtherApps: true)
                 }
+                RecordSection(model: model)
+                if let l = model.loudness {
+                    LoudnessSection(model: model, loudness: l)
+                }
             }
             Toggle("Virtual soundcheck (card in → recorded channels)", isOn: Binding(
                 get: { model.soundcheck },
@@ -117,7 +121,7 @@ struct MenuContentView: View {
                     .help("Show control: \(show.mode)")
             }
             HStack {
-                Button(model.isRunning ? "Open Scene (restart)…" : "Open Scene…") { model.openScene() }
+                Button(model.isRunning ? "Load Scene…" : "Open Scene…") { model.openScene() }
                 Button("Reveal") { model.revealSceneFile() }.disabled(model.sceneFile == nil)
             }
         }
@@ -240,6 +244,144 @@ struct ABSection: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
+        }
+    }
+}
+
+/// Record outputs to WAV (X051): taps selector, format, Record / Pause / Stop, and the USB
+/// recorder X32-Edit drives.
+struct RecordSection: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        let rec = model.record ?? RecordReport()
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Record").font(.subheadline.bold())
+                Text(rec.summary)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(rec.isRecording && !rec.isPaused ? .red : .secondary)
+                    .lineLimit(1).truncationMode(.tail)
+                Spacer()
+                if rec.isRecording {
+                    Button(rec.isPaused ? "Resume" : "Pause") { model.recordPause(!rec.isPaused) }
+                    Button("Stop") { model.recordStop() }
+                } else {
+                    Button("Record") { model.recordStart() }
+                        .disabled(model.recordTaps.isEmpty
+                                  && RecordCommand.customTaps(model.recordCustom).isEmpty)
+                }
+            }
+            HStack {
+                Menu("Taps (\(model.recordTaps.count + RecordCommand.customTaps(model.recordCustom).count))") {
+                    ForEach(RecordTapChoice.presets) { c in
+                        Toggle(c.label, isOn: Binding(
+                            get: { model.recordTaps.contains(c.tap) },
+                            set: { on in
+                                if on { model.recordTaps.insert(c.tap) } else { model.recordTaps.remove(c.tap) }
+                            }))
+                    }
+                }
+                .fixedSize()
+                TextField("more taps: ch/1-4 aux/1-2", text: $model.recordCustom)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.caption)
+                Picker("", selection: $model.recordFormat) {
+                    ForEach(RecordFormat.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+            .disabled(rec.isRecording)
+            if let e = rec.error {
+                Text(e).font(.caption).foregroundStyle(.red)
+            }
+            HStack {
+                if rec.usb.isRecording {
+                    Text("USB recorder (X32-Edit): \(rec.usb.state) \(RecordCommand.clock(rec.usb.seconds))")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.red)
+                } else if let last = rec.last {
+                    Text(last).font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle).help(last)
+                }
+                Spacer()
+                Button("Recordings") { model.revealRecordings() }
+                    .font(.caption)
+            }
+        }
+        .disabled(model.busy)
+    }
+}
+
+/// Loudness readout and reference track A/B (X056). Metering and playback run in the daemon
+/// (`loudness` / `reference` commands); this only shows `status.json` and sends commands.
+struct LoudnessSection: View {
+    @Bindable var model: AppModel
+    let loudness: LoudnessReport
+
+    var body: some View {
+        let r = loudness.reference
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Loudness").font(.subheadline.bold())
+                Menu(loudness.source.isEmpty ? "off" : loudness.source) {
+                    ForEach(LoudnessCommand.menuSources, id: \.self) { tap in
+                        Button(tap) { model.loudnessSource(tap) }
+                    }
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Tap analysed (post fader)")
+                Spacer()
+                Button("Reset") { model.loudnessReset() }
+                    .help("Restart integrated loudness, LRA and the true-peak max")
+            }
+            HStack(spacing: 12) {
+                reading("I", LoudnessFormat.level(loudness.integrated), "LUFS")
+                reading("S", LoudnessFormat.level(loudness.shortTerm), "LUFS")
+                reading("TP", LoudnessFormat.level(loudness.truePeakMax), "dBTP",
+                        warn: loudness.truePeakOver)
+                if loudness.correlation != nil {
+                    reading("Corr", LoudnessFormat.correlation(loudness.correlation), "",
+                            warn: (loudness.correlation ?? 1) < 0)
+                }
+            }
+            .help("I: integrated since reset · S: short-term (3 s) · TP: true-peak max · "
+                  + "LRA \(LoudnessFormat.level(loudness.lra)) LU · PLR \(LoudnessFormat.level(loudness.plr)) LU")
+            HStack {
+                Toggle("Reference", isOn: Binding(get: { r.on }, set: { model.referenceOn($0) }))
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .disabled(!r.ready)
+                    .help("Replace the monitor on the control-room / phones outputs")
+                Text(r.label)
+                    .font(.caption).lineLimit(1).truncationMode(.middle)
+                    .foregroundStyle(r.state == "error" ? .red : (r.ready ? .primary : .secondary))
+                    .help(r.path ?? "")
+                Spacer()
+                Menu("…") {
+                    Button("Load Reference…") { model.referenceLoad() }
+                    Toggle("Loudness Match", isOn: Binding(
+                        get: { r.matched }, set: { model.referenceMatch($0) }))
+                    Button("Unload") { model.referenceUnload() }
+                        .disabled(r.state == "empty")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+            }
+        }
+        .disabled(model.busy)
+    }
+
+    private func reading(_ label: String, _ value: String, _ unit: String,
+                         warn: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
+            Text(label).font(.caption2).foregroundStyle(.secondary)
+            Text(value).font(.system(.callout, design: .monospaced))
+                .foregroundStyle(warn ? Color.orange : .primary)
+            if !unit.isEmpty {
+                Text(unit).font(.caption2).foregroundStyle(.secondary)
+            }
         }
     }
 }

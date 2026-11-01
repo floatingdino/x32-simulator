@@ -21,7 +21,7 @@
 //!
 //! **Colour.** WING's PULSAR is purely linear (wing-blocks `eq_alt` module docs: no tube or
 //! transformer stage in WING-Edit's coefficient code), so the X32's `Transf` switch has no WING
-//! counterpart. Modelled here [H] after the hardware's output transformer + tube make-up stage
+//! counterpart. Modelled here \[H] after the hardware's output transformer + tube make-up stage
 //! (models.md 8.9: "LF saturation, HF roll-off"): the flux-carrying low band (one-pole low-pass at
 //! [`XF_FLUX_HZ`]) goes through a slightly biased tanh with unity small-signal slope (odd + a
 //! little even distortion that grows towards low frequencies, as core flux does), then a gentle
@@ -54,13 +54,13 @@ pub const XFADE_S: f64 = 0.01;
 pub const GAIN_TAU_S: f64 = 0.02;
 /// `Transf` on/off crossfade (s).
 pub const XF_FADE_S: f64 = 0.01;
-/// Transformer: corner of the flux (low) band that saturates (Hz) [H].
+/// Transformer: corner of the flux (low) band that saturates (Hz) \[H].
 pub const XF_FLUX_HZ: f64 = 150.0;
-/// Transformer: tanh drive of the flux band [H].
+/// Transformer: tanh drive of the flux band \[H].
 pub const XF_DRIVE: f64 = 0.63;
-/// Transformer: bias of the tanh (even harmonics, tube make-up asymmetry) [H].
+/// Transformer: bias of the tanh (even harmonics, tube make-up asymmetry) \[H].
 pub const XF_BIAS: f64 = 0.05;
-/// Transformer: HF roll-off shelf corner (Hz) and asymptotic gain (dB) [H].
+/// Transformer: HF roll-off shelf corner (Hz) and asymptotic gain (dB) \[H].
 pub const XF_HF_HZ: f64 = 20_000.0;
 pub const XF_HF_DB: f64 = -0.35;
 /// Transformer: DC blocker corner (Hz).
@@ -288,7 +288,7 @@ impl Chain {
 
 // ---- output transformer -----------------------------------------------------------------------
 
-/// Output transformer + tube make-up colour of one channel (module docs) [H].
+/// Output transformer + tube make-up colour of one channel (module docs) \[H].
 #[derive(Clone, Copy, Debug, Default)]
 struct Xfmr {
     flux: f64,

@@ -19,7 +19,7 @@
 //! | `EDI` | stereo | [`edison`] | On InMode OutMode StSpread LMFSpread Balance CntrDist Gain | 0 |
 //! | `SON` | dual (`Split(4)`) | [`maxer`] half | On LoCont Process Gain (A, then B) | 0 |
 //!
-//! **Aliasing.** The harmonic generators (`ENH`, `EXC`) run at 4x ([`Oversampler4x`]) with
+//! **Aliasing.** The harmonic generators (`ENH`, `EXC`) run at 4x ([`x32_dsp::Oversampler4x`]) with
 //! first-order antiderivative anti-aliasing ([`x32_dsp::shaper::Adaa1`]); their dry path is
 //! delayed by [`OS_LATENCY`] = 46 samples, the oversampler's 45.5-sample round trip plus a
 //! 2-sample (0.5 base sample) delay at 4x so the processed path lands on exactly 46 samples and
@@ -32,7 +32,7 @@
 //! `IMG` defaults (Balance, pans, shelf gain, OutGain 0), `EDI` On OFF (or the neutral defaults),
 //! `SON` On OFF. Entering / leaving the bypass cross-fades over [`BYPASS_FADE_S`].
 //!
-//! Every [I]/[H] constant is listed in the module docs and in the X041k Log (hardware items).
+//! Every \[I]/\[H] constant is listed in the module docs and in the X041k Log (hardware items).
 
 pub mod edison;
 pub mod enhancer;

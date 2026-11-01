@@ -29,15 +29,15 @@
 //! range parameter; a numerical floor of [`EXP_MAX_RANGE_DB`] is applied to the gain. `env`/`det` do not
 //! change the static curve.
 //!
-//! # Time constants ([I] = WING-Edit constants (T03C), not yet measured on an X32: X062)
+//! # Time constants (\[I] = WING-Edit constants (T03C), not yet measured on an X32: X062)
 //! - Detector: RMS one-pole tau 20 ms (COMP) / 2 ms (EXP); PEAK = instant attack, release tau 4.55 ms on |k|
 //!   (WING's PEAK constant; WING models it as a symmetric average, here a peak follower so `PEAK` reads sine
-//!   peaks, not the rectified mean) [I].
+//!   peaks, not the rectified mean) \[I].
 //! - LOG: one-pole with tau = attack / release (attack >= 0.5 ms). LIN: constant [`LIN_DB_PER_TIME`] dB per
-//!   attack/release time [I].
+//!   attack/release time \[I].
 //! - Hold: GR held for `hold` after the last attack-direction sample (0.02..2000 ms).
-//! - AUTO: programme-dependent dual release (WING constants, topology [I]); see [`AUTO_CHARGE_TAU_S`].
-//! - Make-up applies to the wet (compressed) path only, as on the WING [I].
+//! - AUTO: programme-dependent dual release (WING constants, topology \[I]); see [`AUTO_CHARGE_TAU_S`].
+//! - Make-up applies to the wet (compressed) path only, as on the WING \[I].
 //!
 //! # Real time
 //! No allocation anywhere (fixed-size state). [`Dynamics::set_param`] only stores; [`Dynamics::commit`] /
@@ -60,24 +60,24 @@ pub const RATIOS: [f32; 12] = [
 ];
 /// Knee width in dB per `knee` step: 1.2 bits x 6.0206 dB.
 pub const KNEE_DB_PER_STEP: f32 = 1.2 * DB_PER_BIT;
-/// COMP RMS detector time constant [I].
+/// COMP RMS detector time constant \[I].
 pub const RMS_TAU_S: f64 = 0.020;
-/// EXP RMS detector time constant [I].
+/// EXP RMS detector time constant \[I].
 pub const EXP_RMS_TAU_S: f64 = 0.002;
-/// PEAK detector release time constant on |k| (instant attack) [I].
+/// PEAK detector release time constant on |k| (instant attack) \[I].
 pub const PEAK_TAU_S: f64 = 0.004_553_7;
-/// `env = LIN`: attack and release move at a constant 16.64 bits (= this many dB) per att/rel time [I].
+/// `env = LIN`: attack and release move at a constant 16.64 bits (= this many dB) per att/rel time \[I].
 pub const LIN_DB_PER_TIME: f32 = 100.183;
-/// AUTO slow-stage charge time constant (RMS) [I].
+/// AUTO slow-stage charge time constant (RMS) \[I].
 pub const AUTO_CHARGE_TAU_S: f64 = 0.0603;
-/// AUTO slow-stage charge time constant (PEAK) [I].
+/// AUTO slow-stage charge time constant (PEAK) \[I].
 pub const AUTO_PEAK_CHARGE_TAU_S: f64 = 1.0 / 1.197;
-/// AUTO fast release [I].
+/// AUTO fast release \[I].
 pub const AUTO_FAST_REL_S: f64 = 1.0 / 21.24;
-/// AUTO PEAK fast attack [I].
+/// AUTO PEAK fast attack \[I].
 pub const AUTO_PEAK_ATT_S: f64 = 0.0054;
 /// AUTO slow release = `release * AUTO_SLOW_FACTOR`, clamped to `AUTO_SLOW_MIN_S..=AUTO_SLOW_MAX_S` (PEAK
-/// uses `AUTO_SLOW_MAX_S`) [I].
+/// uses `AUTO_SLOW_MAX_S`) \[I].
 pub const AUTO_SLOW_FACTOR: f64 = 4.0;
 /// See [`AUTO_SLOW_FACTOR`].
 pub const AUTO_SLOW_MIN_S: f64 = 0.3;
@@ -85,7 +85,7 @@ pub const AUTO_SLOW_MIN_S: f64 = 0.3;
 pub const AUTO_SLOW_MAX_S: f64 = 6.05;
 /// Numerical floor of the expander's gain (the X32 EXP has no range parameter).
 pub const EXP_MAX_RANGE_DB: f32 = 144.0;
-/// Minimum attack time used by the envelope (attack 0 ms = 0.5 ms one-pole) [I].
+/// Minimum attack time used by the envelope (attack 0 ms = 0.5 ms one-pole) \[I].
 pub const MIN_ATTACK_S: f64 = 0.0005;
 /// De-zipper ramp for `on`, `mix` and `mgain` changes.
 pub const PARAM_RAMP_S: f64 = 0.005;

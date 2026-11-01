@@ -13,16 +13,16 @@
 //!   changes.
 //! * Cutoff `= Base * 2^(EnvMod * 6 oct * env + Depth * 5 oct * w)`, `w` the unipolar LFO shape
 //!   (TRI/SIN/SAW/SAW-/RMP (= u^2)/SQU/RND = sample & hold per cycle), `env` the attack/release
-//!   follower of `max(|L|, |R|)` normalised to 1.0 at -6 dBFS [I]. Updated every 8 samples
+//!   follower of `max(|L|, |R|)` normalised to 1.0 at -6 dBFS \[I]. Updated every 8 samples
 //!   (1.5 ms smoothing), integrator gain interpolated per sample.
 //! * `Reso` -> damping `k = 2 (1 - r)^1.7 - 0.03 r^16` (`r` = Reso/100): Q 0.5 at 0 %, ~4 at the
-//!   default 70 %, ~30 at 90 %, and **self-oscillation** from ~95 % (k < 0) [I]. A nonlinear damping
+//!   default 70 %, ~30 at 90 %, and **self-oscillation** from ~95 % (k < 0) \[I]. A nonlinear damping
 //!   term `KNL * band^2` (analog-style resonance compression) bounds the oscillation (~0.4 peak) and
 //!   keeps high-level resonant peaks finite.
 //! * `Drive` 0..100 % -> up to +24 dB into a soft clipper before the filter, partially
-//!   level-compensated (`/ sqrt(gain)`) [I].
+//!   level-compensated (`/ sqrt(gain)`) \[I].
 //! * `SideChain` ON: only L is filtered and sent to both outputs; the envelope follows the R input
-//!   (models.md 8.5 [M]).
+//!   (models.md 8.5 \[M]).
 //! * `Mix` dry/wet; `Mix` 0 is bit-exact dry.
 
 use core::f32::consts::{LN_2, PI};
@@ -53,23 +53,23 @@ pub mod pos {
     pub const SIDE_CHAIN: u16 = 13;
 }
 
-/// `EnvMod` 100 % at full envelope sweeps the cutoff this many octaves [I].
+/// `EnvMod` 100 % at full envelope sweeps the cutoff this many octaves \[I].
 pub const ENV_OCT: f32 = 6.0;
-/// `Depth` 100 % sweeps the cutoff up to this many octaves above `Base` [I].
+/// `Depth` 100 % sweeps the cutoff up to this many octaves above `Base` \[I].
 pub const LFO_OCT: f32 = 5.0;
-/// Maximum `Drive` gain (dB) into the soft clipper [I].
+/// Maximum `Drive` gain (dB) into the soft clipper \[I].
 pub const DRIVE_DB: f32 = 24.0;
-/// Envelope level (linear peak) that counts as full envelope (-6 dBFS) [I].
+/// Envelope level (linear peak) that counts as full envelope (-6 dBFS) \[I].
 pub const ENV_REF: f32 = 0.5;
 /// Nonlinear damping coefficient (resonance compression, bounds self-oscillation).
 pub const KNL: f32 = 0.2;
 /// Smallest damping used to scale the band-pass tap (the BP output stays audible when the
-/// filter self-oscillates; +3 dB at 90 % `Reso`) [I].
+/// filter self-oscillates; +3 dB at 90 % `Reso`) \[I].
 pub const BP_FLOOR: f32 = 0.05;
 /// Control period (samples) of the cutoff computation.
 const CR: u32 = 8;
 
-/// Damping `k = 1/Q` for `Reso` 0..100 % (negative = self-oscillating) [I].
+/// Damping `k = 1/Q` for `Reso` 0..100 % (negative = self-oscillating) \[I].
 pub fn damping(reso_pct: f32) -> f32 {
     let r = reso_pct.clamp(0.0, 100.0) * 0.01;
     2.0 * (1.0 - r).powf(1.7) - 0.03 * r.powi(16)

@@ -7,10 +7,10 @@
 //!
 //! Gain per side `g = 1 - depth * (1 - w)`, `w` = unipolar skewed triangle of the LFO phase
 //! (`Wave` -50 = falling saw, 0 = triangle, +50 = rising saw: `duty = 0.5 + Wave/100`; models.md
-//! calls the axis "triangle <-> square", [I]), the right LFO offset by `Phase` (0 = tremolo,
+//! calls the axis "triangle <-> square", \[I]), the right LFO offset by `Phase` (0 = tremolo,
 //! 180 = auto-pan: the two gains sum to `2 - depth`). The attack / hold / release envelope of
 //! `max(|L|, |R|)` (full at -6 dBFS) speeds the LFO up (`EnvSpd`: up to 4x at full envelope) and
-//! scales the depth (`EnvDepth` 100 %: depth follows the envelope) [I]. Gains glide over 1 ms
+//! scales the depth (`EnvDepth` 100 %: depth follows the envelope) \[I]. Gains glide over 1 ms
 //! (no zipper on the square-ish shapes), depth over 20 ms. `Depth` 0 is bit-exact dry.
 
 use x32_dsp::detector::AhrEnvelope;
@@ -32,9 +32,9 @@ pub mod pos {
     pub const RELEASE: u16 = 8;
 }
 
-/// `EnvSpd` 100 % at full envelope multiplies the LFO rate by `1 + ENV_SPEED` [I].
+/// `EnvSpd` 100 % at full envelope multiplies the LFO rate by `1 + ENV_SPEED` \[I].
 pub const ENV_SPEED: f32 = 3.0;
-/// Envelope level (linear peak) that counts as full envelope (-6 dBFS) [I].
+/// Envelope level (linear peak) that counts as full envelope (-6 dBFS) \[I].
 pub const ENV_REF: f32 = 0.5;
 /// Gain glide (s).
 const GAIN_GLIDE_S: f64 = 0.001;

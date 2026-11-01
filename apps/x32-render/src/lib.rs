@@ -1,6 +1,6 @@
 //! Offline renderer (X050): multitrack WAVs (or a REAPER project's tracks) + an X32 `.scn` ->
 //! any X32 output taps as WAV files, faster than real time and bit-identical to the `x32-sim`
-//! daemon (the same console construction, [`x32_sim::session`]; see [`render`]).
+//! daemon (the same console construction, [`x32_sim::session`]; see [`mod@render`]).
 //!
 //! Forked from wing-simulator `apps/wing-render` @ 957b406 (WAV I/O, input plans, REAPER
 //! import, render loop, report).
@@ -8,9 +8,11 @@
 //! * [`inputs`]: input files -> card in 1..32 (file order / track numbers / `--map`), the
 //!   streaming reader with sample-rate conversion.
 //! * [`rpp`]: read-only REAPER `.RPP` import (track order or hardware outputs -> card inputs).
-//! * [`taps`]: output taps (`mainlr`, `bus/01-02`, `cr`, `card/1-32`, ...).
-//! * [`render`]: the render pipeline (input / engine / output stages) and its report.
-//! * [`wav`]: dependency-free WAV reader / writer (float, 24-bit, RF64).
+//! * [`taps`]: output taps (`mainlr`, `bus/01-02`, `cr`, `card/1-32`, ...), shared with the
+//!   daemon's recorder (re-exported from [`x32_sim::taps`], X051).
+//! * [`mod@render`]: the render pipeline (input / engine / output stages) and its report.
+//! * [`wav`]: dependency-free WAV reader / writer (float, 24-bit, RF64; re-exported from
+//!   [`x32_sim::wav`], shared with the daemon's recorder, X051).
 //! * [`report_json`]: the JSON render report (`--report`).
 //! * [`verify`]: the hardware verification kit (X062, `x32-verify`): stimulus, scenes, REAPER
 //!   session, analysis and parameter fitting against recordings from a real X32.
@@ -18,9 +20,8 @@
 pub mod inputs;
 pub mod render;
 pub mod rpp;
-pub mod taps;
 pub mod verify;
-pub mod wav;
+pub use x32_sim::{taps, wav};
 
 use serde_json::{json, Value};
 

@@ -138,9 +138,9 @@ final class AppModel {
 
     // MARK: scenes and show
 
-    /// Open a `.scn`: while stopped it is used at the next start; while running the daemon is
-    /// restarted with `--scene` (x32-sim has no scene-file load command; the console state is
-    /// autosaved, then the file is recalled on top of it).
+    /// Open a `.scn`: while stopped it is used at the next start; while running it is recalled
+    /// into the live console with the daemon's `scene-load` command (X063; routing follows at once,
+    /// the result is autosaved). A daemon too old for `scene-load` is restarted with `--scene`.
     func openScene() {
         guard let url = Self.chooseScene(title: "Open Scene") else { return }
         guard isRunning else {
@@ -148,6 +148,27 @@ final class AppModel {
             report("\(url.lastPathComponent) will be loaded when x32-sim starts.")
             return
         }
+        busy = true
+        report("Loading \(url.lastPathComponent)…")
+        let client = client
+        Task {
+            do {
+                report(try await client.request(SceneCommand.load(url)))
+                busy = false
+                refresh()
+            } catch {
+                busy = false
+                if SceneCommand.isUnsupported(error) {
+                    restart(scene: url)
+                } else {
+                    report("Loading \(url.lastPathComponent) failed: \(error)", error: true)
+                }
+            }
+        }
+    }
+
+    /// Restart the daemon with `--scene` (fallback for daemons without `scene-load`).
+    private func restart(scene url: URL) {
         let wasExternal = !startedHere
         let paths = paths
         perform("Restarting x32-sim with \(url.lastPathComponent)") { client in
@@ -313,6 +334,82 @@ final class AppModel {
         perform(what) { client in
             try await client.request(line)
         }
+    }
+
+    // MARK: recording (X051)
+
+    /// The daemon's recorder state (nil while stopped or from an older daemon).
+    var record: RecordReport? { status?.record }
+    /// Taps ticked in the selector (`RecordTapChoice.presets` ids).
+    var recordTaps: Set<String> = ["mainlr"]
+    /// Extra taps typed by the user (`ch/1-4 aux/1-2`).
+    var recordCustom = ""
+    var recordFormat: RecordFormat = .s24
+
+    func recordStart() {
+        guard let line = RecordCommand.start(selected: recordTaps, custom: recordCustom,
+                                             format: recordFormat) else {
+            report("Select at least one tap to record.", error: true)
+            return
+        }
+        perform("Recording") { client in
+            try await client.request(line)
+        }
+    }
+
+    func recordStop() {
+        perform("Stopping the recording") { client in
+            try await client.request(RecordCommand.stop)
+        }
+    }
+
+    func recordPause(_ on: Bool) {
+        perform(on ? "Pausing" : "Resuming") { client in
+            try await client.request(on ? RecordCommand.pause : RecordCommand.resume)
+        }
+    }
+
+    /// Show the current recording's folder, else `<state-dir>/recordings`.
+    func revealRecordings() {
+        let dir = record?.folder ?? paths.stateDir.appending(path: "recordings", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        NSWorkspace.shared.activateFileViewerSelecting([dir])
+    }
+
+    // MARK: loudness + reference (X056)
+
+    /// The daemon's loudness meter (nil while stopped or from an older daemon).
+    var loudness: LoudnessReport? { status?.loudness }
+
+    func loudnessReset() {
+        abRequest("Loudness reset", LoudnessCommand.reset)
+    }
+
+    func loudnessSource(_ tap: String) {
+        abRequest("Loudness source \(tap)", LoudnessCommand.source(tap))
+    }
+
+    /// Choose a WAV and load it as the reference track (decoded by the daemon).
+    func referenceLoad() {
+        NSApp.activate(ignoringOtherApps: true)
+        let p = NSOpenPanel()
+        p.title = "Load Reference Track (WAV)"
+        p.allowedContentTypes = ["wav", "wave", "bwf"].compactMap { UTType(filenameExtension: $0) }
+        p.allowsOtherFileTypes = true
+        guard p.runModal() == .OK, let url = p.url else { return }
+        abRequest("Loading \(url.lastPathComponent)", ReferenceCommand.load(url))
+    }
+
+    func referenceOn(_ on: Bool) {
+        abRequest("Reference \(on ? "on" : "off")", ReferenceCommand.on(on))
+    }
+
+    func referenceMatch(_ on: Bool) {
+        abRequest("Loudness match \(on ? "on" : "off")", ReferenceCommand.match(on))
+    }
+
+    func referenceUnload() {
+        abRequest("Unloading the reference", ReferenceCommand.unload)
     }
 
     // MARK: routing

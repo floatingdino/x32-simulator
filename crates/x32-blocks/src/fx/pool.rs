@@ -92,6 +92,8 @@ pub struct ArenaStorage {
     own: Box<[f32]>,
     shared: Option<SlotArena>,
     len: usize,
+    /// Start of this storage inside the shared arena ([`ArenaStorage::attach_at`]).
+    off: usize,
     id: u64,
 }
 
@@ -111,6 +113,7 @@ impl ArenaStorage {
             own: vec![0.0; len].into_boxed_slice(),
             shared: None,
             len,
+            off: 0,
             id: NEXT_ID.fetch_add(1, Relaxed),
         }
     }
@@ -139,10 +142,31 @@ impl ArenaStorage {
     /// [`ArenaStorage::clear`]) at the same time: the FX rack guarantees it by running one type per
     /// slot (module docs).
     pub unsafe fn attach(&mut self, arena: SlotArena) {
-        if arena.len() >= self.len && self.len > 0 {
+        // SAFETY: forwarded contract.
+        unsafe { self.attach_at(arena, 0) }
+    }
+
+    /// As [`ArenaStorage::attach`], at samples `offset..offset + len` of the arena (X041g: a model
+    /// made of several parts, each with its own storage, lays them out side by side in one arena;
+    /// the parts then share one owner id, [`ArenaStorage::share_owner`]). Ignored when the arena
+    /// is too small. Control thread (frees).
+    ///
+    /// # Safety
+    ///
+    /// As [`ArenaStorage::attach`].
+    pub unsafe fn attach_at(&mut self, arena: SlotArena, offset: usize) {
+        if self.len > 0 && arena.len() >= offset.saturating_add(self.len) {
             self.own = Box::new([]);
             self.shared = Some(arena);
+            self.off = offset;
         }
+    }
+
+    /// Claim the arena under `with`'s id from now on: the parts of one model then count as one
+    /// user ([`ArenaStorage::claim`] only reports a change of hands between models; the model
+    /// claims through one part and clears every part when it changed hands). Control thread.
+    pub fn share_owner(&mut self, with: &ArenaStorage) {
+        self.id = with.id;
     }
 
     /// Make this storage the arena's user. Returns true when the arena was used by another
@@ -167,7 +191,7 @@ impl ArenaStorage {
     pub fn slice(&mut self) -> &mut [f32] {
         match &self.shared {
             // SAFETY: `attach`'s contract: this storage is the arena's only user right now.
-            Some(a) => unsafe { &mut (&mut *a.inner.buf.get())[..self.len] },
+            Some(a) => unsafe { &mut (&mut *a.inner.buf.get())[self.off..self.off + self.len] },
             None => &mut self.own[..],
         }
     }
@@ -200,6 +224,32 @@ mod tests {
         b.clear();
         assert_eq!(b.slice(), &[0.0; 4]);
         assert!(a.claim());
+    }
+
+    #[test]
+    fn parts_side_by_side_share_one_owner() {
+        let mut a = ArenaStorage::new(4);
+        let mut b = ArenaStorage::new(3);
+        let mut other = ArenaStorage::new(8);
+        let arena = SlotArena::new(8);
+        b.share_owner(&a);
+        // SAFETY: the test uses one storage at a time.
+        unsafe {
+            a.attach_at(arena.clone(), 0);
+            b.attach_at(arena.clone(), 4);
+            other.attach(arena.clone());
+        }
+        assert!(a.claim(), "first use");
+        a.slice().fill(1.0);
+        b.slice().fill(2.0);
+        assert!(!b.claim(), "b is a part of the same user");
+        assert!(other.claim());
+        assert_eq!(other.slice(), &[1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 0.0]);
+        assert!(a.claim() && !b.claim(), "back to the two-part user");
+        let mut big = ArenaStorage::new(5);
+        // SAFETY: as above.
+        unsafe { big.attach_at(arena, 4) };
+        assert!(!big.is_shared(), "4 + 5 > 8: keeps its own memory");
     }
 
     #[test]

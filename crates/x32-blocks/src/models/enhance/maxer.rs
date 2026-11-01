@@ -9,8 +9,8 @@
 //! at `LoCont = Process = 0` the section is an **all-pass** (the BBE phase realignment: the low
 //! band is delayed relative to the highs, see [`group_delay_s`]); `Process` raises `b2` (HF boost,
 //! about +10.8 dB at Nyquist at 10), `LoCont` scales the `s1 s2` numerator term (LF contour,
-//! +18 dB at DC at 10). X32 knobs 0..10 = WING's 0..100 % [I]. Like WING's MAX the section is
-//! linear: the 482i's level-dependent (VCA) HF processing is not modelled [H] (hardware item).
+//! +18 dB at DC at 10). X32 knobs 0..10 = WING's 0..100 % \[I]. Like WING's MAX the section is
+//! linear: the 482i's level-dependent (VCA) HF processing is not modelled \[H] (hardware item).
 //!
 //! The coefficients ramp linearly over [`RAMP_S`] after a change (stable between two stable sets);
 //! `Gain` glides; `On` cross-fades over [`super::BYPASS_FADE_S`] and OFF (settled) is bit-exact dry.

@@ -5,7 +5,7 @@
 //! Forked from wing-simulator wing-blocks @ 957b406: `models/comp_opto.rs` (`F670`, `LA`: feedback
 //! vari-mu / opto levelers, cascade ballistics, ADAA tube stage) and `models/comp_fet.rs` (`76LA`:
 //! 2x oversampled FET compressor with a 16x control path). The X32 knob scales are re-derived per
-//! type (each module documents its laws and what is [H] hypothesis vs measured X32 behaviour).
+//! type (each module documents its laws and what is \[H] hypothesis vs measured X32 behaviour).
 //!
 //! | type | positions (schema) | built as |
 //! |---|---|---|

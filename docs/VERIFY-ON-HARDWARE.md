@@ -61,7 +61,7 @@ Results block at the end of this file.
 Not in the kit (time-variant or no fitting stimulus yet), listen / measure by hand if needed: PHAS
 octave mapping, chorus / flanger swing, DIMC button table (X041e); FILT resonance / oscillation, ROTA
 acceleration / ratio, SUB ranges 200/400/800 Hz, PIT delay / gain (X041f); IMG / EDI laws (X041k); the
-combination FX D/RV, CR/R, FL/R, D/CR, D/FL, MODD (X041g, in progress); the 6 slot-insert variants of
+combination FX D/RV, CR/R, FL/R, D/CR, D/FL, MODD (X041g; their reverb / delay parts can be checked like 21 / 22 by adding a scene); the 6 slot-insert variants of
 split-stereo inserts (+64 samples, X040).
 
 ## Priority 3: manual checks (console UI / OSC)
@@ -78,6 +78,7 @@ split-stereo inserts (+64 samples, X040).
 | 34 | M | Meters | RTA peak hold / decay law; `/meters/10` and `/meters/14` per-FX word layouts; per-type meter words | subscribe with OSC (`/meters ,si /meters/10 0`) during the kit's steps section and compare with `x32-sim` | X039, X040, X041a-l |
 | 35 | M | FX solo | Solo of inserted FX (FX 5-8 node outputs, monitor per-slot source) is not built | solo an FX return with an insert FX | X040 |
 | 36 | M | Dynamics | Auto mode, LIN/LOG shapes: also visible on the GR meter (`/meters/2`) | as 34 | X034 |
+| 37 | M | FX rack | An insert's type switch crossfades through the dry signal (can be louder than wet-only types on either side); does the X32 mute the slot on a type change instead? | insert a reverb on a channel with a steady tone, switch types, record the card return | X041g |
 
 ## Scenes and the assumptions they test
 

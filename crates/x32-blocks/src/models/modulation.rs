@@ -38,7 +38,7 @@
 //! [`ModDelayCore`] (chorus / flanger engine with its own [`ModDelaySettings`], no parameter
 //! bank) is public so the combination effects (X041g: CR/R, FL/R, D/CR, D/FL, MODD) can reuse it.
 //!
-//! Inferred behaviour ([I], no hardware capture yet; verify with tools/verify-hardware, X062):
+//! Inferred behaviour (\[I], no hardware capture yet; verify with tools/verify-hardware, X062):
 //! * Width is the delay swing in % of the delay (CRS +/-50 % at 100, FLNG +/-90 % at 100: WING's
 //!   laws); CRS Wave 0 = triangle, 100 = sine; FLNG uses a triangle. Phase offsets the R LFO.
 //!   Spread cross-mixes the wet sides (0 = mono wet, 100 = full stereo). LoCut / HiCut are 12 dB/oct
@@ -78,7 +78,7 @@ pub const DELAY_GLIDE_S: f64 = 0.05;
 /// Wet fade-in after a reset (s): the empty delay line would otherwise start the wet signal with a
 /// step one delay after a type switch.
 pub const ONSET_S: f64 = 0.05;
-/// Envelope level (linear peak) that counts as full envelope (-6 dBFS) [I].
+/// Envelope level (linear peak) that counts as full envelope (-6 dBFS) \[I].
 pub const ENV_REF: f32 = 0.5;
 
 /// Registry entry of `CRS`.
@@ -186,9 +186,9 @@ impl ModKind {
     }
 }
 
-/// Chorus sweep: delay = base * (1 + CHORUS_SWING * width * lfo) [I].
+/// Chorus sweep: delay = base * (1 + CHORUS_SWING * width * lfo) \[I].
 pub const CHORUS_SWING: f32 = 0.5;
-/// Flanger sweep: delay = base * (1 + FLANGE_SWING * width * lfo) [I].
+/// Flanger sweep: delay = base * (1 + FLANGE_SWING * width * lfo) \[I].
 pub const FLANGE_SWING: f32 = 0.9;
 /// Largest flanger loop gain (Feed +/-90 %).
 pub const MAX_FEED: f32 = 0.9;
@@ -616,13 +616,13 @@ pub mod phas {
     pub const RELEASE: u16 = 11;
 }
 
-/// Break frequency at Base 0 (Hz) [I].
+/// Break frequency at Base 0 (Hz) \[I].
 pub const PHASER_F_MIN: f32 = 50.0;
-/// Octaves spanned by Base 0..50 [I].
+/// Octaves spanned by Base 0..50 \[I].
 pub const PHASER_BASE_OCT: f32 = 6.0;
-/// Octaves of LFO sweep at Depth 100 % [I].
+/// Octaves of LFO sweep at Depth 100 % \[I].
 pub const PHASER_SWEEP_OCT: f32 = 5.0;
-/// Octaves of envelope shift at EnvMod +/-100 % and full envelope [I].
+/// Octaves of envelope shift at EnvMod +/-100 % and full envelope \[I].
 pub const PHASER_ENV_OCT: f32 = 5.0;
 /// Most allpass stages.
 pub const PHASER_MAX_STAGES: usize = 12;
@@ -869,7 +869,7 @@ pub mod dimc {
     pub const SW4: u16 = 6;
 }
 
-/// Per button: (LFO rate Hz, delay swing ms peak) [I] (WING DIMCRS table, SDD-320 modes 1-4).
+/// Per button: (LFO rate Hz, delay swing ms peak) \[I] (WING DIMCRS table, SDD-320 modes 1-4).
 pub const DIM_BUTTONS: [(f32, f32); 4] = [(0.25, 0.4), (0.25, 0.7), (0.25, 1.0), (0.5, 1.2)];
 /// BBD centre delay (ms).
 pub const DIM_BASE_MS: f32 = 5.0;
@@ -881,7 +881,7 @@ pub const DIM_BBD_HZ: f64 = 10_000.0;
 pub const DIM_WET: f32 = 0.5;
 
 /// Effective (LFO rate Hz, swing ms) of the pressed buttons, `None` when none is pressed
-/// (bypass): the fastest rate and the summed swing, capped at [`DIM_MAX_SWING_MS`] [I].
+/// (bypass): the fastest rate and the summed swing, capped at [`DIM_MAX_SWING_MS`] \[I].
 pub fn dim_modulation(sw: [bool; 4]) -> Option<(f32, f32)> {
     let mut rate = 0.0f32;
     let mut swing = 0.0f32;

@@ -1,8 +1,8 @@
-//! `AMBI` (Ambience, Lexicon 480L ambience [M]): a short, dense early-reflection field with a controllable
+//! `AMBI` (Ambience, Lexicon 480L ambience \[M]): a short, dense early-reflection field with a controllable
 //! tail, to add space without an audible reverb. 8-line FDN with short lines; the ER field is front-loaded
 //! and always present, TailGain scales the FDN tail. Forked from WING `AMBI` (`fx_reverb/ambi.rs` @ 957b406).
 //!
-//! | pos | name | range | mapping [I] |
+//! | pos | name | range | mapping \[I] |
 //! |---|---|---|---|
 //! | 0 | PreDelay | 0..200 ms | pre-delay |
 //! | 1 | Decay | 0.2..7.3 s | mid T60 (no bass multiplier: LF = mid) |

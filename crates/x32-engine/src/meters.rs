@@ -14,6 +14,7 @@
 //!   ParamPipeline::publish_telemetry: gate / dyn GR, GATE_STATE ─ store ─▶   x32_proto BankMeters
 //!   FX sends, FX meter words, automix ─ telemetry ─ store / fetch_max ─▶       (+ RTA analyser)
 //!   RtaPorts::capture: the RTA source's block ─▶ RtaFeed ring ─────────────────▶
+//!   LoudnessPorts::capture: the loudness tap (X056) ─▶ LoudnessFeed ring ─────▶   x32-sim loudness thread
 //! ```
 //!
 //! * **What is measured**: the absolute block peak ([`abs_max`]), folded into the cell with an
@@ -29,7 +30,7 @@
 //!   (smaller gain wins), so a gate may report either or both without the two fighting.
 //! * **FX meter words** ([`FxMeterWords`], X039 interface for X040/X041): each FX slot owns
 //!   [`FX10_WORDS`] words of `/meters/10` and [`FX14_WORDS`] of `/meters/14` (the banks' 32 / 80
-//!   words split evenly over 8 slots [L]: the per-type layouts are an open question, protocol.md
+//!   words split evenly over 8 slots \[L]: the per-type layouts are an open question, protocol.md
 //!   12.6), plus its `/meters/9` send / return levels. Models write protocol units (levels and
 //!   gains linear, 1.0 = 0 dBFS / no reduction) through [`crate::strip::StripBlock::fx_meters`]
 //!   (called on FX nodes every telemetry poll) or, for an FX running as a strip insert,
@@ -58,6 +59,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 
 use crate::graph::Port;
+use crate::loudness::{LoudnessFeed, LoudnessPorts};
+use crate::record::RecordFeed;
 use crate::rta::{RtaFeed, RtaPorts};
 use crate::sched::Engine;
 use crate::strip::tap;
@@ -116,9 +119,9 @@ pub const INPUTS: usize = CARD_CHANNELS + AUX_INS;
 pub const MISC: usize = 3;
 /// Miscellaneous source cell offsets (relative to [`MISC_BASE`]).
 pub mod misc {
-    /// Talkback microphone, internal (`/meters/11` talk A) [L].
+    /// Talkback microphone, internal (`/meters/11` talk A) \[L].
     pub const TALK_A: usize = 0;
-    /// Talkback microphone, external (`/meters/11` talk B) [L].
+    /// Talkback microphone, external (`/meters/11` talk B) \[L].
     pub const TALK_B: usize = 1;
     /// Oscillator (the generator's oscillator output, X038).
     pub const OSC: usize = 2;
@@ -129,9 +132,9 @@ pub const OUTPUTS: usize = LOCAL_OUTS + AUX_OUTS + CARD_CHANNELS + 16 + 2 + 2 + 
 pub const FX_SLOTS: usize = crate::topology::FX_SLOTS;
 /// Cells per FX slot ([`fx_word`]).
 pub const FX_WORDS: usize = 4;
-/// `/meters/10` words per FX slot (32 / 8) [L].
+/// `/meters/10` words per FX slot (32 / 8) \[L].
 pub const FX10_WORDS: usize = 4;
-/// `/meters/14` words per FX slot (80 / 8) [L].
+/// `/meters/14` words per FX slot (80 / 8) \[L].
 pub const FX14_WORDS: usize = 10;
 /// FX-type-specific cells per FX slot.
 pub const FX_SPEC_WORDS: usize = FX10_WORDS + FX14_WORDS;
@@ -265,6 +268,8 @@ pub struct LevelBank {
     attached: AtomicBool,
     cycles: AtomicU64,
     rta: RtaFeed,
+    record: RecordFeed,
+    loudness: LoudnessFeed,
 }
 
 impl Default for LevelBank {
@@ -291,12 +296,24 @@ impl LevelBank {
             attached: AtomicBool::new(false),
             cycles: AtomicU64::new(0),
             rta: RtaFeed::default(),
+            record: RecordFeed::default(),
+            loudness: LoudnessFeed::default(),
         }
     }
 
     /// The RTA capture ring of the console feeding this bank ([`crate::rta`]).
     pub fn rta(&self) -> &RtaFeed {
         &self.rta
+    }
+
+    /// The record capture feed of the console feeding this bank ([`crate::record`], X051).
+    pub fn record(&self) -> &RecordFeed {
+        &self.record
+    }
+
+    /// The loudness capture ring of the console feeding this bank ([`crate::loudness`], X056).
+    pub fn loudness(&self) -> &LoudnessFeed {
+        &self.loudness
     }
 
     /// `Arc::new(LevelBank::new())`.
@@ -501,6 +518,7 @@ pub struct PortMeters {
     bank: Arc<LevelBank>,
     entries: Box<[(Port, [u32; 2])]>,
     rta: Option<RtaPorts>,
+    loudness: Option<LoudnessPorts>,
 }
 
 impl PortMeters {
@@ -520,12 +538,19 @@ impl PortMeters {
             bank,
             entries: out.into_boxed_slice(),
             rta: None,
+            loudness: None,
         }
     }
 
     /// Also capture the RTA source ([`crate::rta`]) into the bank's [`LevelBank::rta`] feed.
     pub fn with_rta(mut self, ports: RtaPorts) -> Self {
         self.rta = Some(ports);
+        self
+    }
+
+    /// Also capture the loudness tap ([`crate::loudness`], X056) into [`LevelBank::loudness`].
+    pub fn with_loudness(mut self, ports: LoudnessPorts) -> Self {
+        self.loudness = Some(ports);
         self
     }
 
@@ -609,7 +634,9 @@ impl PortMeters {
             e.push((Port::node(n, 0), fx_cell(k, fx_word::RTN_L)));
             e.push((Port::node(n, 1), fx_cell(k, fx_word::RTN_R)));
         }
-        Self::new(bank, e).with_rta(RtaPorts::for_console(t))
+        Self::new(bank, e)
+            .with_rta(RtaPorts::for_console(t))
+            .with_loudness(LoudnessPorts::for_console(t))
     }
 
     /// Ports measured per cycle.
@@ -640,6 +667,9 @@ impl PortMeters {
         }
         if let Some(r) = &self.rta {
             r.capture(&self.bank.rta, engine);
+        }
+        if let Some(l) = &self.loudness {
+            l.capture(&self.bank.loudness, engine);
         }
         self.bank.tick();
     }

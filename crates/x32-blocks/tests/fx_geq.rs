@@ -53,7 +53,7 @@ fn all_four_types_are_registered_with_their_law() {
 // ---- GEQ (STD) law -------------------------------------------------------------------------------
 
 /// The STD band is the analog RBJ-prototype bell with constant `Q = 4.32` (WING `fx_parchg_geq`
-/// through `hqpeq`'s `q / sqrt(G)`, [H] for X32): at a mid band the digital section follows the
+/// through `hqpeq`'s `q / sqrt(G)`, \[H] for X32): at a mid band the digital section follows the
 /// prototype within 0.05 dB over +-2 octaves at every gain, and its dB-midpoint edges sit exactly
 /// 1/6 octave either side of the centre (a 1/3-octave band) at every gain (constant Q).
 #[test]

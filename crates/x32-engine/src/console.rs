@@ -137,6 +137,9 @@ impl Console {
             .set_meters(bank.clone(), telemetry_strips(&self.topo));
         bank.set_attached(true);
         bank.rta().set_sample_rate(self.cfg.sample_rate);
+        bank.record()
+            .attach(self.cfg.sample_rate, self.cfg.block, &self.topo);
+        bank.loudness().set_sample_rate(self.cfg.sample_rate);
         self.meters = Some(PortMeters::for_console(bank, &self.topo));
     }
 
@@ -293,6 +296,8 @@ impl Console {
         }
         if let Some(m) = &self.meters {
             m.capture(&self.engine);
+            // X051: recordings (crate::record)
+            m.bank().record().capture(&self.engine, self.cfg.block);
         }
         for b in 0..BUSES {
             let p = Port::node(self.topo.buses[b], crate::strip::tap::POST);
@@ -341,6 +346,7 @@ impl Drop for Console {
         if let Some(m) = &self.meters {
             m.bank().set_attached(false);
             m.bank().rta().set_sample_rate(0);
+            m.bank().loudness().set_sample_rate(0);
         }
     }
 }

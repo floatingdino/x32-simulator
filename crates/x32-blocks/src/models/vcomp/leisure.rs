@@ -46,16 +46,16 @@ pub const SLOW_RELEASE_S: [f64; 2] = [
     COMPLETE_RELEASE_S[0] / (3.0 * core::f64::consts::LN_2),
     COMPLETE_RELEASE_S[1] / (3.0 * core::f64::consts::LN_2),
 ];
-/// Cell memory [H].
+/// Cell memory \[H].
 pub const MEM_FULL_GR_DB: f64 = 10.0;
 pub const MEM_CHARGE_S: f64 = 3.0;
 pub const MEM_DECAY_S: f64 = 30.0;
 /// COMP / LIMIT ratios.
 pub const COMP_RATIO: f64 = 3.0;
 pub const LIM_RATIO: f64 = 20.0;
-/// T4 soft knee width (dB) [H].
+/// T4 soft knee width (dB) \[H].
 pub const KNEE_DB: f64 = 10.0;
-/// EL panel persistence (mean-square averaging, s) [H].
+/// EL panel persistence (mean-square averaging, s) \[H].
 pub const EL_TAU_S: f64 = 0.005;
 /// Peak Reduction law (module docs).
 pub const THR_AT_FULL_DB: f64 = -37.5;

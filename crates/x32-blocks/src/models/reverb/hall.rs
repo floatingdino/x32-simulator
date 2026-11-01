@@ -1,8 +1,8 @@
-//! `HALL` (Hall Reverb, Lexicon 480L hall [M]): large, smooth algorithmic hall. 16-line FDN, long dense
+//! `HALL` (Hall Reverb, Lexicon 480L hall \[M]): large, smooth algorithmic hall. 16-line FDN, long dense
 //! build-up, gentle modulation. Forked from WING `HALL` (`fx_reverb/hall.rs` @ 957b406: same 11 controls
 //! plus the X32 `Level`).
 //!
-//! | pos | name | range | mapping [I] |
+//! | pos | name | range | mapping \[I] |
 //! |---|---|---|---|
 //! | 0 | PreDelay | 0..200 ms | pre-delay |
 //! | 1 | Decay | 0.2..5 s | mid T60 |

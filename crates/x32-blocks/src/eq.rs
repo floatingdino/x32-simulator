@@ -21,7 +21,7 @@
 //!   Q 0.8055 / 0.5219, low-pass Q 0.5219 / 0.8055: the Qs are swapped relative to a textbook phase-normalised
 //!   Bessel, exactly as X32-Edit computes them), LR24 (two Q 0.7071).
 //! - **Slot sharing**: a crossover type on band 1 (band 6) takes over band 2's (band 5's) biquad, so band 2
-//!   (band 5) is silent while it is set (X32-Edit does not draw it; [O] "band 2 / 5 then ignored"). This
+//!   (band 5) is silent while it is set (X32-Edit does not draw it; \[O] "band 2 / 5 then ignored"). This
 //!   applies to the 1-section types (BU6/BU12/BS12) too, as in X32-Edit; whether the console really mutes
 //!   band 2 then is a hardware check (X062).
 //!

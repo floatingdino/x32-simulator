@@ -3,7 +3,7 @@
 //! Console: [`x32_sim::session::standalone`], i.e. exactly what the `x32-sim` daemon builds for
 //! an audio session (power-on store, stereo-link mirroring, scene recall, routing with virtual
 //! soundcheck, the real X32 strip blocks, attach, [`x32_sim::session::WARM_UP_CYCLES`] silent
-//! cycles), then [`Console::cycle`] per engine block with card in 1..32 from the input plan
+//! cycles), then [`x32_engine::Console::cycle`] per engine block with card in 1..32 from the input plan
 //! instead of the driver ring. Nothing waits for a clock, so a render is faster than real time
 //! and bit-identical to what the daemon outputs for the same input from session start
 //! (`tests/live_equivalence.rs`). Engine worker threads do not change the result.

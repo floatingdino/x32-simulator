@@ -10,7 +10,7 @@
 //!   `mix::tests::fader_taper_is_the_x32_law`.
 //! * **Pan** ([`PAN_LAW`]): constant power, -3 dB at centre (`gL = cos t, gR = sin t, t = (p + 1)
 //!   pi/4`). Not documented by Behringer; chosen because (a) -3 dB centre is what X32 users
-//!   commonly report for LR pans (forum lore, unverified: [I]), (b) every linked pair in a console-written
+//!   commonly report for LR pans (forum lore, unverified: \[I]), (b) every linked pair in a console-written
 //!   scene stores odd = -100 / even = +100 (`fixtures/Rivers.scn`: `/ch/07/mix .. -100`,
 //!   `/ch/08/mix .. +100`, all `bus`, `auxin`, `fxrtn` pairs, and the sends `/ch/07/mix/01 .. -100`),
 //!   which with this law gives each side at exactly 0 dB on its own side (a stereo pair is
@@ -18,10 +18,10 @@
 //!   linked bus / matrix pairs (send pan). Verify with `tools/verify-hardware`: a -20 dBFS tone on
 //!   ch 1 panned C must read -23 dBFS on main L and R.
 //! * **Main LR balance** ([`MAIN_BALANCE_LAW`]): 0 dB at centre, the far side follows the
-//!   constant-power taper (a stereo master must be unity at centre) [I].
+//!   constant-power taper (a stereo master must be unity at centre) \[I].
 //! * **LCR** ([`lcr_gains`]): with `/config/mono/mode` LCR, a strip assigned to both LR and M/C
 //!   pans across L-C-R with constant power between neighbours: -100 = L only, 0 = C only, +100 =
-//!   R only, -50 = L and C at -3 dB [I]. The centre leg is then scaled by `mlevel`.
+//!   R only, -50 = L and C at -3 dB \[I]. The centre leg is then scaled by `mlevel`.
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, SQRT_2};
 
@@ -85,18 +85,18 @@ pub const MAIN_BALANCE_LAW: PanLaw = PanLaw::Balance;
 
 /// Stereo source (main LR) into an unlinked (mono) matrix: each side at this gain, i.e. `(L + R)
 /// / 2`, so a centred mono signal (each side at -3 dB) reaches the matrix at the level it reaches
-/// each LR side [I].
+/// each LR side \[I].
 pub const STEREO_TO_MONO: f32 = 0.5;
 
 /// Whether a `GRP` (subgroup) send applies its level: no, a subgroup send is an assignment
-/// (post-fader, post-pan at unity, `on` switches it) as on the WING [I] (signal-flow.md 7, open
+/// (post-fader, post-pan at unity, `on` switches it) as on the WING \[I] (signal-flow.md 7, open
 /// question 6). `fixtures/Rivers.scn` has the drum channels' GRP sends at `-oo`
 /// (`/ch/01/mix/13 ON -oo +0 GRP 0`) in a scene that uses bus 13/14 as the drum subgroup.
 pub const GRP_USES_LEVEL: bool = false;
 
 /// Whether the effective mute (strip mute, mute groups, DCA mute) also silences the strip's sends
 /// at every tap (`IN/LC` .. `PRE` included). On the X32 a muted channel drops out of the monitor
-/// (pre-fader) mixes too; only *outputs* offer an un-muted tap choice (`PRE` vs `PRE+M`) [W][I].
+/// (pre-fader) mixes too; only *outputs* offer an un-muted tap choice (`PRE` vs `PRE+M`) \[W]\[I].
 pub const SENDS_FOLLOW_MUTE: bool = true;
 
 /// Linear gain of a fader / send level in dB (`-oo` = [`x32_model::FADER_MIN_DB`] -> 0).

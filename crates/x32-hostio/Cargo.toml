@@ -17,3 +17,7 @@ criterion.workspace = true
 [[bench]]
 name = "resampler"
 harness = false
+
+[[bench]]
+name = "reference"
+harness = false

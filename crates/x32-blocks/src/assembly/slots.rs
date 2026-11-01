@@ -168,7 +168,7 @@ impl StripBlock for DynSlot {
     }
 }
 
-/// EQ slot: [`Eq`] (X033) behind the `layout::eq` numbering (`ON`, `BAND + 4 b + {type,f,g,q}`).
+/// EQ slot: [`Eq`](struct@Eq) (X033) behind the `layout::eq` numbering (`ON`, `BAND + 4 b + {type,f,g,q}`).
 pub struct EqSlot(pub Eq);
 
 impl EqSlot {

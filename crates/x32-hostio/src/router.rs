@@ -32,6 +32,7 @@ use x32_engine::Port;
 
 use crate::bridge::BridgeProducer;
 use crate::config::{Tap, TapChannel};
+use crate::reference::ReferencePlayer;
 
 /// The engine port carrying `t`, or `None` when the engine does not produce that output yet
 /// (the lane then plays silence).
@@ -56,6 +57,9 @@ pub fn resolve(topo: &Topology, t: TapChannel) -> Option<Port> {
 pub struct Feed {
     producer: BridgeProducer,
     ports: Box<[Option<Port>]>,
+    /// Per bridged channel: 1 / 2 = control-room or phones L / R (the lanes a reference track
+    /// replaces, X056), 0 = any other output.
+    monitor: Box<[u8]>,
 }
 
 impl Feed {
@@ -69,15 +73,28 @@ impl Feed {
             ports.len(),
             "one port per bridged channel"
         );
+        let monitor = vec![0; ports.len()].into_boxed_slice();
         Self {
             producer,
             ports: ports.into_boxed_slice(),
+            monitor,
         }
     }
 
     /// Feed whose channels carry the tap lanes `taps`, resolved against `topo`.
     pub fn for_taps(producer: BridgeProducer, topo: &Topology, taps: &[TapChannel]) -> Self {
-        Self::new(producer, taps.iter().map(|&t| resolve(topo, t)).collect())
+        let mut f = Self::new(producer, taps.iter().map(|&t| resolve(topo, t)).collect());
+        for (m, t) in f.monitor.iter_mut().zip(taps) {
+            if matches!(t.tap, Tap::ControlRoom | Tap::Phones) && (1..=2).contains(&t.lane) {
+                *m = t.lane as u8;
+            }
+        }
+        f
+    }
+
+    /// Per bridged channel: 1 / 2 = control-room or phones L / R, 0 = other.
+    pub fn monitor_lanes(&self) -> &[u8] {
+        &self.monitor
     }
 
     /// The bridge producer.
@@ -158,6 +175,7 @@ pub fn router(initial: FeedSet, max_block: usize) -> (RouterControl, HostRouter)
             applied,
             current: Box::new(initial),
             silence: vec![0.0; max_block.max(1)].into_boxed_slice(),
+            reference: None,
         },
     )
 }
@@ -208,9 +226,16 @@ pub struct HostRouter {
     applied: Arc<AtomicU64>,
     current: Box<FeedSet>,
     silence: Box<[f32]>,
+    reference: Option<ReferencePlayer>,
 }
 
 impl HostRouter {
+    /// Play a reference track on the control-room / phones lanes ([`crate::reference`], X056).
+    /// Control thread, before the router moves to the RT thread.
+    pub fn set_reference(&mut self, player: Option<ReferencePlayer>) {
+        self.reference = player;
+    }
+
     /// Adopt a newly published set, if any (call at the start of a burst, before the first
     /// [`push_block`](Self::push_block)). Returns whether the set changed. RT-safe: moves
     /// pointers only; if the previously retired set has not been collected yet the switch waits.
@@ -244,12 +269,21 @@ impl HostRouter {
         }
         let frames = frames.min(self.silence.len());
         let silence = &self.silence[..frames];
+        // reference A/B (X056): replaces the monitor on the cr / phones lanes only
+        let reference = self
+            .reference
+            .as_mut()
+            .and_then(|r| r.render(frames, &port))
+            .filter(|(l, r)| l.len() >= frames && r.len() >= frames);
         for f in self.current.feeds.iter_mut() {
-            let ports = &f.ports;
-            f.producer.push_with(frames, 0, |i| match ports[i] {
-                Some(p) => port(p),
-                None => silence,
-            });
+            let (ports, mon) = (&f.ports, &f.monitor);
+            f.producer
+                .push_with(frames, 0, |i| match (ports[i], mon[i], reference) {
+                    (Some(_), 1, Some((l, _))) => l,
+                    (Some(_), 2, Some((_, r))) => r,
+                    (Some(p), _, _) => port(p),
+                    (None, _, _) => silence,
+                });
         }
     }
 

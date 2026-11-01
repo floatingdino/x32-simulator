@@ -10,6 +10,10 @@ here: never edit or commit in that repo).
   Any test slower than ~10 s in dev must be `#[ignore = "slow: run with make check-full"]` with a sampled fast variant.
 - `make perf`: strict timing suite (`X32_PERF=1`, `perf_*` tests, exact FX CPU budgets); idle machine only.
 - `make bench`, `make fmt`, `make build`
+- `make doc`: rustdoc with `-D warnings` (CI). Write evidence markers in doc comments as `\[I]`, `\[H]`, ... (an
+  unescaped `[I]` is a broken intra-doc link).
+- `make dist`: release bundle `dist/X32Simulator-<version>/` (tools/dist/; never sudo). Releases: bump
+  `[workspace.package] version`, push tag `vX.Y.Z` (.github/workflows/release.yml). User docs: docs/user/index.md.
 - Toolchain: stable (rust-toolchain.toml); `target-cpu=apple-m1` on aarch64-apple-darwin.
 - Platforms: audio path (driver, x32-hostio CoreAudio, menu app) is macOS-only; everything else must build on Linux
   and Windows. Gate OS APIs with `cfg(target_os = "macos")`.

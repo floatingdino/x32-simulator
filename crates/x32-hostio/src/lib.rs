@@ -23,6 +23,8 @@
 //!   `aux/n`, `aes50a/n`, `aes50b/n`, `p16/n`, `cr`, `phones`) to device channels, TOML parsing.
 //! * [`router`](mod@router): tap -> engine port resolution and the RT-side feeding of every bridge, with
 //!   lock-free, allocation-free (RT side) hot reconfiguration.
+//! * [`mod@reference`] (X056): a reference track held in memory, looped, crossfaded in place of the
+//!   monitor on the `cr` / `phones` lanes only (RT side inside [`HostRouter::push_block`]).
 //! * [`coreaudio`] (macOS): device enumeration and [`coreaudio::HostOutput`], a HAL IO-proc
 //!   client with automatic reconnect and sample-rate / buffer-size change handling.
 //!
@@ -39,6 +41,7 @@ pub mod config;
 pub mod control;
 #[cfg(target_os = "macos")]
 pub mod coreaudio;
+pub mod reference;
 pub mod resampler;
 pub mod ring;
 pub mod router;
@@ -51,6 +54,7 @@ pub use config::{
     EXAMPLE_TOML,
 };
 pub use control::DriftConfig;
+pub use reference::{Clip, ReferenceControl, ReferenceDeck, ReferencePlayer};
 pub use resampler::{Resampler, ResamplerConfig};
 pub use router::{resolve, router, Feed, FeedSet, HostRouter, RouterControl};
 
