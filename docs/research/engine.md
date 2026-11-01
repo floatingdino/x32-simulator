@@ -27,6 +27,12 @@ Level-synchronous DAG execution: a node's level is 1 + the deepest of its inputs
 (`EngineConfig::spin`, 50 µs) then sleep on the counter (`os_sync_wait_on_address`); the driver never sleeps.
 Claim order is re-sorted every 64 cycles longest-measured-first (LPT). No allocation, locks or rayon on the path.
 
+X060: the daemon runs the scheduler with the **adaptive worker count** (`Engine::set_adaptive_workers`): every 64
+cycles the driver computes the level-schedule bound from the same node costs and lets only as many workers take
+part as keep it within 1.25x of the all-workers bound or under 5 % of the period; the others park on their own
+futex word. `--workers` is the pool size. The work-interval deadline is capped at 2.5 ms
+(`x32_sim::workgroup::interval_deadline_ns`). Measurements and the xrun analysis: `docs/perf.md`.
+
 ## X32 graph (`topology.rs`)
 
 | Level | Nodes | Inputs |
@@ -303,8 +309,7 @@ workers. Dummy-clock daemon (debug build, 7 workers): 1445 cycles, avg 7 % of th
 
 ## Open points
 
-- The ARCHITECTURE target (< 25 % of a cycle for the full scene with 8 FX) needs the real blocks (X060 perf suite).
-- At 7 workers paced p99 is worse than at 3-5 for light graphs (wake-up fan-out); X060 should pick the worker
-  count from the measured load (or cap at 4-5 for the placeholder-weight graph).
+- Done in X060 (`docs/perf.md`): the worst-case full scene with 8 FX runs at paced p99 6 % of the 48 kHz / 64
+  cycle (17.6 % serial); the worker count follows the measured load (adaptive, above).
 - Delay position in the channel chain is [I] in signal-flow.md (X031 decided). `GRP` send semantics: X036 chose
   unity post-fader (post-pan into linked pairs), `mix::law::GRP_USES_LEVEL` [I].

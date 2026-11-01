@@ -155,7 +155,8 @@ at a time and swaps after a complete fade-out (one arena suffices, no second one
 tells a model the arena changed hands, and it clears its state (the reverbs `reset`). Adopting it: `arena_len ->
 store.len()`, `attach_arena -> store.attach(a)`, `if store.claim() { reset }` then `store.slice()` in `process`.
 The six reverbs need 0.26-0.92 MB each at 48 kHz: 0.92 MB per FX 1-4 slot instead of 4.06 MB. X041d's delays
-still own their lines (follow-up: move `delay.rs`'s ring buffers into an `ArenaStorage`).
+(`DLY`, `3TAP`, `4TAP`) keep their lines in the arena too since X060 (3.5 MB each at 48 kHz; before,
+the three types carried 12.6 MB of their own per FX 1-4 slot).
 
 ### Meters, gain reduction, RTA
 

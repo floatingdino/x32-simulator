@@ -85,7 +85,7 @@ mod loudness;
 mod midi;
 mod osc;
 mod persist;
-mod workgroup;
+use x32_sim::workgroup;
 
 #[cfg(test)]
 mod audit;

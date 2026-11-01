@@ -36,10 +36,12 @@
 //! * Time changes crossfade the old read position into the new one over [`XFADE_S`] (no pitch
 //!   sweep, no click); a change during a fade starts when that fade ends. Gains, pans, mix and
 //!   feedback are one-pole smoothed ([`SMOOTH_S`]); filter coefficients change at commit.
-//! * Delay lines hold the whole parameter range (`3000 ms * 3 + 100 ms` per side) and are
-//!   allocated zeroed at construction (calloc: pages become resident only once written). `reset`
-//!   clears them in O(1): reads older than the last reset return 0 (`Line::filled`), so a rack
-//!   type switch never sweeps megabytes on the RT thread.
+//! * Delay lines hold the whole parameter range (`3000 ms * 3 + 100 ms` per side, 3.5 MB for
+//!   both at 48 kHz) in an [`ArenaStorage`]: own zeroed memory standalone, the FX slot's shared
+//!   arena in the rack (X060; before, each of the three types carried its own 4.2 MB in every
+//!   FX 1-4 slot). `reset` clears them in O(1): reads older than the last reset return 0
+//!   (`Line::filled`), so a rack type switch never sweeps megabytes on the RT thread; `process`
+//!   resets first when the arena changed hands (`ArenaStorage::claim`).
 //!
 //! Inferred behaviour (\[I], no hardware capture yet; verify with tools/verify-hardware):
 //! * Factors multiply TIME for the whole range (up to 9 s); X32 may clamp the product.
@@ -60,7 +62,7 @@
 use x32_dsp::biquad::{Biquad, Coeffs};
 use x32_dsp::smooth::one_pole_coeff;
 
-use crate::fx::{Build, FxModel, ModelEntry, ParamBank, TypeSpec};
+use crate::fx::{ArenaStorage, Build, FxModel, ModelEntry, ParamBank, SlotArena, TypeSpec};
 
 use core::f64::consts::FRAC_1_SQRT_2;
 
@@ -131,30 +133,21 @@ pub(crate) trait Ring {
     fn read(&self, d: usize) -> f32;
 }
 
-impl Ring for Line {
-    #[inline(always)]
-    fn read(&self, d: usize) -> f32 {
-        Line::read(self, d)
-    }
-}
-
-/// Power-of-two ring with an O(1) clear: samples written before the last [`Line::clear`] read
-/// as 0.
+/// Write cursor of one delay line whose samples live in the model's [`ArenaStorage`] (X060: the
+/// lines moved into the FX slot arena, `fx/pool.rs`). A ring of `len` samples with an O(1)
+/// clear: samples written before the last [`Line::clear`] read as 0.
 struct Line {
-    buf: Box<[f32]>,
-    mask: usize,
+    len: usize,
     w: usize,
-    /// Samples pushed since the last clear (saturates at the ring size).
+    /// Samples pushed since the last clear (saturates at `len`).
     filled: usize,
 }
 
 impl Line {
-    /// A line for delays `1..=max` samples (zeroed allocation, off the RT thread).
+    /// A line for delays `1..=max` samples (`max + 1` samples of storage).
     fn new(max: usize) -> Self {
-        let n = (max + 1).next_power_of_two();
         Self {
-            buf: vec![0.0f32; n].into_boxed_slice(),
-            mask: n - 1,
+            len: max + 1,
             w: 0,
             filled: 0,
         }
@@ -166,23 +159,50 @@ impl Line {
     }
 
     #[inline(always)]
-    fn push(&mut self, x: f32) {
-        self.w = (self.w + 1) & self.mask;
-        self.buf[self.w] = x;
-        if self.filled <= self.mask {
+    fn push(&mut self, buf: &mut [f32], x: f32) {
+        self.w += 1;
+        if self.w == self.len {
+            self.w = 0;
+        }
+        buf[self.w] = x;
+        if self.filled < self.len {
             self.filled += 1;
         }
     }
 
     /// The input `d >= 1` samples before the one about to be pushed.
     #[inline(always)]
-    fn read(&self, d: usize) -> f32 {
+    fn read(&self, buf: &[f32], d: usize) -> f32 {
         let k = d - 1;
         if k < self.filled {
-            self.buf[self.w.wrapping_sub(k) & self.mask]
+            let i = if self.w >= k {
+                self.w - k
+            } else {
+                self.w + self.len - k
+            };
+            buf[i]
         } else {
             0.0
         }
+    }
+
+    /// The line over its memory, for [`Head`].
+    #[inline(always)]
+    fn view<'a>(&'a self, buf: &'a [f32]) -> View<'a> {
+        View { buf, c: self }
+    }
+}
+
+/// A [`Line`] over its memory.
+struct View<'a> {
+    buf: &'a [f32],
+    c: &'a Line,
+}
+
+impl Ring for View<'_> {
+    #[inline(always)]
+    fn read(&self, d: usize) -> f32 {
+        self.c.read(self.buf, d)
     }
 }
 
@@ -406,6 +426,8 @@ pub struct StereoDelay {
     params: ParamBank,
     fs: f64,
     lines: [Line; 2],
+    /// Both lines' samples, `[L | R]` (in the slot arena once attached).
+    store: ArenaStorage,
     heads: [Head; 2],
     target: [usize; 2],
     xf_inc: f32,
@@ -425,6 +447,7 @@ impl StereoDelay {
             params: ParamBank::new(TypeSpec::by_token("DLY").expect("DLY type")),
             fs,
             lines: [Line::new(n), Line::new(n)],
+            store: ArenaStorage::new(2 * (n + 1)),
             heads: [Head::new(1); 2],
             target: [1; 2],
             xf_inc: (1.0 / (XFADE_S * fs).max(1.0)) as f32,
@@ -459,7 +482,7 @@ impl StereoDelay {
         self.params.take_dirty();
         let fs = self.fs;
         let (l, r) = self.delays_ms();
-        let max = self.lines[0].mask;
+        let max = self.lines[0].len - 1;
         self.target = [ms_to_samples(l, fs).min(max), ms_to_samples(r, fs).min(max)];
         let p = &self.params;
         self.mode = Mode::from_index(p.get(dly::MODE));
@@ -489,6 +512,7 @@ impl FxModel for StereoDelay {
         self.apply();
     }
     fn reset(&mut self) {
+        self.store.claim();
         for k in 0..2 {
             self.lines[k].clear();
             self.heads[k] = Head::new(self.target[k]);
@@ -500,9 +524,14 @@ impl FxModel for StereoDelay {
     }
 
     fn process(&mut self, l: &mut [f32], r: &mut [f32]) {
+        if self.store.claim() {
+            // the slot arena was used by another type since we last ran: start clean
+            self.reset();
+        }
         let (inc, c, mode) = (self.xf_inc, self.sm, self.mode);
         let [tl, tr] = self.target;
         let [line_l, line_r] = &mut self.lines;
+        let (buf_l, buf_r) = self.store.slice().split_at_mut(line_l.len);
         let [head_l, head_r] = &mut self.heads;
         let [in_l, in_r] = &mut self.in_cut;
         let [fb_l, fb_r] = &mut self.fb_cut;
@@ -515,8 +544,8 @@ impl FxModel for StereoDelay {
                 }
                 _ => (*xl, *xr),
             };
-            let yl = head_l.read(line_l, tl, inc);
-            let yr = head_r.read(line_r, tr, inc);
+            let yl = head_l.read(&line_l.view(buf_l), tl, inc);
+            let yr = head_r.read(&line_r.view(buf_r), tr, inc);
             let fl = fb_l.tick(yl);
             let fr = fb_r.tick(yr);
             let (gl, gr) = (feed_l.tick(c), feed_r.tick(c));
@@ -524,8 +553,8 @@ impl FxModel for StereoDelay {
                 Mode::Cross => (gl * fr, gr * fl),
                 _ => (gl * fl, gr * fr),
             };
-            line_l.push(in_l.tick(il) + pl);
-            line_r.push(in_r.tick(ir) + pr);
+            line_l.push(buf_l, in_l.tick(il) + pl);
+            line_r.push(buf_r, in_r.tick(ir) + pr);
             let m = self.mix.tick(c);
             *xl = *xl * (1.0 - m) + yl * m;
             *xr = *xr * (1.0 - m) + yr * m;
@@ -534,6 +563,15 @@ impl FxModel for StereoDelay {
             self.in_cut[k].flush();
             self.fb_cut[k].flush();
         }
+    }
+
+    fn arena_len(&self) -> usize {
+        self.store.len()
+    }
+
+    unsafe fn attach_arena(&mut self, arena: SlotArena) {
+        // SAFETY: forwarded contract (one user of the slot arena at a time).
+        unsafe { self.store.attach(arena) }
     }
 }
 
@@ -651,6 +689,8 @@ pub struct TapDelay {
     params: ParamBank,
     fs: f64,
     lines: [Line; 2],
+    /// Both lines' samples, `[L | R]` (in the slot arena once attached).
+    store: ArenaStorage,
     heads: [Head; MAX_TAPS],
     target: [usize; MAX_TAPS],
     /// Per tap (left, right) output gains.
@@ -683,6 +723,7 @@ impl TapDelay {
             params: ParamBank::new(TypeSpec::by_token(layout.token).expect("tap delay type")),
             fs,
             lines: [Line::new(n), Line::new(n)],
+            store: ArenaStorage::new(2 * (n + 1)),
             heads: [Head::new(1); MAX_TAPS],
             target: [1; MAX_TAPS],
             gains: [[Smooth::default(); 2]; MAX_TAPS],
@@ -719,7 +760,7 @@ impl TapDelay {
         let (lay, fs) = (self.layout, self.fs);
         let p = &self.params;
         let time = (p.get(lay.time) as f64).clamp(1.0, MAX_TIME_MS);
-        let max = self.lines[0].mask;
+        let max = self.lines[0].len - 1;
         let n = lay.taps.len();
         let spread = lay.spread.map(|s| p.get(s));
         for (k, tap) in lay.taps.iter().enumerate() {
@@ -752,6 +793,7 @@ impl TapDelay {
         let wet_on = self.gains[..N].iter().flatten().any(|g| !g.silent());
         let target = self.target;
         let [line_l, line_r] = &mut self.lines;
+        let (buf_l, buf_r) = self.store.slice().split_at_mut(line_l.len);
         let [cut_l, cut_r] = &mut self.cut;
         for (xl, xr) in l.iter_mut().zip(r.iter_mut()) {
             let (il, ir) = if mono {
@@ -762,13 +804,18 @@ impl TapDelay {
             };
             let mut taps = [(0.0f32, 0.0f32); N];
             for (k, t) in taps.iter_mut().enumerate() {
-                *t = self.heads[k].read_pair(line_l, line_r, target[k], inc);
+                *t = self.heads[k].read_pair(
+                    &line_l.view(buf_l),
+                    &line_r.view(buf_r),
+                    target[k],
+                    inc,
+                );
             }
             let g = self.fb.tick(c);
             let (bl, br) = taps[0];
             let (fl, fr) = if xfeed { (br, bl) } else { (bl, br) };
-            line_l.push(cut_l.tick(il + g * fl));
-            line_r.push(cut_r.tick(ir + g * fr));
+            line_l.push(buf_l, cut_l.tick(il + g * fl));
+            line_r.push(buf_r, cut_r.tick(ir + g * fr));
             let (dl, dr) = if dry { (*xl, *xr) } else { (0.0, 0.0) };
             if wet_on {
                 let (mut wl, mut wr) = (0.0f32, 0.0f32);
@@ -802,6 +849,7 @@ impl FxModel for TapDelay {
         self.apply();
     }
     fn reset(&mut self) {
+        self.store.claim();
         for line in &mut self.lines {
             line.clear();
         }
@@ -818,10 +866,23 @@ impl FxModel for TapDelay {
     }
 
     fn process(&mut self, l: &mut [f32], r: &mut [f32]) {
+        if self.store.claim() {
+            // the slot arena was used by another type since we last ran: start clean
+            self.reset();
+        }
         match self.taps() {
             3 => self.run::<3>(l, r),
             _ => self.run::<4>(l, r),
         }
+    }
+
+    fn arena_len(&self) -> usize {
+        self.store.len()
+    }
+
+    unsafe fn attach_arena(&mut self, arena: SlotArena) {
+        // SAFETY: forwarded contract (one user of the slot arena at a time).
+        unsafe { self.store.attach(arena) }
     }
 }
 
@@ -831,22 +892,57 @@ mod tests {
 
     #[test]
     fn line_reads_and_lazy_clear() {
-        let mut line = Line::new(8);
+        let mut line = Line::new(7);
+        let mut buf = vec![0.0f32; line.len];
         for i in 1..=5 {
-            line.push(i as f32);
+            line.push(&mut buf, i as f32);
         }
-        assert_eq!(line.read(1), 5.0);
-        assert_eq!(line.read(5), 1.0);
-        assert_eq!(line.read(6), 0.0, "never written");
+        assert_eq!(line.read(&buf, 1), 5.0);
+        assert_eq!(line.read(&buf, 5), 1.0);
+        assert_eq!(line.read(&buf, 6), 0.0, "never written");
         line.clear();
-        assert_eq!(line.read(1), 0.0, "cleared in O(1)");
-        line.push(9.0);
-        assert_eq!((line.read(1), line.read(2)), (9.0, 0.0));
+        assert_eq!(line.read(&buf, 1), 0.0, "cleared in O(1)");
+        line.push(&mut buf, 9.0);
+        assert_eq!((line.read(&buf, 1), line.read(&buf, 2)), (9.0, 0.0));
         // wraps: filled saturates at the ring size
         for i in 0..100 {
-            line.push(i as f32);
+            line.push(&mut buf, i as f32);
         }
-        assert_eq!(line.read(8), 92.0);
+        assert_eq!(line.read(&buf, 8), 92.0);
+    }
+
+    #[test]
+    fn lines_live_in_the_slot_arena() {
+        let mut d = StereoDelay::new(48_000.0);
+        let mut t = TapDelay::four(48_000.0);
+        let n = max_delay_samples(48_000.0) + 1;
+        assert_eq!((d.arena_len(), t.arena_len()), (2 * n, 2 * n));
+        let arena = SlotArena::new(2 * n);
+        // SAFETY: one model runs at a time in this test.
+        unsafe {
+            d.attach_arena(arena.clone());
+            t.attach_arena(arena.clone());
+        }
+        assert_eq!(arena.holders(), 3);
+        let run = |m: &mut dyn FxModel, x: f32| {
+            let mut peak = 0.0f32;
+            for _ in 0..400 {
+                let (mut l, mut r) = ([x; 64], [x; 64]);
+                m.process(&mut l, &mut r);
+                peak = l.iter().chain(&r).fold(peak, |p, v| p.max(v.abs()));
+            }
+            peak
+        };
+        d.set_param(dly::MIX, 100.0);
+        d.commit();
+        assert!(run(&mut d, 0.5) > 0.1, "DLY echoes through the arena");
+        // the tap delay fills the shared memory, then DLY must start clean on silence
+        assert!(run(&mut t, 0.5) > 0.1);
+        assert_eq!(
+            run(&mut d, 0.0),
+            0.0,
+            "arena changed hands: DLY reset itself"
+        );
     }
 
     #[test]

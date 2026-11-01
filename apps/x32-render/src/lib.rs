@@ -13,11 +13,14 @@
 //! * [`mod@render`]: the render pipeline (input / engine / output stages) and its report.
 //! * [`wav`]: dependency-free WAV reader / writer (float, 24-bit, RF64; re-exported from
 //!   [`x32_sim::wav`], shared with the daemon's recorder, X051).
+//! * [`perf`]: the X060 performance suite (worst-case scene, serial / hot / paced timing; the
+//!   `x32-perf` binary, `docs/perf.md`).
 //! * [`report_json`]: the JSON render report (`--report`).
 //! * [`verify`]: the hardware verification kit (X062, `x32-verify`): stimulus, scenes, REAPER
 //!   session, analysis and parameter fitting against recordings from a real X32.
 
 pub mod inputs;
+pub mod perf;
 pub mod render;
 pub mod rpp;
 pub mod verify;

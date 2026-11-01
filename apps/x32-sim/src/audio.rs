@@ -104,10 +104,15 @@ impl AudioOptions {
         rate: u32,
         wi: Option<&WorkInterval>,
     ) -> Result<Console, String> {
-        x32_sim::session::build_console(
+        let mut c = x32_sim::session::build_console(
             self.console_config(rate, wi),
             self.meters.as_ref().map(|m| m.0.clone()),
-        )
+        )?;
+        // X060: only as many workers take part as the measured load needs (`workers` is the
+        // pool size, the maximum); fewer RT threads per cycle = fewer wake-ups to lose
+        c.engine_mut()
+            .set_adaptive_workers(Some(x32_engine::AdaptiveWorkers::default()));
+        Ok(c)
     }
 
     fn console_config(&self, rate: u32, wi: Option<&WorkInterval>) -> ConsoleConfig {
@@ -203,7 +208,8 @@ pub fn rt_loop(
         let interval = membership.is_some()
             && wi.as_ref().is_some_and(|w| {
                 let t0 = x32_shm::clock::now_ticks();
-                w.start(t0, t0 + x32_shm::clock::ns_to_ticks(period_ns))
+                let dl = crate::workgroup::interval_deadline_ns(period_ns);
+                w.start(t0, t0 + x32_shm::clock::ns_to_ticks(dl))
             });
         router.poll();
         let n = service(&mut link, &mut console, &mut router);
@@ -417,13 +423,14 @@ impl DriverService {
                     let st = s.stats.snapshot();
                     log(&format!(
                         "audio: {} frames (+{}), cycle avg {:.1} us max {:.1} us, load {:.1}% \
-                         (peak {:.1}%), policy {}, workgroup {}; {}",
+                         (peak {:.1}%), workers {}, policy {}, workgroup {}; {}",
                         f,
                         f - self.last_frames,
                         st.avg_cycle_ns as f64 / 1e3,
                         st.max_cycle_ns as f64 / 1e3,
                         st.avg_load_pct(),
                         st.peak_load_pct(),
+                        s.stats.active_workers(),
                         s.shared.policy.load(Relaxed),
                         s.shared.joined.load(Relaxed),
                         hostio.status_line()

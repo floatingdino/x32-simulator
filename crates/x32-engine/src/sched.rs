@@ -25,6 +25,17 @@
 //! epoch (LPT list scheduling: a long node never starts last). Outputs are independent of the order
 //! ([`Engine::set_load_balancing`] turns it off).
 //!
+//! Adaptive worker count (X060, [`Engine::set_adaptive_workers`]): every `REBALANCE_CYCLES` the
+//! driver also estimates, from the same node costs, the level-schedule bound `sum over levels of
+//! max(longest node, level sum / threads)` for every thread count and lets only as many workers
+//! take part as needed to stay within [`AdaptiveWorkers::slack`] of the bound with all of them
+//! (or under [`AdaptiveWorkers::floor`] of the period, whichever is more). The others *park*:
+//! they sleep on their own futex word and are not woken by cycles. Fewer threads per cycle means
+//! fewer wake-ups and fewer threads that another real-time process can preempt while they hold a
+//! node the driver waits for: measured (docs/perf.md), 7 workers have a worse paced p99 than 3-5
+//! and, under real-time competition, 3x the p99 of 4. More workers are enabled at once, fewer
+//! only after [`AdaptiveWorkers::lower_after`] consecutive estimates.
+//!
 //! Nothing on this path allocates or takes locks.
 
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, Ordering::*};
@@ -109,6 +120,12 @@ impl<T> std::ops::Deref for Padded<T> {
 
 struct Shared {
     graph: Graph,
+    /// Workers with index below this take part in cycles; the others park (X060).
+    active: Padded<AtomicU32>,
+    /// Bumped for every event parked workers must react to (more workers, workgroup change,
+    /// shutdown); parked workers sleep on it.
+    park: Padded<AtomicU64>,
+    park_sleepers: Padded<AtomicU32>,
     epoch: Padded<AtomicU64>,
     /// Incremented for every event workers must react to (new cycle, workgroup change,
     /// shutdown); idle workers sleep on it.
@@ -143,6 +160,15 @@ impl Shared {
         self.bell.fetch_add(1, SeqCst);
         if self.bell_sleepers.load(SeqCst) > 0 {
             futex::wake_all(&self.bell);
+        }
+    }
+
+    /// Wake parked workers (call after the event's state change).
+    #[inline]
+    fn unpark(&self) {
+        self.park.fetch_add(1, SeqCst);
+        if self.park_sleepers.load(SeqCst) > 0 {
+            futex::wake_all(&self.park);
         }
     }
 
@@ -269,6 +295,19 @@ fn worker_main(shared: Arc<Shared>, idx: usize, rt_tc: Option<TimeConstraint>) {
                 membership = WorkgroupMembership::join(unsafe { RawWorkgroup::from_raw(p) }).ok();
             }
         }
+        if idx >= shared.active.load(Acquire) as usize {
+            // parked (X060): not needed for the current load; sleep until that changes
+            let g = shared.park.load(SeqCst);
+            if idx >= shared.active.load(SeqCst) as usize && !shared.shutdown.load(SeqCst) {
+                shared.wait(&shared.park, &shared.park_sleepers, true, || {
+                    shared.park.load(SeqCst) != g || shared.shutdown.load(SeqCst)
+                });
+            }
+            if shared.shutdown.load(SeqCst) {
+                break;
+            }
+            continue;
+        }
         shared.wait(&shared.bell, &shared.bell_sleepers, true, || {
             shared.bell.load(SeqCst) != bell || shared.shutdown.load(SeqCst)
         });
@@ -285,6 +324,32 @@ fn worker_main(shared: Arc<Shared>, idx: usize, rt_tc: Option<TimeConstraint>) {
     drop(membership);
 }
 
+/// Policy of the adaptive worker count ([`Engine::set_adaptive_workers`], X060).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AdaptiveWorkers {
+    /// Accept a level-schedule bound up to this factor above the one with every worker.
+    pub slack: f64,
+    /// ... or up to this fraction of the cycle period, whichever is larger (light graphs then
+    /// run on fewer threads, down to the driver alone).
+    pub floor: f64,
+    /// Lower the count only after this many consecutive estimates asked for fewer workers
+    /// (one estimate per `REBALANCE_CYCLES` = 64 cycles); raising is immediate.
+    pub lower_after: u32,
+}
+
+impl Default for AdaptiveWorkers {
+    /// Slack 1.25, floor 5 % of the period, lower after 8 estimates (~0.7 s at 48 kHz / 64).
+    /// Chosen from the X060 measurements (docs/perf.md): the worst-case scene runs on 4
+    /// workers (the paced-p99 optimum), Rivers.scn on 1.
+    fn default() -> Self {
+        Self {
+            slack: 1.25,
+            floor: 0.05,
+            lower_after: 8,
+        }
+    }
+}
+
 /// The realtime engine host: owns the graph, the worker pool and the statistics.
 pub struct Engine {
     shared: Arc<Shared>,
@@ -293,6 +358,12 @@ pub struct Engine {
     epoch: u64,
     /// Longest-processing-time-first claim order (see `Engine::set_load_balancing`).
     balance: bool,
+    /// Adaptive worker count policy (`None`: every worker takes part).
+    adaptive: Option<AdaptiveWorkers>,
+    /// Consecutive estimates asking for fewer workers.
+    lower_votes: u32,
+    /// Scratch: per level (sum, longest) node cost.
+    level_cost: Box<[(u64, u64)]>,
 }
 
 impl Engine {
@@ -304,6 +375,9 @@ impl Engine {
             .workgroup
             .map_or(std::ptr::null_mut(), |w| w.as_ptr());
         let shared = Arc::new(Shared {
+            active: Padded(AtomicU32::new(config.workers as u32)),
+            park: Padded(AtomicU64::new(0)),
+            park_sleepers: Padded(AtomicU32::new(0)),
             claim: (0..nl).map(|_| Padded(AtomicU64::new(0))).collect(),
             done: (0..nl).map(|_| Padded(AtomicU64::new(0))).collect(),
             graph,
@@ -332,12 +406,16 @@ impl Engine {
             .collect();
         let stats = Arc::new(Stats::default());
         stats.set_period_ns(period_ns);
+        stats.set_active_workers(config.workers);
         Self {
             shared,
             handles,
             stats,
             epoch: 0,
             balance: true,
+            adaptive: None,
+            lower_votes: 0,
+            level_cost: vec![(0, 0); nl].into_boxed_slice(),
         }
     }
 
@@ -414,6 +492,7 @@ impl Engine {
         self.shared.wg_ptr.store(p, Release);
         self.shared.wg_gen.fetch_add(1, Release);
         self.shared.ring();
+        self.shared.unpark();
     }
 
     /// Run one cycle on the calling thread plus the worker pool and record its duration.
@@ -423,12 +502,17 @@ impl Engine {
         let t0 = Instant::now();
         self.epoch += 1;
         let ep = self.epoch;
-        let s = &*self.shared;
-        if self.balance && ep.is_multiple_of(REBALANCE_CYCLES) {
-            // Previous cycle complete and its claims exhausted: nobody reads the claim order until
-            // the epoch below is published (see `Graph::rebalance`).
-            s.graph.rebalance();
+        if ep.is_multiple_of(REBALANCE_CYCLES) {
+            if self.balance {
+                // Previous cycle complete and its claims exhausted: nobody reads the claim order
+                // until the epoch below is published (see `Graph::rebalance`).
+                self.shared.graph.rebalance();
+            }
+            if let Some(a) = self.adaptive {
+                self.adapt(a);
+            }
         }
+        let s = &*self.shared;
         let t = tag(ep);
         for (c, d) in s.claim.iter().zip(s.done.iter()) {
             c.store(t, Relaxed);
@@ -440,6 +524,68 @@ impl Engine {
         let dt = t0.elapsed();
         self.stats.record_cycle(dt.as_nanos() as u64);
         dt
+    }
+
+    /// Level-schedule bound (ns) of the last measured node costs on `threads` threads.
+    fn bound_ns(&self, threads: usize) -> u64 {
+        let t = threads.max(1) as u64;
+        self.level_cost
+            .iter()
+            .map(|&(sum, max)| max.max(sum.div_ceil(t)))
+            .sum()
+    }
+
+    /// One adaptive estimate (driver thread, between cycles; no allocation, a futex wake only
+    /// when workers are added).
+    fn adapt(&mut self, a: AdaptiveWorkers) {
+        let w = self.handles.len();
+        self.shared.graph.level_costs(&mut self.level_cost);
+        let full = self.bound_ns(w + 1);
+        if full == 0 {
+            return; // nothing measured yet
+        }
+        let floor = (self.stats.period_ns() as f64 * a.floor) as u64;
+        let target = ((full as f64 * a.slack) as u64).max(floor);
+        let want = (0..=w)
+            .find(|&n| self.bound_ns(n + 1) <= target)
+            .unwrap_or(w);
+        let cur = self.shared.active.load(Relaxed) as usize;
+        if want > cur {
+            self.lower_votes = 0;
+            self.set_active(want);
+        } else if want < cur {
+            self.lower_votes += 1;
+            if self.lower_votes >= a.lower_after {
+                self.lower_votes = 0;
+                self.set_active(want);
+            }
+        } else {
+            self.lower_votes = 0;
+        }
+    }
+
+    fn set_active(&mut self, n: usize) {
+        let n = n.min(self.handles.len());
+        let old = self.shared.active.swap(n as u32, SeqCst) as usize;
+        self.stats.set_active_workers(n);
+        if n > old {
+            self.shared.unpark();
+        }
+    }
+
+    /// Adapt the number of workers taking part in cycles to the measured load (X060; module
+    /// docs), or (`None`, the default) let all of them take part. RT-safe (call between cycles).
+    pub fn set_adaptive_workers(&mut self, policy: Option<AdaptiveWorkers>) {
+        self.adaptive = policy;
+        self.lower_votes = 0;
+        if policy.is_none() {
+            self.set_active(self.handles.len());
+        }
+    }
+
+    /// Workers currently taking part in cycles.
+    pub fn active_workers(&self) -> usize {
+        self.shared.active.load(Relaxed) as usize
     }
 
     /// Run one cycle entirely on the calling thread with no scheduler involvement (reference
@@ -494,6 +640,7 @@ impl Drop for Engine {
     fn drop(&mut self) {
         self.shared.shutdown.store(true, SeqCst);
         self.shared.ring();
+        self.shared.unpark();
         for h in self.handles.drain(..) {
             let _ = h.join();
         }

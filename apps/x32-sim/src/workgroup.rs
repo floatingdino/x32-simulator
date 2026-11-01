@@ -8,10 +8,28 @@
 //! workgroup with `AudioWorkIntervalCreate` (AudioToolbox, macOS 14+; resolved with `dlsym`), the
 //! driver thread and every engine worker join it, and the driver thread brackets each burst of
 //! engine cycles with `os_workgroup_interval_start/finish` (deadline = the driver's IO buffer
-//! period). The scheduler then treats the threads as one real-time unit (core placement,
-//! frequency). Without the symbol everything still works, just without the workgroup.
+//! period, capped at [`MAX_DEADLINE_NS`], X060). The scheduler then treats the threads as one
+//! real-time unit (core placement, frequency). Without the symbol everything still works, just
+//! without the workgroup.
 
 use x32_engine::RawWorkgroup;
+
+/// Longest work-interval deadline the daemon announces (ns), whatever the driver's IO buffer.
+///
+/// X060: the closed-loop performance controller sizes core type and clock to the announced
+/// deadline. With the deadline at the end of a long IO buffer (512 frames = 10.7 ms and up) it
+/// ran the RT thread and the workers ~7x slower (a Rivers.scn engine cycle 33 µs -> 230 µs; the
+/// burst still finished at ~20 % of the buffer, but a busy machine then pushed it past the
+/// driver's deadline: the xruns seen at 8.6 % load). Measured threshold (M4 Max, `x32-perf
+/// --burst N --deadline F`): deadlines up to ~5 ms keep full speed, 8 ms and more do not. 2.5 ms
+/// keeps a 2x margin; missing it only makes the controller boost harder.
+pub const MAX_DEADLINE_NS: u64 = 2_500_000;
+
+/// The work-interval deadline (ns after the burst's start) for a driver IO buffer of
+/// `period_ns`: the buffer period, capped at [`MAX_DEADLINE_NS`].
+pub fn interval_deadline_ns(period_ns: u64) -> u64 {
+    period_ns.min(MAX_DEADLINE_NS)
+}
 
 #[cfg(target_os = "macos")]
 mod ffi {

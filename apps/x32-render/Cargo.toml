@@ -18,6 +18,11 @@ path = "src/main.rs"
 name = "x32-verify"
 path = "src/bin/x32-verify.rs"
 
+# X060 perf suite CLI (docs/perf.md)
+[[bin]]
+name = "x32-perf"
+path = "src/bin/x32-perf.rs"
+
 [dependencies]
 serde_json.workspace = true
 x32-blocks = { path = "../../crates/x32-blocks" }
@@ -25,7 +30,5 @@ x32-dsp = { path = "../../crates/x32-dsp" }
 x32-engine = { path = "../../crates/x32-engine" }
 x32-hostio = { path = "../../crates/x32-hostio" }
 x32-model = { path = "../../crates/x32-model" }
-x32-sim = { path = "../x32-sim" }
-
-[dev-dependencies]
 x32-shm = { path = "../../crates/x32-shm" }
+x32-sim = { path = "../x32-sim" }

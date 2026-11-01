@@ -75,7 +75,7 @@ pub use graph::{
 };
 pub use params::{ParamMsg, TelemetryWriter};
 pub use rt::{RawWorkgroup, RtError, TimeConstraint, WorkgroupMembership};
-pub use sched::{Engine, EngineConfig};
+pub use sched::{AdaptiveWorkers, Engine, EngineConfig};
 pub use stats::{StatsHandle, StatsSnapshot};
 
 #[cfg(test)]
@@ -392,6 +392,83 @@ mod tests {
             s.process_cycle();
             assert_eq!(e.port(Port::node(main, 0)), s.port(Port::node(main, 0)));
         }
+    }
+
+    #[test]
+    fn adaptive_workers_follow_the_load() {
+        // light graph: everything fits under the floor (5 % of the period) on the driver alone
+        let (g, main) = dummy::scene(8, 2, 1, 1, 64);
+        let (g2, _) = dummy::scene(8, 2, 1, 1, 64);
+        let mut e = Engine::new(g, cfg(5));
+        let mut s = Engine::new(g2, cfg(0));
+        e.set_adaptive_workers(Some(AdaptiveWorkers::default()));
+        assert_eq!(
+            e.active_workers(),
+            5,
+            "all workers until costs are measured"
+        );
+        for c in 0..64 * 12 {
+            for ch in 0..8 {
+                let v = (c as f32 * 0.01 + ch as f32).sin();
+                e.external_mut(ch).fill(v);
+                s.external_mut(ch).fill(v);
+            }
+            e.process_cycle();
+            s.process_cycle();
+            assert_eq!(e.port(Port::node(main, 0)), s.port(Port::node(main, 0)));
+        }
+        assert_eq!(e.active_workers(), 0);
+        assert_eq!(e.stats().active_workers(), 0);
+
+        // heavy level (16 nodes x 60 us = 960 us): the workers come back at the next estimate
+        let mut b = GraphBuilder::new(64, 48_000.0, 1);
+        let spin = |_: &ProcessCtx, io: &mut NodeIo<'_>| {
+            let t = std::time::Instant::now();
+            while t.elapsed() < Duration::from_micros(60) {
+                std::hint::spin_loop();
+            }
+            let x = io.input(0)[0];
+            io.output(0).fill(x);
+        };
+        for i in 0..16 {
+            b.add_node(format!("h{i}"), 1, &[Port::External(0)], spin)
+                .unwrap();
+        }
+        let mut e = Engine::new(b.build().unwrap(), cfg(7));
+        e.set_adaptive_workers(Some(AdaptiveWorkers::default()));
+        for _ in 0..64 * 3 {
+            e.process_cycle();
+        }
+        assert!(e.active_workers() >= 5, "{}", e.active_workers());
+        e.set_adaptive_workers(None);
+        assert_eq!(e.active_workers(), 7);
+    }
+
+    #[test]
+    fn adaptive_workers_keep_outputs_bit_exact() {
+        let v = Arc::new(AtomicUsize::new(0));
+        let r = Arc::new(AtomicUsize::new(0));
+        let g = stamp_graph(7, 120, v.clone(), r.clone());
+        let last = g.schedule().last().unwrap();
+        let g2 = stamp_graph(7, 120, Arc::new(AtomicUsize::new(0)), r.clone());
+        let mut e = Engine::new(g, cfg(6));
+        let mut s = Engine::new(g2, cfg(0));
+        // flip between policies so the active count moves up and down mid-run
+        for c in 0..64 * 20 {
+            if c % 200 == 0 {
+                let p = (c / 200) % 2 == 0;
+                e.set_adaptive_workers(p.then(|| AdaptiveWorkers {
+                    lower_after: 1,
+                    ..AdaptiveWorkers::default()
+                }));
+            }
+            stamp_externals(&mut e);
+            stamp_externals(&mut s);
+            e.process_cycle();
+            s.process_cycle_serial();
+            assert_eq!(e.port(Port::node(last, 0)), s.port(Port::node(last, 0)));
+        }
+        assert_eq!(v.load(Ordering::Relaxed), 0);
     }
 
     #[test]

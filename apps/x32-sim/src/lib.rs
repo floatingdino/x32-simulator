@@ -7,7 +7,8 @@
 //!   ([`session::build_console`], [`session::WARM_UP_CYCLES`], [`session::service`]) and
 //!   [`session::standalone`], the daemon's console without the OSC server (used by
 //!   `x32-render`, the offline renderer).
-//!
+//! * [`workgroup`]: the daemon's audio work interval (`AudioWorkIntervalCreate`), shared with the
+//!   perf suite (`x32-render`'s `perf`, X060) so paced measurements run like the live RT thread.
 //! * [`taps`], [`wav`]: output tap syntax and WAV I/O shared by `x32-render` and the recorder
 //!   (moved here from `apps/x32-render` by X051).
 //! * [`record`]: record / bounce any outputs to WAV while the daemon runs, and the X32 USB
@@ -21,3 +22,4 @@ pub mod record;
 pub mod session;
 pub mod taps;
 pub mod wav;
+pub mod workgroup;

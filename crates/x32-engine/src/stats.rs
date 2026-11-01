@@ -1,7 +1,7 @@
 //! Lock-free engine statistics: written by the driver thread once per cycle, read from any
 //! control thread via [`StatsHandle::snapshot`].
 
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 
 #[derive(Default)]
@@ -12,6 +12,8 @@ pub(crate) struct Stats {
     total_ns: AtomicU64,
     xruns: AtomicU64,
     period_ns: AtomicU64,
+    /// Workers taking part in cycles (the adaptive worker count, X060).
+    active_workers: AtomicU32,
 }
 
 impl Stats {
@@ -33,6 +35,10 @@ impl Stats {
 
     pub(crate) fn set_period_ns(&self, ns: u64) {
         self.period_ns.store(ns, Relaxed);
+    }
+
+    pub(crate) fn set_active_workers(&self, n: usize) {
+        self.active_workers.store(n as u32, Relaxed);
     }
 
     pub(crate) fn period_ns(&self) -> u64 {
@@ -106,6 +112,12 @@ impl StatsHandle {
     /// Report an xrun detected outside the engine (e.g. by the host/driver).
     pub fn record_xrun(&self) {
         self.0.record_xrun();
+    }
+
+    /// Workers currently taking part in cycles (all of them unless the engine adapts the count,
+    /// `Engine::set_adaptive_workers`).
+    pub fn active_workers(&self) -> usize {
+        self.0.active_workers.load(Relaxed) as usize
     }
 
     /// Reset the peak cycle time (racy with the writer by design; monitoring only).
