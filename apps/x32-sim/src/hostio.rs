@@ -27,7 +27,13 @@ pub enum HostIoSetting {
     Off,
     /// A parsed TOML file (`--hostio PATH`, `<state-dir>/hostio.toml`, `reload-hostio`).
     File(PathBuf, HostIoConfig),
+    /// The built-in default when nothing is configured (X038): [`DEFAULT_ROUTE`].
+    Builtin(HostIoConfig),
 }
+
+/// Route used when no host-output config exists (X038): the control-room monitor (solo bus /
+/// monitor source) on the system default output, i.e. the engineer's headphones / speakers.
+pub const DEFAULT_ROUTE: &str = r#"cr -> "default" 1/2"#;
 
 impl HostIoSetting {
     /// Load a TOML config file.
@@ -38,18 +44,27 @@ impl HostIoSetting {
             .map_err(|e| format!("{}: {e}", path.display()))
     }
 
+    /// [`HostIoSetting::Builtin`] with [`DEFAULT_ROUTE`].
+    pub fn builtin() -> Self {
+        let route = x32_hostio::Route::parse(DEFAULT_ROUTE).expect("default route parses");
+        HostIoSetting::Builtin(HostIoConfig {
+            routes: vec![route],
+            ..HostIoConfig::default()
+        })
+    }
+
     /// The config, if any.
     pub fn config(&self) -> Option<&HostIoConfig> {
         match self {
             HostIoSetting::Off => None,
-            HostIoSetting::File(_, c) => Some(c),
+            HostIoSetting::File(_, c) | HostIoSetting::Builtin(c) => Some(c),
         }
     }
 
     /// The config file, if any.
     pub fn path(&self) -> Option<&Path> {
         match self {
-            HostIoSetting::Off => None,
+            HostIoSetting::Off | HostIoSetting::Builtin(_) => None,
             HostIoSetting::File(p, _) => Some(p),
         }
     }

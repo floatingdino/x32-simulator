@@ -151,7 +151,8 @@ bump on the setting thread) and poll `ChangeWatch::take()` from their own loop. 
 
 ### Not bound yet (popped and ignored)
 
-`/config/mono/link`, solo / monitor (X038), routing (`/config/routing`, `/outputs` src/pos,
+`/config/mono/link`, `/config/solo/{exclusive,followsel,followsolo}` (store-side in x32-proto, X038),
+`/config/solo/{masterctrl,mute}`, talkback `latch`, `automix` (X03B), routing (`/config/routing`, `/outputs` src/pos,
 channel `source`: X023 `RoutingControl`), aux/fx links and the other `linkcfg` fields (parameter mirroring is the
 control-side `x32_blocks::assembly::link::LinkMirror`).
 
@@ -183,7 +184,7 @@ by `console_map`; every mix parameter is a `Kind::Mix` binding into one RT compo
   The composer applies it to `POST`, the LR / M/C assigns and every send; `RoutingControl::config` builds the same
   `MuteState` from the store for the `+M` output taps, so both always agree (`tests/mix.rs`
   `rivers_composer_matches_reference_and_routing_mutes`, all 72 strips). DCA faders (product of assigned DCAs) are
-  applied too; X038 extends `MuteState` (solo, mute-safe) instead of adding a second computation.
+  applied too. X038's DCA solo reads the same `MuteState` DCA bits (no second computation).
 - **LCR** (`/config/mono/mode` LCR): a strip assigned to LR *and* M/C pans L-C-R, the centre leg x `mlevel`;
   with only one assign the plain LR law / plain `mlevel` apply [I].
 - **Output delay**: `/outputs/main/NN/delay/{on,time}` -> `OutputRouter` (`DELAY_ON/DELAY_MS + k`), a 500 ms delay
@@ -246,6 +247,37 @@ partner's send sum and running a stereo chain):
 |---|---|---|---|---|
 | unlinked | 92.0 us (6.9 %) | 35.3 us / 57.5 us (4.3 %) | 28.5 us / 47.0 us (3.5 %) | 25.2 us / 59.1 us (4.4 %) |
 | all pairs linked | 112.8 us (8.5 %) | 42.0 us / 63.8 us (4.8 %) | 33.3 us / 53.4 us (4.0 %) | 28.6 us / 57.4 us (4.3 %) |
+
+## Solo / monitor / talkback / oscillator (X038)
+
+`crates/x32-engine/src/mix/{monitor,generator}.rs` (module docs carry the rule table). Two graph nodes:
+
+```
+ L0  gen: oscillator (sine f1/f2, pink, white) + talkback A / B (mic INT/EXT)   -> 3 outputs
+     injected as the LAST send inputs of every bus (3), main LR (3 x L/R), M/C (3), matrix (osc only)
+ L5  monitor (beside the output router): 72 strips x {PFL L/R, AFL L/R, KEY L/R} + aux in 5-8 = 436 inputs
+     sum (ramped gains) -> mono blend -> level x dim (ramped) -> delay (500 ms, crossfaded) -> monitor L/R
+```
+
+- **Composer**: `MonitorLogic` lives inside `MixLogic` (`MixField::Mon(MonField)` bindings for `/-stat/solosw/01..80`,
+  `/-stat/keysolo`, `/config/solo/*`, `/config/talk[/A|B]/*`, `/-stat/talk/A|B`, `/config/osc/*`, `/-stat/osc/on`)
+  and emits, change-only from a fixed shadow, the 436 monitor gains, monitor level / dim / mono / delay, the
+  generator gains and every injection send gain (destinations). DCA solo uses `MuteState::dca`.
+- **Taps**: input strips gained a `tap::KEY` output (`StripBlock::key_signal`, the gate's filtered key) for key
+  solo; AFL = post-fader post-pan (`L` / `R`), PFL = `PRE` (mono to both sides).
+- **No extra level**: the monitor runs beside the output router (both read level 4); the output patch's Monitor
+  L/R read it one block late through two externals (`EXT_MONITOR`), the host bridge / meters / RTA directly.
+  (A first version put it one level before the output router: the extra barrier made a loaded debug daemon test
+  miss deadlines.)
+- **Switch bookkeeping** (exclusive solo, sel follows solo / solo follows sel, `/-action/clearsolo`) is store-side
+  in `x32_proto::Service` so X32-Edit sees the switches.
+- **Cost** (`cargo bench -p x32-engine --bench monitor`, serial, M-series): monitor node 0.40 us (source only) /
+  0.46 us (10 solos, mono, dim, 250 ms delay); generator 0.38 us (pink + talk A/B); one solo toggle through the
+  pipeline 0.36 us; an oscillator destination change 0.35 us. Zero allocations: `tests/alloc_monitor.rs`.
+- **Tests**: `mix::monitor::tests`, `mix::generator::tests`, `tests/monitor.rs` (source, PFL/AFL/bus/LR/DCA solo,
+  dimpfl, mute / `+M` agreement, dim / mono / level / delay, talkback destinations + dim, oscillator level /
+  frequency / type / destination + meter, key solo, click-free transitions, output patch + MON meters),
+  x32-proto `exclusive_solo_follow_and_clear`, x32-hostio `feeds_card_outs_into_a_bridge` (`cr` audio).
 
 ## Measurements (M-series Mac, release bench `cargo bench -p x32-engine --bench console`)
 

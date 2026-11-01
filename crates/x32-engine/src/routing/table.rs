@@ -335,7 +335,8 @@ impl Resolver<'_> {
 
     fn sig(&self, s: Sig) -> Route {
         match s {
-            Sig::None | Sig::Monitor(_) => Route::OFF,
+            Sig::None => Route::OFF,
+            Sig::Monitor(k) => route_to(self.topo, Source::Monitor(k), 1.0),
             Sig::Phys(p) if p.is_valid() => route_to(self.topo, Source::input(p), 1.0),
             Sig::Phys(_) => Route::OFF,
             Sig::Out(slot) => self.slot(slot),
@@ -357,7 +358,8 @@ impl Resolver<'_> {
         };
         let sign = if o.invert { -1.0 } else { 1.0 };
         match output_source(o.src) {
-            OutSrc::Off | OutSrc::Monitor(_) => Route::OFF,
+            OutSrc::Off => Route::OFF,
+            OutSrc::Monitor(k) => route_to(self.topo, Source::Monitor(k), sign),
             OutSrc::Talkback => {
                 let p = Phys::Talkback(self.cfg.talk_ext as u8);
                 route_to(self.topo, Source::input(p), sign)

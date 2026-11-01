@@ -9,6 +9,7 @@
 use super::law::{
     lcr_gains, GRP_USES_LEVEL, MAIN_BALANCE_LAW, PAN_LAW, SENDS_FOLLOW_MUTE, STEREO_TO_MONO,
 };
+use super::monitor::{MonField, MonNodes, MonitorLogic};
 use super::mute::{MuteState, DCAS, MUTE_GROUPS, STRIPS};
 use crate::routing::addr::mute_index;
 use crate::strip::{param, tap};
@@ -70,6 +71,8 @@ pub enum MixField {
     MtxLink(u8),
     /// `/config/mono/mode` (0 = LR+M, 1 = LCR).
     MonoMode,
+    /// Solo / monitor / talkback / oscillator (X038, [`super::monitor`]).
+    Mon(MonField),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -95,13 +98,19 @@ struct SendMix {
 pub struct MixNodes {
     /// Node of every strip ([`mute_index`] order).
     pub strip: [u32; STRIPS],
+    /// Monitor and generator nodes (X038).
+    pub mon: MonNodes,
 }
 
 impl MixNodes {
-    /// The console graph's strips.
+    /// The console graph's strips, monitor and generator.
     pub fn new(t: &Topology) -> Self {
         Self {
             strip: std::array::from_fn(|i| t.strip(crate::routing::addr::mute_strip(i)).0),
+            mon: MonNodes {
+                monitor: t.monitor.0,
+                gen: t.gen.0,
+            },
         }
     }
 }
@@ -113,6 +122,7 @@ pub struct MixLogic {
     strips: Box<[StripMix; STRIPS]>,
     sends: Box<[[SendMix; MAX_SENDS]; STRIPS]>,
     mute: Box<MuteState>,
+    mon: Box<MonitorLogic>,
     buslink: u8,
     mtxlink: u8,
     lcr: bool,
@@ -163,6 +173,7 @@ impl MixLogic {
             strips: Box::new([strip; STRIPS]),
             sends: Box::new([[send; MAX_SENDS]; STRIPS]),
             mute: Box::default(),
+            mon: Box::default(),
             buslink: 0,
             mtxlink: 0,
             lcr: false,
@@ -175,6 +186,11 @@ impl MixLogic {
     /// The shared effective-mute state (as composed so far).
     pub fn mute_state(&self) -> &MuteState {
         &self.mute
+    }
+
+    /// The solo / monitor composer (X038).
+    pub fn monitor(&self) -> &MonitorLogic {
+        &self.mon
     }
 
     /// Whether the console is in LCR mode.
@@ -224,6 +240,7 @@ impl MixLogic {
                     *x = bits;
                 }
                 self.touch(s as usize);
+                self.mon.touch();
             }
             MixField::Fader(s)
             | MixField::Pan(s)
@@ -287,6 +304,7 @@ impl MixLogic {
                 self.lcr = on;
                 self.touch_range(0..MAIN);
             }
+            MixField::Mon(m) => self.mon.set(m, v),
             MixField::MuteGroup(_) | MixField::DcaOn(_) | MixField::DcaFader(_) => {}
         }
     }
@@ -298,7 +316,7 @@ impl MixLogic {
     /// `PAIR_SEND + n`, and the bus / matrix link flags as `LINK_PAIR` (X037: linked pairs detect
     /// their dynamics on both sides, `StripNode::with_partner_sum`).
     pub fn flush(&mut self, force: bool, mut out: impl FnMut(u32, u16, f32)) {
-        if !self.any_dirty && !force {
+        if !force && !self.any_dirty && !self.mon.is_dirty() {
             return;
         }
         // taken out for the duration (an empty boxed slice does not allocate)
@@ -311,6 +329,17 @@ impl MixLogic {
                 }
             }
         };
+        // monitor / generator (X038); its bus / matrix injection gains are mirrored to the
+        // partner sums like every other send
+        if force || self.mon.is_dirty() {
+            let nodes = self.nodes.mon;
+            self.mon
+                .flush(force, &self.mute, &self.nodes.strip, nodes, &mut out);
+        }
+        if !self.any_dirty && !force {
+            self.pair = pair;
+            return;
+        }
         for s in 0..STRIPS {
             if force || std::mem::replace(&mut self.dirty[s], false) {
                 self.emit_strip(s, force, &mut out);

@@ -24,9 +24,9 @@
 //!   `source - 2`, -1 = keep). [H] for the encoding (code), [M] for what 73 and the GEQ
 //!   variants mean.
 //! * **Taps** ([`RtaPorts`]): a strip's PRE / POST is its `<-EQ` / `EQ->` tap ([`tap::PRE_EQ`],
-//!   [`tap::POST_EQ`]; X32-Edit's channel EQ overlay uses the same flag as "pre EQ"). The
-//!   monitor bus is not modelled yet (X038): source 72 reads main LR POST (what the monitor
-//!   carries with no solo active) [L]. GEQ sources POST read the FX slot's output; PRE (the GEQ
+//!   [`tap::POST_EQ`]; X32-Edit's channel EQ overlay uses the same flag as "pre EQ"). Source 72
+//!   reads the monitor node's L/R (X038: the solo bus while soloing, else the monitor source,
+//!   after level / dim) for PRE and POST alike [I]. GEQ sources POST read the FX slot's output; PRE (the GEQ
 //!   input) has no port: an FX rack that owns the GEQ (X040) pushes it itself
 //!   ([`RtaFeed::active`] + [`RtaFeed::push_mono`]). Source 73 is silent.
 //! * **RT cost**: one relaxed load + compare per cycle ([`RtaFeed::latch`]) and a copy of one
@@ -346,8 +346,8 @@ impl RtaPorts {
                 }
             } else if s == src::MONITOR {
                 [
-                    Some(Port::node(t.main, tap::stereo(tap::POST, 0))),
-                    Some(Port::node(t.main, tap::stereo(tap::POST, 1))),
+                    Some(Port::node(t.monitor, 0)),
+                    Some(Port::node(t.monitor, 1)),
                 ]
             } else if let Some((k, side)) = sel.geq() {
                 match (sel.post(), side, t.fx.get(k)) {
@@ -1055,10 +1055,7 @@ mod tests {
                 Some(Port::node(t.main, tap::stereo(tap::PRE_EQ, 1)))
             ]
         );
-        assert_eq!(
-            sel(72)[0],
-            Some(Port::node(t.main, tap::stereo(tap::POST, 0)))
-        );
+        assert_eq!(sel(72)[0], Some(Port::node(t.monitor, 0)));
         assert_eq!(sel(73), [None, None]);
         assert_eq!(sel(74 + 3), [None, None], "GEQ input: pushed by its rack");
         assert_eq!(sel(98 + 74 + 3), [Some(Port::node(t.fx[1], 1)), None]);
