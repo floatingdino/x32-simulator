@@ -73,3 +73,7 @@ harness = false
 [[bench]]
 name = "fx_amp"
 harness = false
+
+[[bench]]
+name = "fx_enhance"
+harness = false
