@@ -37,31 +37,31 @@ X03A  S3 done        agent-X03A   Control->RT parameter pipeline
 X03B  S3 done        agent-X03B   Automixer (X/Y groups)
 X03C  S3 done        agent-X03C   Milestone v0.3: full standard mix
 X040  S4 done        agent-X040   FX rack framework (8 slots, send/insert, stereo/dual)
-X041  S4 todo        -            FX milestone: all 61 FX types (umbrella)
+X041  S4 done        -            FX milestone: all 61 FX types (umbrella)
 X041a S4 done        agent-X041a  FX family: Graphic EQs
 X041b S4 done        agent-X041b  FX family: Lexicon-480L-style reverb engine
-X041c S4 todo        -            FX family: Vintage and shaped reverbs
+X041c S4 done        agent-X041c  FX family: Vintage and shaped reverbs
 X041d S4 done        agent-X041d  FX family: Delays
-X041e S4 todo        -            FX family: Chorus, flanger, phaser, dimension
-X041f S4 todo        -            FX family: Filter, rotary, tremolo, sub-octave, pitch
-X041g S4 todo        -            FX family: Combination effects
+X041e S4 done        agent-X041e  FX family: Chorus, flanger, phaser, dimension
+X041f S4 done        agent-X041f  FX family: Filter, rotary, tremolo, sub-octave, pitch
+X041g S4 done        agent-X041g  FX family: Combination effects
 X041h S4 done        agent-X041h  FX family: Dynamics effects
-X041i S4 todo        -            FX family: Pultec family (Xtec EQ1/EQ5)
+X041i S4 done        agent-X041i  FX family: Pultec family (Xtec EQ1/EQ5)
 X041j S4 done        agent-X041j  FX family: Vintage compressors (Fair/Leisure/Ultimo)
-X041k S4 todo        -            FX family: Enhancers and stereo tools
-X041l S4 todo        -            FX family: Amp and tube
-X050  S5 todo        -            Offline renderer (x32-render)
+X041k S4 done        agent-X041k  FX family: Enhancers and stereo tools
+X041l S4 done        agent-X041l  FX family: Amp and tube
+X050  S5 done        agent-X050   Offline renderer (x32-render)
 X051  S5 todo        -            Record/bounce outputs from the daemon
-X052  S5 todo        -            A/B scenes + save console-compatible .scn
+X052  S5 done        agent-X052   A/B scenes + save console-compatible .scn
 X053  S5 done        agent-X053   Scene diff tool (x32-diff)
 X054  S5 done        agent-X054   Menu-bar app (X32SimMenu)
 X055  S5 done        agent-X055   DAW sync: scene/snippet recall via OSC/MIDI
-X056  S5 todo        -            Engineer tools: LUFS/true-peak, correlation, reference A/B
+X056  S5 done        agent-X056   Engineer tools: LUFS/true-peak, correlation, reference A/B
 X057  S5 done        agent-X057   MIDI transmit + DAW remote modes (Mackie/HUI/CC)
 X060  S6 todo        -            Perf suite: full scene 32ch + 8 FX
 X061  S6 todo        -            Soak test 8h
 X062  S6 todo        -            Fidelity suite + report
 X063  S6 todo        -            Packaging, user docs, release CI
-X064  S3 todo        -            Harden load-sensitive timing tests
-X065  S3 todo        -            Bind remaining audio params (mono/link, solo masterctrl/mute, tape gains)
+X064  S3 done        agent-X064   Harden load-sensitive timing tests
+X065  S3 done        agent-X065   Bind remaining audio params (mono/link, solo masterctrl/mute, tape gains)
 ```

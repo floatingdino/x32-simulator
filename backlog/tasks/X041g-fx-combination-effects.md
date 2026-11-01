@@ -2,7 +2,7 @@
 id: X041g
 title: FX family: Combination effects
 stage: S4
-status: review
+status: done
 owner: agent-X041g
 depends: [X030, X040, X007, X041b, X041d, X041e]
 branch: task/X041g
@@ -78,3 +78,4 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
   (`a_reset_onto_a_running_signal_echoes_no_step`: 0.25 step without, < 2x sine slope with); test `render` adds a
   silent pre-roll. `cargo test --workspace` (debug) and `--release -- --include-ignored`, `--no-fail-fast`: all
   pass; fmt and clippy clean.
+- 2026-11-01 coordinator: merged (make check passes after X041g harness fix).
