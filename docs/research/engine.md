@@ -141,7 +141,7 @@ switches), a Rivers recall and a reset, with telemetry.
 
 The RT pipeline owns the store's single RT consumer. Control-side consumers (X025: `RoutingControl::refresh` when
 `RoutingControl::affects(id)`) register a store hook via `params::watch::ChangeWatch::hook(pred)` (lock-free generation
-bump on the setting thread) and poll `ChangeWatch::take()` from their own loop.
+bump on the setting thread) and poll `ChangeWatch::take()` from their own loop. `ChangeWatch::hook_then(pred, wake)` also wakes the consumer (X025's routing thread: `routing.md`).
 
 ### Not bound yet (popped and ignored)
 

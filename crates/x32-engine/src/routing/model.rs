@@ -131,25 +131,63 @@ pub struct RoutingControl {
     topo: Topology,
     sender: RoutingSender,
     last: Option<RoutingConfig>,
+    soundcheck: bool,
+    soundcheck_strips: usize,
 }
 
 impl RoutingControl {
     /// Attach to the routers fed by `sender` (from [`crate::Console::take_routing`]) of the
     /// console built as `topo`. Nothing is published until [`RoutingControl::refresh`].
     pub fn new(topo: Topology, sender: RoutingSender) -> Self {
-        let s = Schema::get();
-        let ids = Ids::new(s);
-        let mut affects = vec![false; s.param_count()].into_boxed_slice();
-        for id in ids.all() {
-            affects[id.index()] = true;
-        }
+        let ids = Ids::new(Schema::get());
+        let affects = Self::affects_table_of(&ids);
         Self {
             ids,
             affects,
             topo,
             sender,
             last: None,
+            soundcheck: false,
+            soundcheck_strips: 0,
         }
+    }
+
+    fn affects_table_of(ids: &Ids) -> Box<[bool]> {
+        let mut affects = vec![false; Schema::get().param_count()].into_boxed_slice();
+        for id in ids.all() {
+            affects[id.index()] = true;
+        }
+        affects
+    }
+
+    /// [`RoutingControl::affects`] for every parameter, indexed by [`ParamId::index`], without a
+    /// console (e.g. for a store hook registered before any console exists).
+    pub fn affects_table() -> Box<[bool]> {
+        Self::affects_table_of(&Ids::new(Schema::get()))
+    }
+
+    /// Switch virtual soundcheck ([`super::soundcheck`]) on or off. Takes effect at the next
+    /// [`RoutingControl::refresh`] (which then always republishes). Never touches the store.
+    pub fn set_soundcheck(&mut self, on: bool) {
+        if on != self.soundcheck {
+            self.soundcheck = on;
+            self.last = None;
+        }
+    }
+
+    /// Whether virtual soundcheck is on.
+    pub fn soundcheck(&self) -> bool {
+        self.soundcheck
+    }
+
+    /// Input strips the last refresh fed from card in because of virtual soundcheck.
+    pub fn soundcheck_strips(&self) -> usize {
+        self.soundcheck_strips
+    }
+
+    /// The routing config of the last refresh.
+    pub fn last_config(&self) -> Option<&RoutingConfig> {
+        self.last.as_ref()
     }
 
     /// Whether a change of parameter `id` can change the routing.
@@ -220,7 +258,12 @@ impl RoutingControl {
         if self.last.as_ref() == Some(&cfg) {
             return false;
         }
-        let table = RoutingTable::resolve(&cfg, &self.topo);
+        let mut table = RoutingTable::resolve(&cfg, &self.topo);
+        self.soundcheck_strips = if self.soundcheck {
+            super::soundcheck::apply(&cfg, &mut table)
+        } else {
+            0
+        };
         self.last = Some(cfg);
         if *self.sender.latest() == table {
             return false;

@@ -72,3 +72,13 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   `library` and `meters: meter_source(opts, bank)`; `--fresh` and `--synthetic-meters` both parsed; main.rs keeps
   X013's LevelBank/`args.audio.meters` wiring (change kept to the `osc::start` call line). `make check` passes.
   Status stays review.
+- 2026-11-01 agent-X015: merged main again (X025 daemon restructure). Resolved control.rs (both command sets:
+  `soundcheck` + `shows`/`show-save`/`show-load`/`show-new`/`strip-safes`), main.rs and osc.rs keeping X025's
+  single-store ownership: main builds `power_on()` + `ConsoleHost::prepare(&mut store)` and passes the store into
+  `osc::start(opts, state_dir, store, bank, log)`, which attaches the OSC feed + autosave counter, restores state.scn
+  (unless `--fresh`), opens/reconciles the show library, spawns the autosaver, applies `--scene` (X025's
+  `load_scene_file`), starts the OSC server, and returns `ConsoleState { store, library, server, .. }`; main hands
+  `console.store` to `prep.start(..)`, so recalls, autosave and the engine share one store. console_host tests use
+  a temp state dir with `fresh`/no autosave. `make check` passes. Soundcheck is not persisted: it is ConsoleHost
+  state, not a store parameter, and `--virtual-soundcheck` defaults on without an "unset" state; proposed follow-up
+  (persist it in the state dir and make the flag tri-state). Status stays review.

@@ -2,6 +2,9 @@
 //! server (X012, X015), with `/meters/N` from the engine's level bank or synthetic values (X013).
 //! (The daemon's front-end control socket is [`crate::control`], X022.)
 //!
+//! The store is the daemon's single console state ([`crate::console_host`], X025), built at
+//! power-on by `main` and shared with the audio consoles after [`start`].
+//!
 //! Start-up order ([`start`]): the store at the X32 power-on state ([`x32_model::power_on`]);
 //! `<state-dir>/state.scn` restored on top (unless `--fresh`); the show library reconciled with
 //! its files; `--scene FILE.scn` recalled on top (full scope, so it overrides the restored mix);
@@ -14,7 +17,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use x32_engine::meters::LevelBank;
-use x32_model::{load_scene, power_on, LoadReport, ParamStore, RecallScope, ORIGIN_LOCAL};
+use x32_model::{load_scene, LoadReport, ParamStore, RecallScope, Scene, ORIGIN_LOCAL};
 use x32_proto::{
     Attachment, BankMeters, MeterSource, Server, ServerConfig, ServerHandle, ServiceConfig,
     SyntheticMeters, X32_OSC_PORT,
@@ -76,17 +79,24 @@ pub fn report(h: &ServerHandle) -> crate::control::OscReport {
     }
 }
 
-/// Load a scene file over the store (full scope).
-pub fn apply_scene_file(store: &ParamStore, path: &Path) -> io::Result<LoadReport> {
+/// Load a `.scn` into `store` with the X011 loader (full recall scope: the daemon starts from the
+/// show's complete state). Unknown lines (e.g. a console-saved `/-stat` tail) are kept in the
+/// returned [`Scene`] for saving and counted in the report.
+pub fn load_scene_file(store: &ParamStore, path: &Path) -> io::Result<(Scene, LoadReport)> {
     let bytes = std::fs::read(path)?;
-    let text = String::from_utf8_lossy(&bytes);
-    load_scene(store, &text, &RecallScope::full(), ORIGIN_LOCAL)
-        .map(|(_, r)| r)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))
+    load_scene(
+        store,
+        &String::from_utf8_lossy(&bytes),
+        &RecallScope::full(),
+        ORIGIN_LOCAL,
+    )
+    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))
 }
 
 /// The console the daemon runs: store, show library, autosaver, OSC server.
 pub struct ConsoleState {
+    /// The shared console store (the same one the audio consoles attach, X025).
+    pub store: Arc<ParamStore>,
     pub library: Arc<ShowLibrary>,
     pub server: Option<ServerHandle>,
     autosaver: Option<Autosaver>,
@@ -113,16 +123,17 @@ pub fn meter_source(opts: &OscOptions, bank: &Arc<LevelBank>) -> Arc<dyn MeterSo
     }
 }
 
-/// Build the store (power-on, restored state, `--scene`), the show library under `state_dir`,
-/// the autosaver and the OSC server (if enabled). Meters come from `bank` (the audio engine
+/// Attach the OSC change feed and the autosave counter to `store` (the daemon's power-on store,
+/// X025), restore the saved state, open the show library under `state_dir`, start the
+/// autosaver, apply `--scene`, then start the OSC server (if enabled). Meters come from `bank` (the audio engine
 /// publishes into it) unless `opts.synthetic_meters`.
 pub fn start(
     opts: &OscOptions,
     state_dir: &Path,
+    mut store: ParamStore,
     bank: &Arc<LevelBank>,
     log: &mut dyn FnMut(String),
 ) -> io::Result<ConsoleState> {
-    let mut store = power_on();
     let att = opts.enabled.then(|| Attachment::attach(&mut store));
     let changes = ChangeCounter::attach(&mut store);
     let state_file = state_dir.join(STATE_FILE);
@@ -154,7 +165,7 @@ pub fn start(
         None => None,
     };
     if let Some(p) = &opts.scene {
-        let r = apply_scene_file(&store, p)
+        let (_, r) = load_scene_file(&store, p)
             .map_err(|e| io::Error::new(e.kind(), format!("scene {}: {e}", p.display())))?;
         log(format!(
             "scene {}: {} lines applied, {} rejected",
@@ -168,6 +179,7 @@ pub fn start(
     }
     let Some(att) = att else {
         return Ok(ConsoleState {
+            store,
             library,
             server: None,
             autosaver,
@@ -209,6 +221,7 @@ pub fn start(
         }
     ));
     Ok(ConsoleState {
+        store,
         library,
         server: Some(h),
         autosaver,
@@ -220,11 +233,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rivers_scene_applies() {
+    fn rivers_scene_loads_and_saves_back() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/Rivers.scn");
-        let st = ParamStore::new();
-        let r = apply_scene_file(&st, &path).unwrap();
-        assert!(r.lines > 2000, "{r}");
-        assert!(r.is_clean(), "{r}");
+        let st = x32_model::power_on();
+        let (scene, r) = load_scene_file(&st, &path).unwrap();
+        assert!(r.values_applied > 2000, "{r:?}");
+        assert!(r.rejected.is_empty(), "{r:?}");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(x32_model::save_scene(&st, &scene), text);
+        assert!(load_scene_file(&st, Path::new("/nonexistent.scn")).is_err());
     }
 }
