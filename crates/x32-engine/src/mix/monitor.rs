@@ -29,9 +29,20 @@
 //! * **Monitor**: `mono`, `dim` (x `dimatt`; also while a talkback with `dim` ON is active),
 //!   `level` (161-step level law), `delay` / `delaytime` (0.3..500 ms). `cr` and `phones` (and
 //!   the output sources Monitor L/R) carry the same signal: the phones level knob is a hardware
-//!   control the console does not expose [I]. Not modelled: `masterctrl`, `mute` (meaning
-//!   unverified), `followsel` / `followsolo` / `exclusive` (switch bookkeeping, done by
-//!   `x32_proto::Service` on the store), talkback `latch` (button behaviour).
+//!   control the console does not expose [I]. `followsel` / `followsolo` / `exclusive` are switch
+//!   bookkeeping (done by `x32_proto::Service` on the store), talkback `latch` is button behaviour.
+//! * **Monitor mute** (`/config/solo/mute`, X065): ON silences the monitor output (cr, phones,
+//!   Monitor L/R), ramped like `level`. Evidence: X32-Edit's monitor solo options are exactly
+//!   `exclusive` .. `dimpfl` + "Use Master Fader" (labels in the X32-Edit 4.4.1 binary), so
+//!   `mute` is the monitor section's own mute, the "ability to mute" of the X32-Mix monitor tab [S].
+//! * **Use Master Fader** (`/config/solo/masterctrl`, X065): "allows the Main Fader/mute button to
+//!   control the solo/mon output" (X32 manual 7.10.1, Monitor tab); "the master output level
+//!   cannot be changed in this mode" (preliminary manual, same section). Modelled [I]: while ON
+//!   and any solo is active, the monitor level is also x the main LR fader (x its DCAs) and
+//!   silenced by the main LR mute (live values, [`MonitorLogic::set_master`]), while main LR's
+//!   own output holds the fader / mute it had when the solo engaged ([`MonitorLogic::master_hold`],
+//!   applied by [`super::MixLogic`]); releasing the solo returns main LR to its live fader / mute
+//!   (ramped).
 //! * **Oscillator** (`/config/osc`, `/-stat/osc/on`): `dest` 0-15 bus 1-16, 16 L, 17 R, 18 L+R,
 //!   19 M/C, 20-25 matrix 1-6; **talkback** A / B (`/config/talk/A|B`, `/-stat/talk/A|B`):
 //!   `destmap` bit 0-15 bus 1-16, 16 LR, 17 M/C. Both are summed into the destination's send sum
@@ -324,6 +335,10 @@ pub enum MonField {
     DelayTime,
     /// `/config/solo/dimpfl`.
     DimPfl,
+    /// `/config/solo/masterctrl` ("Use Master Fader").
+    MasterCtrl,
+    /// `/config/solo/mute` (monitor mute).
+    Mute,
     /// `/config/talk/enable`.
     TalkEnable,
     /// `/config/talk/source` (0 INT, 1 EXT).
@@ -390,6 +405,10 @@ pub struct MonitorLogic {
     delay: bool,
     delay_ms: f32,
     dimpfl: bool,
+    masterctrl: bool,
+    mute: bool,
+    /// Main LR live fader gain (x DCAs) and effective mute ([`MonitorLogic::set_master`]).
+    master: (f32, bool),
     talk_enable: bool,
     talk_ext: bool,
     talk_level: [f32; 2],
@@ -429,6 +448,9 @@ impl MonitorLogic {
             delay: false,
             delay_ms: 0.3,
             dimpfl: false,
+            masterctrl: false,
+            mute: false,
+            master: (1.0, false),
             talk_enable: false,
             talk_ext: false,
             talk_level: [0.0; 2],
@@ -450,6 +472,35 @@ impl MonitorLogic {
     /// Whether any solo switch is on.
     pub fn any_solo(&self) -> bool {
         self.solo.iter().any(|&s| s)
+    }
+
+    /// Whether main LR holds its output level / mute and lends its fader / mute to the monitor
+    /// ("Use Master Fader" ON while any solo is active; module docs).
+    pub fn master_hold(&self) -> bool {
+        self.masterctrl && self.any_solo()
+    }
+
+    /// Main LR's live fader gain (x its DCAs) and effective mute, for "Use Master Fader".
+    /// Marks dirty only when they changed. RT-safe.
+    pub fn set_master(&mut self, gain: f32, muted: bool) {
+        let gain = if gain.is_finite() { gain } else { 0.0 };
+        if (gain.to_bits(), muted) != (self.master.0.to_bits(), self.master.1) {
+            self.master = (gain, muted);
+            self.dirty = true;
+        }
+    }
+
+    /// The monitor level emitted to the node: `level`, 0 while muted, x main LR's fader / mute
+    /// under [`MonitorLogic::master_hold`].
+    pub fn output_level(&self) -> f32 {
+        if self.mute {
+            return 0.0;
+        }
+        if self.master_hold() {
+            let (g, m) = self.master;
+            return if m { 0.0 } else { self.level * g };
+        }
+        self.level
     }
 
     /// Whether a recomputation is pending.
@@ -486,6 +537,8 @@ impl MonitorLogic {
             MonField::Delay => self.delay = on,
             MonField::DelayTime => self.delay_ms = v,
             MonField::DimPfl => self.dimpfl = on,
+            MonField::MasterCtrl => self.masterctrl = on,
+            MonField::Mute => self.mute = on,
             MonField::TalkEnable => self.talk_enable = on,
             MonField::TalkSource => self.talk_ext = on,
             MonField::TalkLevel(k) => self.talk_level[ab(k)] = v,
@@ -606,7 +659,7 @@ impl MonitorLogic {
         } else {
             1.0
         };
-        put(m, param::LEVEL, self.level);
+        put(m, param::LEVEL, self.output_level());
         put(m, param::DIM, dim);
         put(m, param::MONO, self.mono as u8 as f32);
         let d = if self.delay { self.delay_ms } else { 0.0 };
@@ -741,5 +794,28 @@ mod tests {
         assert_eq!(g[input::strip(6, input::PFL_L)], 1.0);
         assert_eq!(g[input::strip(BUS0, input::PFL_R)], 1.0);
         assert_eq!(g.iter().filter(|&&x| x != 0.0).count(), 8);
+    }
+
+    #[test]
+    fn monitor_mute_and_master_fader_level() {
+        let mut l = MonitorLogic::new();
+        l.set(MonField::Level, 0.5);
+        assert_eq!(l.output_level(), 0.5);
+        l.set(MonField::Mute, 1.0);
+        assert_eq!(l.output_level(), 0.0);
+        l.set(MonField::Mute, 0.0);
+        // Use Master Fader: only while a solo is active
+        l.set(MonField::MasterCtrl, 1.0);
+        l.set_master(0.25, false);
+        assert!(!l.master_hold());
+        assert_eq!(l.output_level(), 0.5);
+        l.set(MonField::Solo(3), 1.0);
+        assert!(l.master_hold());
+        assert_eq!(l.output_level(), 0.125);
+        l.set_master(0.25, true);
+        assert_eq!(l.output_level(), 0.0);
+        l.set(MonField::MasterCtrl, 0.0);
+        assert!(!l.master_hold());
+        assert_eq!(l.output_level(), 0.5);
     }
 }

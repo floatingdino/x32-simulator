@@ -25,6 +25,8 @@ public struct DaemonStatus: Codable, Equatable, Sendable {
     public var ab: ABReport?
     /// Recorder and USB recorder emulation (X051; absent from older daemons).
     public var record: RecordReport?
+    /// Loudness meter and reference track (X056; absent from older daemons).
+    public var loudness: LoudnessReport?
 
     /// Decode the JSON document the daemon writes.
     public static func decode(_ data: Data) throws -> DaemonStatus {

@@ -118,5 +118,40 @@
       "error": null,
       "last": "recorded 2.0 s (96000 frames), 1 file(s): R_1.wav"
     }
+  },
+  "loudness": {
+    "source": "main",
+    "attached": true,
+    "rate": 48000,
+    "seconds": 182.4,
+    "momentary": -13.12,
+    "short_term": -14.05,
+    "integrated": -14.6,
+    "lra": 6.3,
+    "momentary_max": -9.87,
+    "short_term_max": -11.2,
+    "true_peak": -2.31,
+    "true_peak_max": -0.42,
+    "plr": 14.18,
+    "correlation": 0.82,
+    "lapped": 0,
+    "reference": {
+      "state": "ready",
+      "path": "/Users/x/Music/reference-master.wav",
+      "name": "reference-master.wav",
+      "error": null,
+      "on": true,
+      "engaged": true,
+      "matched": true,
+      "trim_db": 0.0,
+      "match_db": -5.4,
+      "gain_db": -5.4,
+      "integrated": -9.2,
+      "lra": 4.1,
+      "true_peak_max": 0.3,
+      "seconds": 214.5,
+      "position_s": 63.2,
+      "file_rate": 44100
+    }
   }
 }

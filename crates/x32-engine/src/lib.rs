@@ -42,6 +42,8 @@
 //!   glue).
 //! * [`record`] (X051): lock-free capture of selected ports into per-recording SPSC rings (the
 //!   daemon's recorder and X32 USB recorder emulation), fed from the same bank.
+//!   glue), and [`loudness`] (X056: the engineer loudness tap's capture ring and off-RT LUFS /
+//!   true-peak / correlation analyser).
 //! * [`latency`], [`dummy`] (synthetic loads), [`rt`] (time-constraint policy, workgroups),
 //!   [`clock`] ([`LiveClock`], [`OfflineClock`]), [`stats`], [`queue`] (bounded MPMC ring),
 //!   [`swap`] (lock-free table hand-over for routing tables).
@@ -51,6 +53,7 @@ pub mod console;
 pub mod dummy;
 pub mod graph;
 pub mod latency;
+pub mod loudness;
 pub mod meters;
 pub mod mix;
 pub mod params;

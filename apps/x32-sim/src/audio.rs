@@ -976,6 +976,38 @@ mod tests {
         assert_eq!(peak(&peaks, 0, 2), 0.0);
     }
 
+    /// X056 reference A/B in a dummy-clock session: with the reference on, `cr` carries the
+    /// reference clip (L 0.3, R -0.2) while card out 1 / 2 keep the -20 dBFS test tone.
+    #[test]
+    fn dummy_clock_reference_replaces_only_cr() {
+        let (f, peaks) = fake_devices();
+        let mut hostio = HostIo::new(
+            routes(&[r#"card/1-2 -> "Fake" 1/2"#, r#"cr -> "Fake" 3/4"#]),
+            Some(f),
+        );
+        let mut refc = x32_hostio::ReferenceControl::new();
+        refc.load(x32_hostio::Clip::new(
+            vec![0.3; 4800],
+            vec![-0.2; 4800],
+            48_000,
+        ));
+        refc.set_on(true);
+        hostio.set_reference(Some(refc.deck().clone()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let svc = DummyService::start(&opts(), Some(400), stop, &mut hostio, None);
+        assert_eq!(refc.deck().players(), 1);
+        svc.finish(&mut hostio);
+        assert_eq!(refc.deck().players(), 0, "player dropped with the session");
+        for ch in 0..2 {
+            let p = peak(&peaks, 0, ch);
+            assert!((0.09..=0.13).contains(&p), "card {ch}: peak {p}");
+        }
+        // a step into a constant through the sinc resampler may ring a little
+        let (l, r) = (peak(&peaks, 0, 2), peak(&peaks, 0, 3));
+        assert!((0.29..=0.36).contains(&l), "cr.L {l}");
+        assert!((0.19..=0.25).contains(&r), "cr.R {r}");
+    }
+
     /// X025 end to end in dummy-clock mode: the daemon's console host (power-on store + Rivers,
     /// virtual soundcheck on) drives the dummy console; the test tone on card in 28 reaches ch 24
     /// "MD" (whose source AES50-B 28 was recorded on card out 28) and so P16 14 on a simulated

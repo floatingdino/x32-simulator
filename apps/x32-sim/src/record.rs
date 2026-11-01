@@ -36,8 +36,9 @@
 //!   `/-stat/tape/etime` (s) / `/-stat/urec/etime` (ms) and the file name to
 //!   `/-stat/tape/path|title`, so the panel's clock runs; `/-stat/usbmounted` is 1. Playback
 //!   (PLAY, PPAUSE from STOP, FF, REW) is not emulated: the state returns to STOP.
-//!   [L] `rtime` (remaining time) reports 10 h minus the elapsed time; `/config/tape`
-//!   gainL/R are not applied to the recording (treated as the USB player's gain).
+//!   The recorder trim `/config/tape gainL|gainR` is applied by the engine's output router on the
+//!   `/outputs/rec` ports (X065, `OutputRouter::REC_GAIN`), so the `rec` tap records it.
+//!   [L] `rtime` (remaining time) reports 10 h minus the elapsed time.
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};

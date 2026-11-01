@@ -35,6 +35,11 @@
 //!                                         save a|b <path> | diff [sections] | safes on|off
 //! record <op>           -> record outputs to WAV (X051, x32_sim::record): start <tap>...
 //!                                         [f32|s24] [path] | stop | pause | resume | status
+//! loudness <op>         -> engineer loudness meter (X056, crate::loudness): status | reset |
+//!                                         source [main|mc|mon|bus N[-N+1]|mtx N[-N+1]]
+//! reference <op>        -> reference track A/B on cr / phones (X056): status | load <wav> |
+//!                                         unload | on | off | toggle | match on|off |
+//!                                         trim <dB> | restart
 //! quit                  -> ok stopping
 //! ```
 //!
@@ -131,6 +136,9 @@ pub struct DaemonStatus {
     /// Recorder and USB recorder emulation (X051); omitted without an audio engine.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub record: Option<x32_sim::record::RecordReport>,
+    /// Engineer loudness meter and reference track (X056); omitted without a meter bank.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loudness: Option<crate::loudness::LoudnessReport>,
 }
 
 /// Show state (`status.json` `show`, X054).
@@ -258,6 +266,10 @@ pub enum Command {
     Ab(crate::ab::AbCommand),
     /// Record outputs to WAV (X051).
     Record(x32_sim::record::RecordCommand),
+    /// Engineer loudness meter (X056).
+    Loudness(crate::loudness::LoudnessCommand),
+    /// Reference track A/B (X056).
+    Reference(crate::loudness::ReferenceCommand),
     Quit,
 }
 
@@ -300,6 +312,8 @@ impl Command {
             "midi-remote" => Ok(Command::MidiRemote(arg.into())),
             "ab" => crate::ab::AbCommand::parse(arg).map(Command::Ab),
             "record" => x32_sim::record::RecordCommand::parse(arg).map(Command::Record),
+            "loudness" => crate::loudness::LoudnessCommand::parse(arg).map(Command::Loudness),
+            "reference" => crate::loudness::ReferenceCommand::parse(arg).map(Command::Reference),
             "quit" => no_arg(Command::Quit),
             "" => Err("empty command".into()),
             v => Err(format!("unknown command {v:?}")),
@@ -774,6 +788,41 @@ mod tests {
                     dropped_frames: 0,
                     error: None,
                     last: Some("recorded 2.0 s (96000 frames), 1 file(s): R_1.wav".into()),
+                },
+            }),
+            loudness: Some(crate::loudness::LoudnessReport {
+                source: "main".into(),
+                attached: true,
+                rate: 48_000,
+                seconds: 182.4,
+                momentary: Some(-13.12),
+                short_term: Some(-14.05),
+                integrated: Some(-14.6),
+                lra: Some(6.3),
+                momentary_max: Some(-9.87),
+                short_term_max: Some(-11.2),
+                true_peak: Some(-2.31),
+                true_peak_max: Some(-0.42),
+                plr: Some(14.18),
+                correlation: Some(0.82),
+                lapped: 0,
+                reference: crate::loudness::ReferenceReport {
+                    state: "ready".into(),
+                    path: Some("/Users/x/Music/reference-master.wav".into()),
+                    name: Some("reference-master.wav".into()),
+                    error: None,
+                    on: true,
+                    engaged: true,
+                    matched: true,
+                    trim_db: 0.0,
+                    match_db: Some(-5.4),
+                    gain_db: -5.4,
+                    integrated: Some(-9.2),
+                    lra: Some(4.1),
+                    true_peak_max: Some(0.3),
+                    seconds: 214.5,
+                    position_s: 63.2,
+                    file_rate: 44_100,
                 },
             }),
         };

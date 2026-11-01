@@ -5,6 +5,12 @@
 //! ([`MixLogic::set`], already decoded: levels as linear gain, pans -100..100, enums as index);
 //! after the cycle's changes [`MixLogic::flush`] recomputes the strips marked dirty and emits
 //! only the gains that changed. Everything is preallocated: no allocation, locks or syscalls.
+//!
+//! X065: `/config/mono/link` ([`MixField::MonoLink`]) makes M/C follow main LR like a DCA: M/C
+//! `FADER` = its own fader x main LR's (x DCAs), and main LR's mute mutes M/C
+//! ([`MuteState::muted`]). "Use Master Fader" ([`MonitorLogic::master_hold`]): while it holds,
+//! main LR's `FADER` / `MUTE` (and what M/C follows) stay at the values latched when the hold
+//! began, and the live main fader / mute go to the monitor level instead.
 
 use super::law::{
     lcr_gains, GRP_USES_LEVEL, MAIN_BALANCE_LAW, PAN_LAW, SENDS_FOLLOW_MUTE, STEREO_TO_MONO,
@@ -71,6 +77,8 @@ pub enum MixField {
     MtxLink(u8),
     /// `/config/mono/mode` (0 = LR+M, 1 = LCR).
     MonoMode,
+    /// `/config/mono/link` ("M/C depends on Main LR").
+    MonoLink,
     /// Solo / monitor / talkback / oscillator (X038, [`super::monitor`]).
     Mon(MonField),
 }
@@ -134,6 +142,8 @@ pub struct MixLogic {
     pair: Box<[u32]>,
     /// `(buslink, mtxlink)` last emitted as `LINK_PAIR` (`None`: never).
     links_sent: Option<(u8, u8)>,
+    /// Main LR fader gain (x DCAs) and mute latched by "Use Master Fader" (module docs).
+    main_hold: Option<(f32, bool)>,
 }
 
 impl MixLogic {
@@ -169,6 +179,7 @@ impl MixLogic {
         Self {
             pair: pair.into(),
             links_sent: None,
+            main_hold: None,
             nodes,
             strips: Box::new([strip; STRIPS]),
             sends: Box::new([[send; MAX_SENDS]; STRIPS]),
@@ -304,8 +315,42 @@ impl MixLogic {
                 self.lcr = on;
                 self.touch_range(0..MAIN);
             }
-            MixField::Mon(m) => self.mon.set(m, v),
+            MixField::MonoLink => {
+                self.mute.mc_link = on;
+                self.touch(MC);
+            }
+            MixField::Mon(m) => {
+                self.mon.set(m, v);
+                self.update_hold();
+            }
             MixField::MuteGroup(_) | MixField::DcaOn(_) | MixField::DcaFader(_) => {}
+        }
+    }
+
+    /// Main LR's live fader gain (x DCAs) and own mute.
+    fn main_live(&self) -> (f32, bool) {
+        (
+            self.strips[MAIN].fader * self.mute.dca_gain(MAIN),
+            self.mute.own_muted(MAIN),
+        )
+    }
+
+    /// Main LR's fader gain and mute as applied to its output (latched while "Use Master Fader"
+    /// holds).
+    fn main_eff(&self) -> (f32, bool) {
+        self.main_hold.unwrap_or_else(|| self.main_live())
+    }
+
+    /// Latch / release main LR for "Use Master Fader" after a monitor change.
+    fn update_hold(&mut self) {
+        match (self.mon.master_hold(), self.main_hold.is_some()) {
+            (true, false) => self.main_hold = Some(self.main_live()),
+            (false, true) => {
+                self.main_hold = None;
+                self.touch(MAIN);
+                self.touch(MC);
+            }
+            _ => {}
         }
     }
 
@@ -318,6 +363,13 @@ impl MixLogic {
     pub fn flush(&mut self, force: bool, mut out: impl FnMut(u32, u16, f32)) {
         if !force && !self.any_dirty && !self.mon.is_dirty() {
             return;
+        }
+        // main LR's live fader / mute (monitor level under "Use Master Fader"); M/C follows
+        // main LR with /config/mono/link
+        let (g, m) = self.main_live();
+        self.mon.set_master(g, m);
+        if self.dirty[MAIN] {
+            self.dirty[MC] = true;
         }
         // taken out for the duration (an empty boxed slice does not allocate)
         let pair = std::mem::take(&mut self.pair);
@@ -410,7 +462,19 @@ impl MixLogic {
     }
 
     fn emit_strip(&mut self, s: usize, force: bool, out: &mut impl FnMut(u32, u16, f32)) {
-        let muted = self.mute.muted(s);
+        let (main_g, main_m) = self.main_eff();
+        let link = self.mute.mc_link;
+        let (fader, muted) = match s {
+            MAIN => (main_g, main_m),
+            MC if link => (
+                self.strips[MC].fader * self.mute.dca_gain(MC) * main_g,
+                self.mute.own_muted(MC) || main_m,
+            ),
+            _ => (
+                self.strips[s].fader * self.mute.dca_gain(s),
+                self.mute.muted(s),
+            ),
+        };
         let live = if muted && SENDS_FOLLOW_MUTE { 0.0 } else { 1.0 };
         let x = self.strips[s];
         let node = self.nodes.strip[s];
@@ -435,7 +499,7 @@ impl MixLogic {
             }
             _ => (1.0, 1.0, 1.0),
         };
-        put(node, param::FADER, x.fader * self.mute.dca_gain(s));
+        put(node, param::FADER, fader);
         put(node, param::MUTE, muted as u8 as f32);
         put(node, param::PAN_L, pl);
         put(node, param::PAN_R, pr);

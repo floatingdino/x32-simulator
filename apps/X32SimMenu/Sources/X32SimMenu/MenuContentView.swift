@@ -25,6 +25,9 @@ struct MenuContentView: View {
                     NSApp.activate(ignoringOtherApps: true)
                 }
                 RecordSection(model: model)
+                if let l = model.loudness {
+                    LoudnessSection(model: model, loudness: l)
+                }
             }
             Toggle("Virtual soundcheck (card in → recorded channels)", isOn: Binding(
                 get: { model.soundcheck },
@@ -307,5 +310,78 @@ struct RecordSection: View {
             }
         }
         .disabled(model.busy)
+    }
+}
+
+/// Loudness readout and reference track A/B (X056). Metering and playback run in the daemon
+/// (`loudness` / `reference` commands); this only shows `status.json` and sends commands.
+struct LoudnessSection: View {
+    @Bindable var model: AppModel
+    let loudness: LoudnessReport
+
+    var body: some View {
+        let r = loudness.reference
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Loudness").font(.subheadline.bold())
+                Menu(loudness.source.isEmpty ? "off" : loudness.source) {
+                    ForEach(LoudnessCommand.menuSources, id: \.self) { tap in
+                        Button(tap) { model.loudnessSource(tap) }
+                    }
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Tap analysed (post fader)")
+                Spacer()
+                Button("Reset") { model.loudnessReset() }
+                    .help("Restart integrated loudness, LRA and the true-peak max")
+            }
+            HStack(spacing: 12) {
+                reading("I", LoudnessFormat.level(loudness.integrated), "LUFS")
+                reading("S", LoudnessFormat.level(loudness.shortTerm), "LUFS")
+                reading("TP", LoudnessFormat.level(loudness.truePeakMax), "dBTP",
+                        warn: loudness.truePeakOver)
+                if loudness.correlation != nil {
+                    reading("Corr", LoudnessFormat.correlation(loudness.correlation), "",
+                            warn: (loudness.correlation ?? 1) < 0)
+                }
+            }
+            .help("I: integrated since reset · S: short-term (3 s) · TP: true-peak max · "
+                  + "LRA \(LoudnessFormat.level(loudness.lra)) LU · PLR \(LoudnessFormat.level(loudness.plr)) LU")
+            HStack {
+                Toggle("Reference", isOn: Binding(get: { r.on }, set: { model.referenceOn($0) }))
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .disabled(!r.ready)
+                    .help("Replace the monitor on the control-room / phones outputs")
+                Text(r.label)
+                    .font(.caption).lineLimit(1).truncationMode(.middle)
+                    .foregroundStyle(r.state == "error" ? .red : (r.ready ? .primary : .secondary))
+                    .help(r.path ?? "")
+                Spacer()
+                Menu("…") {
+                    Button("Load Reference…") { model.referenceLoad() }
+                    Toggle("Loudness Match", isOn: Binding(
+                        get: { r.matched }, set: { model.referenceMatch($0) }))
+                    Button("Unload") { model.referenceUnload() }
+                        .disabled(r.state == "empty")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+            }
+        }
+        .disabled(model.busy)
+    }
+
+    private func reading(_ label: String, _ value: String, _ unit: String,
+                         warn: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
+            Text(label).font(.caption2).foregroundStyle(.secondary)
+            Text(value).font(.system(.callout, design: .monospaced))
+                .foregroundStyle(warn ? Color.orange : .primary)
+            if !unit.isEmpty {
+                Text(unit).font(.caption2).foregroundStyle(.secondary)
+            }
+        }
     }
 }

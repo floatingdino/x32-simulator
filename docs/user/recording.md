@@ -74,7 +74,7 @@ X32-Edit's Recorder panel works like a USB stick in the console:
 
 * **Record** starts recording the console's recorder source, the `/outputs/rec` L/R patch (set it
   in Routing > Outputs > USB recorder, or `/outputs/rec/01..02`), to
-  `<state-dir>/recordings/usb/R_<UTC yyyymmdd-hhmmss>.wav` (24-bit stereo at the engine rate).
+  `<state-dir>/recordings/usb/R_<UTC yyyymmdd-hhmmss>.wav` (24-bit stereo at the engine rate), after the recorder trim (`/config/tape` gain L/R).
 * **Pause** pauses, **Record** resumes, **Stop** finalizes the file.
 * The elapsed time runs in the panel (`/-stat/tape/etime`), the file name shows as the title.
 * Playback, fast-forward and rewind are not emulated: the panel returns to stop.
