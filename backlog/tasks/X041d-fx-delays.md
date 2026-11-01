@@ -2,7 +2,7 @@
 id: X041d
 title: FX family: Delays
 stage: S4
-status: review
+status: done
 owner: agent-X041d
 depends: [X030, X040, X007]
 branch: task/X041d
@@ -33,3 +33,4 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
   Bench (`cargo bench -p x32-blocks --bench fx_delay`, M-series, stereo 64-sample block @48 kHz): DLY defaults 0.40 us, DLY mode M 0.41 us, DLY crossfading every block 0.46 us, 3TAP 0.36 us, 4TAP 0.49 us (budget 30 us).
   Results: `make check` and `make check-full` pass.
   Proposed follow-ups: (1) hardware check (tools/verify-hardware) of the [I] items: whether X32 clamps TIME x FACTOR (we allow 9 s), Offset sign, which 3TAP/4TAP tap feeds back, 4TAP Spread pan law, filter orders, Mix law; (2) if rack memory matters, the per-slot arena of fx-framework.md section 6 could share one 9 s stereo line among DLY/3TAP/4TAP per slot (types never run concurrently); (3) X041g (D/RV, D/CR, D/FL, MODD) can reuse `Line`/`Head` if they are made `pub(crate)`.
+- 2026-11-01 coordinator: merged. Delay line/read head could be made crate-public for X041g; per-slot shared buffer would cut memory 3x.
