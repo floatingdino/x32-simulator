@@ -447,10 +447,41 @@ mod tests {
             assert!(d.sample_rate >= 0.0);
         }
         let _ = find_output_device("definitely-not-a-device-name-xyz").unwrap();
-        if let Some(d) = find_output_device(crate::DEFAULT_OUTPUT).unwrap() {
-            assert_ne!(d.name, SIMULATOR_DEVICE);
-            assert!(d.output_channels > 0);
+    }
+
+    /// Output-device enumeration and lookup (X022). Skipped when the machine has no output
+    /// device other than the simulator's own (headless CI). Read-only: opens nothing.
+    #[test]
+    fn enumerates_output_devices_when_present() {
+        let outs = list_output_devices().unwrap();
+        let usable: Vec<&DeviceInfo> = outs
+            .iter()
+            .filter(|d| !d.name.eq_ignore_ascii_case(SIMULATOR_DEVICE))
+            .collect();
+        if usable.is_empty() {
+            eprintln!("skipped: no host output device");
+            assert_eq!(default_output_device().unwrap(), None);
+            return;
         }
+        for d in &outs {
+            assert!(!d.name.is_empty());
+            assert!(d.output_channels > 0, "{d:?}");
+            assert!(d.sample_rate > 0.0, "{d:?}");
+            if !d.uid.is_empty() {
+                assert_eq!(
+                    find_output_device(&d.uid).unwrap().map(|x| x.id),
+                    Some(d.id)
+                );
+            }
+            assert!(find_output_device(&d.name).unwrap().is_some());
+            assert!(is_alive(d.id));
+        }
+        let def = find_output_device(crate::DEFAULT_OUTPUT)
+            .unwrap()
+            .expect("a default output when output devices exist");
+        assert_ne!(def.name, SIMULATOR_DEVICE);
+        assert!(def.output_channels > 0);
+        assert_eq!(default_output_device().unwrap().map(|d| d.id), Some(def.id));
     }
 
     #[test]

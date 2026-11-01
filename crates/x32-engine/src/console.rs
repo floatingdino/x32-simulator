@@ -3,8 +3,9 @@
 //!
 //! One [`Console::cycle`]: apply queued parameters ([`ParamPipeline`]: the attached x32-model
 //! store's changes, see [`Console::attach_store`], then the direct lane) -> card in 1-32 from the
-//! caller -> parallel engine cycle -> card out 1-32 to the caller -> FX 1-4 outputs copied to the
-//! FX-return externals for the next cycle -> telemetry poll. RT-safe: no allocation, locks or
+//! caller -> parallel engine cycle -> card out 1-32 to the caller -> FX 1-4 outputs and bus
+//! 1-16 POST copied to the FX-return / bus-feedback externals for the next cycle -> telemetry
+//! poll. Routing tables (X023) are published through [`Console::take_routing`]. RT-safe: no allocation, locks or
 //! syscalls (the engine makes one futex wake only if a worker sleeps).
 
 use std::time::Duration;
@@ -17,11 +18,13 @@ use crate::params::{
     ApplyReport, BindError, ParamPipeline, ParamSender, PipelineConfig, PipelineError,
     PipelineStats, TelemetryRx,
 };
+use crate::routing::addr::Phys;
+use crate::routing::{RoutingSender, RoutingTable};
 use crate::sched::{Engine, EngineConfig};
 use crate::stats::StatsHandle;
 use crate::topology::{
-    self, BlockFactory, Placeholders, Topology, CARD_CHANNELS, EXT_AUX_IN, EXT_CARD_IN,
-    EXT_FX_RETURN, FX_WITH_RETURNS, OUT_CARD,
+    self, BlockFactory, Placeholders, Topology, BUSES, CARD_CHANNELS, EXT_AUX_IN, EXT_BUS_FEEDBACK,
+    EXT_CARD_IN, EXT_FX_RETURN, FX_WITH_RETURNS, OUT_CARD,
 };
 
 /// Console build options.
@@ -65,6 +68,7 @@ pub struct Console {
     params: ParamPipeline,
     cfg: ConsoleConfig,
     last_apply: ApplyReport,
+    routing: Option<RoutingSender>,
 }
 
 /// Why a store could not be attached.
@@ -88,7 +92,9 @@ impl std::error::Error for AttachError {}
 impl Console {
     /// Build with blocks from `factory` and start the worker pool (control thread).
     pub fn build(cfg: ConsoleConfig, factory: &mut dyn BlockFactory) -> Result<Self, GraphError> {
-        let (graph, topo) = topology::build(cfg.block, cfg.sample_rate as f32, factory)?;
+        let mut routing = RoutingSender::new(RoutingTable::silent());
+        let (graph, topo) =
+            topology::build_routed(cfg.block, cfg.sample_rate as f32, factory, &mut routing)?;
         let mut telem = topo.inputs.clone();
         telem.extend(&topo.buses);
         telem.extend([topo.main, topo.mc]);
@@ -112,6 +118,7 @@ impl Console {
             params,
             cfg,
             last_apply: ApplyReport::default(),
+            routing: Some(routing),
         })
     }
 
@@ -239,6 +246,10 @@ impl Console {
                     .copy_to_external(Port::node(fx, side), EXT_FX_RETURN + 2 * k + side as usize);
             }
         }
+        for b in 0..BUSES {
+            let p = Port::node(self.topo.buses[b], crate::strip::tap::POST);
+            self.engine.copy_to_external(p, EXT_BUS_FEEDBACK + b);
+        }
         let c = self.engine.cycle();
         self.params.publish_telemetry(&mut self.engine, c);
     }
@@ -251,10 +262,25 @@ impl Console {
         }
     }
 
-    /// Fill aux-in source `k` (`0..8`) for the next cycle (silence by default; X023 supplies
-    /// local sources / test signals).
+    /// Fill aux-in source `k` (`0..6` aux jacks, `6`/`7` USB player L/R) for the next cycle
+    /// (silence by default). Same as [`Console::input_mut`].
     pub fn aux_in_mut(&mut self, k: usize) -> &mut [f32] {
         self.engine.external_mut(EXT_AUX_IN + k)
+    }
+
+    /// Test-signal hook: the buffer of raw input `p` (local / AES50 / aux / USB / talkback, or
+    /// card in) for the next cycle. Silence unless written; the content persists across cycles
+    /// until overwritten (card in is overwritten by every [`Console::cycle`]). The routing
+    /// decides which channels and outputs it reaches.
+    pub fn input_mut(&mut self, p: Phys) -> &mut [f32] {
+        self.engine.external_mut(p.external())
+    }
+
+    /// The routing table publisher (only once): hand it to a
+    /// [`crate::routing::RoutingControl`] on the control thread. Until a table is published the
+    /// console runs [`RoutingTable::passthrough`].
+    pub fn take_routing(&mut self) -> Option<RoutingSender> {
+        self.routing.take()
     }
 }
 
@@ -331,8 +357,9 @@ mod tests {
         let src = t
             .output_source(Source::tap(StripRef::FxRtn(0), tap::POST))
             .unwrap();
-        tx.set(t.output, block::MIX, param::ROUTE, src as f32)
-            .unwrap();
+        let mut table = RoutingTable::passthrough(&t);
+        table.outputs[OUT_CARD] = crate::routing::Route { src, gain: 1.0 };
+        c.take_routing().unwrap().publish(table);
         tx.send(t.inputs[0], ParamMsg::Commit).unwrap();
         // the gains ramp across the first block: let them settle on silence
         c.warm_up(1);

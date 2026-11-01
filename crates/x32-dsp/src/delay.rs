@@ -9,6 +9,13 @@
 //! - [`AllpassReader`]: 1st-order Thiran allpass interpolation (flat magnitude, approximate phase; state per
 //!   reader, delay must change slowly). Error for a unit sine is bounded by `0.06 * w^3` (measured). Fractional part kept in [0.5, 1.5) for a well-placed pole.
 //!
+//! Helpers (forked from wing-simulator wing-blocks `models/fx_delay.rs` `XfadeHead`, `fx_reverb/core.rs`
+//! `XfadeTap` and `fx_enhance.rs` `Lat` @ 957b406):
+//! - [`CrossfadeTap`]: a read position that changes by cross-fading two reads instead of gliding (a jump of a
+//!   long delay time would otherwise read the line at many times normal speed: pitch sweep, aliasing). Used
+//!   by digital delays, reverb echo taps and the channel delay.
+//! - [`FixedDelay`]: small inline power-of-two delay for dry-path latency alignment (no heap).
+//!
 //! Valid delays: `0..=max_delay` (linear), `1..=max_delay` (Lagrange needs one future/past neighbour on each
 //! side, `d >= 1`), `0.5..=max_delay` (allpass). Out-of-range delays are clamped.
 
@@ -111,6 +118,126 @@ impl AllpassReader {
     }
 }
 
+/// Interpolation used by [`CrossfadeTap::read`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Interp {
+    Linear,
+    Lagrange3,
+}
+
+/// Cross-fading read head: a target change starts a linear cross-fade from the current delay to the new one
+/// over `1 / inc` samples; a change during a fade is taken up when that fade ends.
+#[derive(Clone, Copy, Debug)]
+pub struct CrossfadeTap {
+    cur: f32,
+    next: f32,
+    g: f32,
+    fading: bool,
+}
+
+impl Default for CrossfadeTap {
+    fn default() -> Self {
+        Self::new(1.0)
+    }
+}
+
+impl CrossfadeTap {
+    pub fn new(d: f32) -> Self {
+        Self {
+            cur: d,
+            next: d,
+            g: 0.0,
+            fading: false,
+        }
+    }
+
+    /// Jump to `d` without a fade (reset / prepare).
+    pub fn jump(&mut self, d: f32) {
+        *self = Self::new(d);
+    }
+
+    /// Cross-fade increment per sample for a fade of `fade_s` seconds.
+    pub fn inc_for(fade_s: f64, fs: f64) -> f32 {
+        (1.0 / (fade_s * fs).max(1.0)) as f32
+    }
+
+    /// Delay currently read (the old one while fading).
+    pub fn delay(&self) -> f32 {
+        self.cur
+    }
+
+    pub fn is_fading(&self) -> bool {
+        self.fading
+    }
+
+    /// Read `line` at the head's delay, moving towards `target` (samples; `d = 0` = newest sample).
+    #[inline]
+    pub fn read(&mut self, line: &DelayLine, target: f32, inc: f32, interp: Interp) -> f32 {
+        if !self.fading && target != self.cur {
+            self.next = target;
+            self.fading = true;
+            self.g = 0.0;
+        }
+        let rd = |d: f32| match interp {
+            Interp::Linear => line.read_linear(d),
+            Interp::Lagrange3 => line.read_lagrange3(d),
+        };
+        let a = rd(self.cur);
+        if !self.fading {
+            return a;
+        }
+        let b = rd(self.next);
+        let y = a + (b - a) * self.g;
+        self.g += inc;
+        if self.g >= 1.0 {
+            self.cur = self.next;
+            self.fading = false;
+        }
+        y
+    }
+}
+
+/// Inline delay of up to `N - 1` samples (`N` a power of two), for latency alignment of a dry path.
+#[derive(Clone, Copy, Debug)]
+pub struct FixedDelay<const N: usize> {
+    buf: [f32; N],
+    pos: usize,
+    d: usize,
+}
+
+impl<const N: usize> FixedDelay<N> {
+    pub fn new(d: usize) -> Self {
+        assert!(
+            N.is_power_of_two(),
+            "FixedDelay size must be a power of two"
+        );
+        Self {
+            buf: [0.0; N],
+            pos: 0,
+            d: d.min(N - 1),
+        }
+    }
+
+    pub fn set_delay(&mut self, d: usize) {
+        self.d = d.min(N - 1);
+    }
+
+    pub fn delay(&self) -> usize {
+        self.d
+    }
+
+    pub fn reset(&mut self) {
+        self.buf = [0.0; N];
+    }
+
+    #[inline(always)]
+    pub fn tick(&mut self, x: f32) -> f32 {
+        self.pos = (self.pos + 1) & (N - 1);
+        self.buf[self.pos] = x;
+        self.buf[self.pos.wrapping_sub(self.d) & (N - 1)]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,5 +293,50 @@ mod tests {
                 assert!(ap <= ap_bound, "allpass f={f_hz} d={d}: {ap} > {ap_bound}");
             }
         }
+    }
+
+    #[test]
+    fn crossfade_tap_switches_without_jump() {
+        let mut dl = DelayLine::new(1000);
+        let mut tap = CrossfadeTap::new(100.0);
+        let inc = CrossfadeTap::inc_for(0.001, 48_000.0); // 48 samples
+        let w = 2.0 * core::f64::consts::PI * 200.0 / 48_000.0;
+        let mut prev = 0.0f32;
+        let mut max_step = 0.0f32;
+        for n in 0..3000 {
+            dl.push((w * n as f64).sin() as f32);
+            let target = if n < 1500 { 100.0 } else { 700.0 };
+            let y = tap.read(&dl, target, inc, Interp::Lagrange3);
+            if n > 1000 {
+                max_step = max_step.max((y - prev).abs());
+            }
+            prev = y;
+            if n == 1520 {
+                assert!(tap.is_fading());
+            }
+        }
+        // a hard switch would step by up to 2; the fade keeps steps near the signal slope (w)
+        assert!(max_step < 0.1, "{max_step}");
+        assert_eq!(tap.delay(), 700.0);
+        assert!(!tap.is_fading());
+        // settled read equals the integer delay exactly
+        let mut dl = DelayLine::new(16);
+        for i in 0..20 {
+            dl.push(i as f32);
+        }
+        let mut t = CrossfadeTap::default();
+        t.jump(5.0);
+        assert_eq!(t.read(&dl, 5.0, 0.1, Interp::Linear), 14.0);
+    }
+
+    #[test]
+    fn fixed_delay() {
+        let mut d = FixedDelay::<8>::new(3);
+        let out: Vec<f32> = (1..=6).map(|i| d.tick(i as f32)).collect();
+        assert_eq!(out, vec![0.0, 0.0, 0.0, 1.0, 2.0, 3.0]);
+        d.set_delay(100);
+        assert_eq!(d.delay(), 7);
+        d.reset();
+        assert_eq!(d.tick(9.0), 0.0);
     }
 }

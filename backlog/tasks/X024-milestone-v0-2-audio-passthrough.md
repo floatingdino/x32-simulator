@@ -4,7 +4,7 @@ title: Milestone v0.2: audio passthrough
 stage: S2
 status: todo
 owner: -
-depends: [X020, X022, X023]
+depends: [X020, X022, X023, X025]
 branch: -
 ---
 
@@ -21,3 +21,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 
 ## Log
 - 2026-11-01 coordinator: created.
+- 2026-11-01 coordinator (from X022): include live host-output check (card/31-32 -> default/Scarlett) and reload-hostio without restart; extend router.rs for AES50/P16 if X023 produces them.

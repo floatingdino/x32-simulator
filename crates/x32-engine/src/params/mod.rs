@@ -78,6 +78,11 @@
 //! the ordering rules, click-freedom from the RT smoothing. Cost: see `benches/params.rs` and
 //! docs/research/engine.md.
 //!
+//! # Off-RT change consumers
+//!
+//! Control-side state derived from the store (X025 routing refresh) uses a store hook, not the
+//! RT queue: [`watch::ChangeWatch`].
+//!
 //! # Telemetry
 //!
 //! Registered nodes get `telemetry(writer)` every `telemetry_every` cycles after the cycle;
@@ -91,6 +96,7 @@ mod pipeline;
 pub mod strip;
 mod telemetry;
 pub mod values;
+pub mod watch;
 
 pub use map::{BindError, ParamMap, ParamMapBuilder, SendPart, MAX_SEND_TYPES, TARGET_BASE};
 pub use pipeline::{

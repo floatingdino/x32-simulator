@@ -1,12 +1,14 @@
-# Host output bridge (x32-hostio). Each route patches a console tap to host device channels.
+# Host output bridge (x32-hostio). Each route patches X32 outputs to host device channels.
+# Taps: local/1-16, aux/1-6, card/1-32, aes50a/1-48, aes50b/1-48, p16/1-16, cr (L/R), phones (L/R).
 [hostio]
 latency_ms = 5.0            # extra latency on top of one device buffer + one engine burst
 
-# Monitor A (L/R) -> outputs 1/2 of the system default output device, like the console's
-# monitor/phones out (solo-aware). "default" is resolved when the daemon starts.
+# Card outs 31/32 (what the DAW would record on inputs 31/32 of "X32 Simulator") ->
+# outputs 1/2 of the system default output device. "default" is resolved when the bridge starts.
 [[hostio.route]]
-map = 'mon/1 -> "default" 1/2'
+map = 'card/31-32 -> "default" 1/2'
 
 # More examples (device names as shown in Audio MIDI Setup, or a device UID):
-# map = 'main/1 -> "MacBook Pro Speakers" 1/2'
-# map = 'usb_out/31-32 -> "My Interface" 3/4'
+# map = 'card/31-32 -> "Scarlett 2i4 USB" 1/2'
+# map = 'local/1-2 -> "MacBook Pro Speakers" 1/2'
+# map = 'cr -> "My Interface" 3/4'

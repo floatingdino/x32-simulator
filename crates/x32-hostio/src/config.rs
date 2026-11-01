@@ -1,43 +1,56 @@
-//! Route mapping config: which simulator signal taps go to which host device channels.
+//! Route mapping config: which X32 outputs go to which host device channels.
 //!
-//! The tap set below is still the Wing one (monitor A/B, main 1-4, matrix 1-8, ...) except the USB
-//! (card) out width; X022 replaces it with the X32 output set.
+//! The source side of a route is an **X32 output tap**, like patching a physical output of the
+//! console (signal-flow.md section 1, "OUTPUTS"):
 //!
-//! The source side of a route is a general **tap reference** into the console, like patching a
-//! real console output: the monitor section (headphones/monitor speakers, which will follow solo
-//! once T038 lands), mains, busses, matrices, USB outs or local outs.
+//! | Tap | Lanes | X32 output | Engine (X021) |
+//! |---|---|---|---|
+//! | `local/1-16`  | 16 | local XLR outs (`/outputs/main/01..16`) | output patch |
+//! | `aux/1-6`     | 6  | aux outs (`/outputs/aux/01..06`) | output patch |
+//! | `card/1-32`   | 32 | card (X-USB) outs = the virtual device's inputs | output patch |
+//! | `aes50a/1-48` | 48 | AES50 A outs | silence (X023) |
+//! | `aes50b/1-48` | 48 | AES50 B outs | silence (X023) |
+//! | `p16/1-16`    | 16 | P16 (Ultranet) outs (`/outputs/p16/01..16`) | silence (X023) |
+//! | `cr` (`.L`/`.R`) | 2 | control-room (monitor) out L/R | silence (monitor section) |
+//! | `phones` (`.L`/`.R`) | 2 | phones out L/R | silence (monitor section) |
+//!
+//! Taps the engine does not produce yet read silence (see [`crate::router::resolve`]), so a
+//! config written today keeps working once they exist.
 //!
 //! ```text
-//! mon/1         -> "default" 1/2               monitor A, L/R (follows solo, T038)
-//! main/1        -> "MacBook Pro Speakers" 1/2   main 1 L/R
-//! bus/3.L       -> "My Interface" 3             one side of a stereo tap
-//! usb_out/31-32 -> "My Interface" 1/2           USB out channels (lists: 1,3,5 / ranges: 1-8)
-//! usb_out 31/32 -> BuiltInSpeakerDevice 1/2    legacy form for channel taps; unquoted = UID
+//! card/31-32   -> "default" 1/2               card outs 31/32 on the system default output
+//! local/1-2    -> "Scarlett 2i4 USB" 1/2       local XLR outs 1/2
+//! cr           -> "MacBook Pro Speakers" 1/2   control room L/R
+//! phones.L     -> "My Interface" 3             one side of a stereo tap
+//! aes50a/1,3,5 -> AppleUSBAudioEngine:x:1 1-3  lists and ranges; unquoted device = UID/name
+//! card 31/32   -> "My Interface" 1/2           legacy "kind list" form
+//! aux          -> "My Interface" 1-6           bare flat kind = all its lanes
 //! ```
+//!
+//! Aliases: `local_out`/`out`/`xlr`, `aux_out`, `card_out`/`usb`/`usb_out`, `aes50-a`/`aes50_a`,
+//! `ultranet`, `mon`/`monitor`/`control_room`, `ph`/`headphones`. Device channels are 1-based,
+//! `/`- or `,`-separated with `a-b` ranges, and must match the tap's lane count. A device
+//! channel may be fed by only one tap lane; one tap lane may feed any number of device channels
+//! (on one or several devices).
 //!
 //! The device name [`DEFAULT_OUTPUT`] (`"default"`) means the system's default output device
 //! when the bridge starts (never the simulator's own device).
 //!
-//! Taps ([`Tap`]): `mon/1..2` (A, B), `main/1..4`, `bus/1..16`, `mtx/1..8` are stereo
-//! (lanes L, R; append `.L`/`.R` for one side); `usb_out/<channels>` (1-32) and
-//! `local_out/<channels>` (1-8) are flat channel taps. Device channels are 1-based, `/`- or
-//! `,`-separated with `a-b` ranges, and must match the tap's lane count. Resolving a tap to an
-//! engine port is the engine's job (T024/T038); this module only parses and validates.
-//!
 //! TOML (a `[hostio]` table in the daemon config, or a standalone document); see
-//! [`EXAMPLE_TOML`] for the default config (monitor A -> default output 1/2):
+//! [`EXAMPLE_TOML`]:
 //!
 //! ```toml
 //! [hostio]
 //! latency_ms = 5.0                 # default extra latency for every device
+//! buffer_frames = 128              # optional device IO buffer request
 //!
 //! [[hostio.route]]
-//! map = 'mon/1 -> "default" 1/2'
+//! map = 'card/31-32 -> "default" 1/2'
 //!
 //! [[hostio.route]]                 # structured form; per-route latency override
-//! source = "usb_out/31-32"
-//! device = "My Interface"
-//! channels = "3/4"
+//! source = "local/1-2"
+//! device = "Scarlett 2i4 USB"
+//! channels = "1/2"
 //! latency_ms = 8.0
 //! ```
 //!
@@ -48,33 +61,48 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-/// Default host-output config (`crates/x32-hostio/hostio.example.toml`): monitor A (follows
-/// solo) on outputs 1/2 of the system default output device.
+/// Example host-output config (`crates/x32-hostio/hostio.example.toml`): card outs 31/32 on
+/// outputs 1/2 of the system default output device.
 pub const EXAMPLE_TOML: &str = include_str!("../hostio.example.toml");
 
 /// Route device name for "the system's default output device" (resolved when a bridge starts).
 pub const DEFAULT_OUTPUT: &str = "default";
 
-/// A signal tap in the simulated console. Stable: the engine maps each variant to a port
-/// (T024 for USB/local outs, mains, busses, matrices; T038 for the monitor section).
+/// An X32 output tap (one physical/virtual output block of the console). Stable: the router
+/// maps each lane to an engine port ([`crate::router::resolve`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Tap {
-    /// Monitor section output: 1 = monitor A (PH, phones), 2 = monitor B (SPK, speakers). Stereo;
-    /// follows solo: a monitor a route plays receives every solo, whatever `cfg/solo/mon` (T03G).
-    Monitor(u8),
-    /// Main bus 1-4. Stereo.
-    Main(u8),
-    /// Mix bus 1-16. Stereo.
-    Bus(u8),
-    /// Matrix 1-8. Stereo.
-    Matrix(u8),
-    /// USB outputs to the host (the virtual device's inputs); 32 lanes = channels (X32 card).
-    UsbOut,
-    /// Local (analogue) outputs; 8 lanes = channels.
+    /// Local XLR outputs 1-16.
     LocalOut,
+    /// Aux outputs 1-6.
+    AuxOut,
+    /// Card (X-USB) outputs 1-32: what the DAW records from the "X32 Simulator" device.
+    CardOut,
+    /// AES50 port A outputs 1-48.
+    Aes50A,
+    /// AES50 port B outputs 1-48.
+    Aes50B,
+    /// P16 (Ultranet) outputs 1-16.
+    P16,
+    /// Control-room (monitor) output, stereo.
+    ControlRoom,
+    /// Phones output, stereo.
+    Phones,
 }
 
-/// Lane names of stereo taps.
+/// Every tap, in display order.
+pub const ALL_TAPS: [Tap; 8] = [
+    Tap::LocalOut,
+    Tap::AuxOut,
+    Tap::CardOut,
+    Tap::Aes50A,
+    Tap::Aes50B,
+    Tap::P16,
+    Tap::ControlRoom,
+    Tap::Phones,
+];
+
+/// Left lane of a stereo tap.
 pub const LEFT: u16 = 1;
 /// Right lane of a stereo tap.
 pub const RIGHT: u16 = 2;
@@ -83,60 +111,57 @@ impl Tap {
     /// Number of lanes (2 for stereo taps, channel count for flat taps).
     pub fn width(self) -> u16 {
         match self {
-            Tap::Monitor(_) | Tap::Main(_) | Tap::Bus(_) | Tap::Matrix(_) => 2,
-            Tap::UsbOut => 32,
-            Tap::LocalOut => 8,
+            Tap::LocalOut | Tap::P16 => 16,
+            Tap::AuxOut => 6,
+            Tap::CardOut => 32,
+            Tap::Aes50A | Tap::Aes50B => 48,
+            Tap::ControlRoom | Tap::Phones => 2,
         }
     }
 
     /// Whether lanes are L/R of a stereo signal (vs. numbered channels).
     pub fn is_stereo(self) -> bool {
-        self.width() == 2 && !matches!(self, Tap::UsbOut | Tap::LocalOut)
+        matches!(self, Tap::ControlRoom | Tap::Phones)
     }
 
-    fn kind_name(self) -> &'static str {
+    /// Canonical config name.
+    pub fn name(self) -> &'static str {
         match self {
-            Tap::Monitor(_) => "mon",
-            Tap::Main(_) => "main",
-            Tap::Bus(_) => "bus",
-            Tap::Matrix(_) => "mtx",
-            Tap::UsbOut => "usb_out",
-            Tap::LocalOut => "local_out",
+            Tap::LocalOut => "local",
+            Tap::AuxOut => "aux",
+            Tap::CardOut => "card",
+            Tap::Aes50A => "aes50a",
+            Tap::Aes50B => "aes50b",
+            Tap::P16 => "p16",
+            Tap::ControlRoom => "cr",
+            Tap::Phones => "phones",
         }
     }
 
-    /// Indexed tap from a kind name, validating the index range.
-    fn indexed(kind: &str, n: u16) -> Result<Self, ConfigError> {
-        let (max, f): (u16, fn(u8) -> Tap) = match kind {
-            "mon" | "monitor" => (2, Tap::Monitor),
-            "main" | "mains" => (4, Tap::Main),
-            "bus" => (16, Tap::Bus),
-            "mtx" | "matrix" => (8, Tap::Matrix),
-            _ => return err(format!("unknown tap '{kind}'")),
-        };
-        if n == 0 || n > max {
-            return err(format!("{kind}/{n}: index must be 1..{max}"));
-        }
-        Ok(f(n as u8))
+    /// Tap from a (case-insensitive) name or alias.
+    pub fn from_name(kind: &str) -> Option<Self> {
+        Some(match kind.trim().to_ascii_lowercase().as_str() {
+            "local" | "local_out" | "out" | "xlr" => Tap::LocalOut,
+            "aux" | "aux_out" => Tap::AuxOut,
+            "card" | "card_out" | "usb" | "usb_out" => Tap::CardOut,
+            "aes50a" | "aes50-a" | "aes50_a" => Tap::Aes50A,
+            "aes50b" | "aes50-b" | "aes50_b" => Tap::Aes50B,
+            "p16" | "ultranet" => Tap::P16,
+            "cr" | "mon" | "monitor" | "control_room" => Tap::ControlRoom,
+            "phones" | "ph" | "headphones" => Tap::Phones,
+            _ => return None,
+        })
     }
 
-    fn flat(kind: &str) -> Option<Self> {
-        match kind {
-            "usb_out" | "usb" | "usbout" => Some(Tap::UsbOut),
-            "local_out" | "local" | "out" => Some(Tap::LocalOut),
-            _ => None,
-        }
+    /// All lanes of this tap.
+    pub fn lanes(self) -> impl Iterator<Item = TapChannel> {
+        (1..=self.width()).map(move |lane| TapChannel { tap: self, lane })
     }
 }
 
 impl fmt::Display for Tap {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Tap::Monitor(n) | Tap::Main(n) | Tap::Bus(n) | Tap::Matrix(n) => {
-                write!(f, "{}/{n}", self.kind_name())
-            }
-            _ => f.write_str(self.kind_name()),
-        }
+        f.write_str(self.name())
     }
 }
 
@@ -152,12 +177,8 @@ pub struct TapChannel {
 impl fmt::Display for TapChannel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.tap.is_stereo() {
-            write!(
-                f,
-                "{}.{}",
-                self.tap,
-                if self.lane == LEFT { "L" } else { "R" }
-            )
+            let side = if self.lane == LEFT { "L" } else { "R" };
+            write!(f, "{}.{side}", self.tap)
         } else {
             write!(f, "{}/{}", self.tap, self.lane)
         }
@@ -169,12 +190,20 @@ impl fmt::Display for TapChannel {
 pub struct Route {
     /// Tap lanes.
     pub sources: Vec<TapChannel>,
-    /// Device name or UID.
+    /// Device name or UID ([`DEFAULT_OUTPUT`]: the system default output device).
     pub device: String,
     /// 1-based device output channels.
     pub device_channels: Vec<u16>,
     /// Per-route extra latency override.
     pub latency: Option<Duration>,
+}
+
+impl fmt::Display for Route {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let src: Vec<String> = self.sources.iter().map(|s| s.to_string()).collect();
+        let ch: Vec<String> = self.device_channels.iter().map(|c| c.to_string()).collect();
+        write!(f, "{} -> {:?} {}", src.join("+"), self.device, ch.join("/"))
+    }
 }
 
 /// Config / parse error.
@@ -220,56 +249,61 @@ pub fn parse_channel_list(s: &str) -> Result<Vec<u16>, ConfigError> {
     Ok(out)
 }
 
-/// Parse a tap reference: `mon/1`, `main/2.L`, `usb_out/31-32`, or legacy `usb_out 31/32`.
+/// Parse a tap reference: `card/31-32`, `local/1,3`, `aux` (all lanes), `cr`, `cr.L`,
+/// `phones/R`, or the legacy `card 31/32` form. Several references may be joined with `+`
+/// (`card/31+local/1`), lanes in order.
 pub fn parse_tap(s: &str) -> Result<Vec<TapChannel>, ConfigError> {
     let s = s.trim();
-    // Legacy "kind list" form, only for flat channel taps.
-    if let Some((kind, list)) = s.split_once(char::is_whitespace) {
-        let kind = kind.to_ascii_lowercase();
-        let tap = Tap::flat(&kind).ok_or_else(|| {
-            ConfigError(format!(
-                "tap '{s}': use 'kind/index' (e.g. 'mon/1', 'bus/3.L')"
-            ))
-        })?;
-        return flat_lanes(tap, &parse_channel_list(list.trim())?);
+    if s.contains('+') {
+        let mut out = Vec::new();
+        for part in s.split('+') {
+            out.extend(parse_tap(part)?);
+        }
+        return Ok(out);
     }
-    let (kind, rest) = s
-        .split_once('/')
-        .ok_or_else(|| ConfigError(format!("tap '{s}': expected 'kind/index'")))?;
-    let kind = kind.trim().to_ascii_lowercase();
-    if let Some(tap) = Tap::flat(&kind) {
-        let list: Vec<u16> = parse_channel_list(&rest.replace('/', ","))?;
-        return flat_lanes(tap, &list);
+    if s.is_empty() {
+        return err("empty tap");
     }
-    let (idx, side) = match rest.split_once('.') {
-        Some((i, side)) => (i, Some(side.trim().to_ascii_uppercase())),
-        None => (rest, None),
-    };
-    let n: u16 = idx
-        .trim()
-        .parse()
-        .map_err(|_| ConfigError(format!("tap '{s}': bad index '{idx}'")))?;
-    let tap = Tap::indexed(&kind, n)?;
-    let lanes: &[u16] = match side.as_deref() {
-        None => &[LEFT, RIGHT],
-        Some("L") => &[LEFT],
-        Some("R") => &[RIGHT],
-        Some(x) => return err(format!("tap '{s}': side must be L or R, got '{x}'")),
-    };
+    // `kind`, `kind/rest`, `kind.side` or legacy `kind list`.
+    let split = s
+        .find(|c: char| c == '/' || c == '.' || c.is_whitespace())
+        .unwrap_or(s.len());
+    let (kind, rest) = (
+        &s[..split],
+        s[split..].trim_start_matches(['/', '.']).trim(),
+    );
+    let tap = Tap::from_name(kind).ok_or_else(|| {
+        ConfigError(format!(
+            "unknown tap '{kind}' in '{s}' (local, aux, card, aes50a, aes50b, p16, cr, phones)"
+        ))
+    })?;
+    if rest.is_empty() {
+        return Ok(tap.lanes().collect());
+    }
+    if tap.is_stereo() {
+        let lanes = match rest.to_ascii_uppercase().as_str() {
+            "L" => vec![LEFT],
+            "R" => vec![RIGHT],
+            "LR" | "L/R" | "L,R" => vec![LEFT, RIGHT],
+            _ => parse_channel_list(rest)
+                .map_err(|_| ConfigError(format!("tap '{s}': side must be L or R")))?,
+        };
+        return lanes_of(tap, &lanes);
+    }
+    lanes_of(tap, &parse_channel_list(rest)?)
+}
+
+fn lanes_of(tap: Tap, lanes: &[u16]) -> Result<Vec<TapChannel>, ConfigError> {
+    for &c in lanes {
+        if c > tap.width() {
+            return err(format!("{tap} has {} lanes, got {c}", tap.width()));
+        }
+    }
     Ok(lanes.iter().map(|&lane| TapChannel { tap, lane }).collect())
 }
 
-fn flat_lanes(tap: Tap, chans: &[u16]) -> Result<Vec<TapChannel>, ConfigError> {
-    for &c in chans {
-        if c > tap.width() {
-            return err(format!("{tap} has {} channels, got {c}", tap.width()));
-        }
-    }
-    Ok(chans.iter().map(|&lane| TapChannel { tap, lane }).collect())
-}
-
 impl Route {
-    /// Parse a route line `mon/1 -> "My Interface" 1/2`.
+    /// Parse a route line `card/31-32 -> "My Interface" 1/2`.
     pub fn parse(line: &str) -> Result<Self, ConfigError> {
         let (src, dst) = line
             .split_once("->")
@@ -379,7 +413,7 @@ fn ms(v: f64) -> Result<Duration, ConfigError> {
 }
 
 impl HostIoConfig {
-    /// The default config ([`EXAMPLE_TOML`]: monitor A -> default output 1/2).
+    /// The example config ([`EXAMPLE_TOML`]: card out 31/32 -> default output 1/2).
     pub fn example() -> Self {
         Self::from_toml_str(EXAMPLE_TOML).expect("example config parses")
     }
@@ -451,69 +485,109 @@ mod tests {
     }
 
     #[test]
-    fn parses_tap_references() {
-        let r = Route::parse(r#"mon/1 -> "My Interface" 1/2"#).unwrap();
-        assert_eq!(r.device, "My Interface");
+    fn parses_every_x32_output_tap() {
+        assert_eq!(
+            parse_tap("card/31-32").unwrap(),
+            vec![tc(Tap::CardOut, 31), tc(Tap::CardOut, 32)]
+        );
+        assert_eq!(
+            parse_tap("local/1,16").unwrap(),
+            vec![tc(Tap::LocalOut, 1), tc(Tap::LocalOut, 16)]
+        );
+        assert_eq!(parse_tap("aux/6").unwrap(), vec![tc(Tap::AuxOut, 6)]);
+        assert_eq!(parse_tap("aux").unwrap().len(), 6);
+        assert_eq!(parse_tap("aes50a/48").unwrap(), vec![tc(Tap::Aes50A, 48)]);
+        assert_eq!(parse_tap("AES50-B/1").unwrap(), vec![tc(Tap::Aes50B, 1)]);
+        assert_eq!(parse_tap("p16/1-16").unwrap().len(), 16);
+        assert_eq!(
+            parse_tap("cr").unwrap(),
+            vec![tc(Tap::ControlRoom, LEFT), tc(Tap::ControlRoom, RIGHT)]
+        );
+        assert_eq!(parse_tap("phones.R").unwrap(), vec![tc(Tap::Phones, RIGHT)]);
+        assert_eq!(
+            parse_tap("mon/l").unwrap(),
+            vec![tc(Tap::ControlRoom, LEFT)]
+        );
+        assert_eq!(parse_tap("ph/2").unwrap(), vec![tc(Tap::Phones, RIGHT)]);
+        assert_eq!(
+            parse_tap("usb_out 31/32").unwrap(),
+            vec![tc(Tap::CardOut, 31), tc(Tap::CardOut, 32)]
+        );
+        assert_eq!(
+            parse_tap("card/32+local/1").unwrap(),
+            vec![tc(Tap::CardOut, 32), tc(Tap::LocalOut, 1)]
+        );
+        for t in ALL_TAPS {
+            assert_eq!(Tap::from_name(t.name()), Some(t));
+            assert_eq!(parse_tap(t.name()).unwrap().len(), t.width() as usize);
+            // Display round-trips
+            for l in t.lanes() {
+                assert_eq!(parse_tap(&l.to_string()).unwrap(), vec![l], "{l}");
+            }
+        }
+        assert_eq!(tc(Tap::Phones, RIGHT).to_string(), "phones.R");
+        assert_eq!(tc(Tap::CardOut, 31).to_string(), "card/31");
+    }
+
+    #[test]
+    fn parses_routes() {
+        let r = Route::parse(r#"card/31-32 -> "Scarlett 2i4 USB" 1/2"#).unwrap();
+        assert_eq!(r.device, "Scarlett 2i4 USB");
         assert_eq!(r.device_channels, vec![1, 2]);
+        assert_eq!(r.sources[1], tc(Tap::CardOut, 32));
         assert_eq!(
-            r.sources,
-            vec![tc(Tap::Monitor(1), LEFT), tc(Tap::Monitor(1), RIGHT)]
+            r.to_string(),
+            r#"card/31+card/32 -> "Scarlett 2i4 USB" 1/2"#
         );
-        assert_eq!(parse_tap("main/1").unwrap()[1], tc(Tap::Main(1), RIGHT));
-        assert_eq!(parse_tap("bus/16.L").unwrap(), vec![tc(Tap::Bus(16), LEFT)]);
-        assert_eq!(
-            parse_tap("mtx/2.r").unwrap(),
-            vec![tc(Tap::Matrix(2), RIGHT)]
-        );
-        assert_eq!(
-            parse_tap("usb_out/31-32").unwrap(),
-            vec![tc(Tap::UsbOut, 31), tc(Tap::UsbOut, 32)]
-        );
-        assert_eq!(
-            parse_tap("local_out/1,3").unwrap(),
-            vec![tc(Tap::LocalOut, 1), tc(Tap::LocalOut, 3)]
-        );
-        // Legacy channel form from the task description.
-        let r = Route::parse(r#"usb_out 31/32 -> "My Interface" 1/2"#).unwrap();
-        assert_eq!(r.sources, vec![tc(Tap::UsbOut, 31), tc(Tap::UsbOut, 32)]);
-        let r = Route::parse("bus/1 -> SomeUID:1 3,4").unwrap();
+        assert_eq!(Route::parse(&r.to_string()).unwrap(), r);
+        let r = Route::parse("cr -> SomeUID:1 3,4").unwrap();
         assert_eq!(r.device, "SomeUID:1");
         assert_eq!(r.device_channels, vec![3, 4]);
-        assert_eq!(tc(Tap::Monitor(2), RIGHT).to_string(), "mon/2.R");
-        assert_eq!(tc(Tap::UsbOut, 31).to_string(), "usb_out/31");
+        let r = Route::parse(r#"card 31/32 -> "default" 1/2"#).unwrap();
+        assert_eq!(r.device, DEFAULT_OUTPUT);
+        // one lane to several device channels is two routes (fan-out allowed)
+        let cfg = HostIoConfig::from_toml_str(
+            "[[route]]\nmap = 'card/1 -> \"A\" 1'\n[[route]]\nmap = 'card/1 -> \"A\" 2'\n",
+        )
+        .unwrap();
+        assert_eq!(cfg.devices().unwrap()[0].channels.len(), 2);
     }
 
     #[test]
     fn rejects_bad_routes() {
         for bad in [
-            r#"usb_out/33 -> "X" 1"#,
-            r#"mon/1 -> "X" 1"#,
-            r#"mon/3 -> "X" 1/2"#,
-            r#"main/0 -> "X" 1/2"#,
-            r#"bus/1.C -> "X" 1"#,
-            r#"mon 1 -> "X" 1/2"#,
+            r#"card/33 -> "X" 1"#,
+            r#"local/17 -> "X" 1"#,
+            r#"aux/7 -> "X" 1"#,
+            r#"aes50a/49 -> "X" 1"#,
+            r#"p16/17 -> "X" 1"#,
+            r#"cr -> "X" 1"#,
+            r#"cr.C -> "X" 1"#,
+            r#"phones/3 -> "X" 1"#,
+            r#"main/1 -> "X" 1/2"#,
+            r#"bus/1 -> "X" 1/2"#,
             r#"foo/1 -> "X" 1/2"#,
-            r#"usb_out/1 "X" 1"#,
-            r#"usb_out/0 -> "X" 1"#,
-            r#"usb_out/1 -> "X 1"#,
-            r#"usb_out/2-1 -> "X" 1/2"#,
+            r#"card/1 "X" 1"#,
+            r#"card/0 -> "X" 1"#,
+            r#"card/1 -> "X 1"#,
+            r#"card/2-1 -> "X" 1/2"#,
+            r#"card/1 -> "" 1"#,
+            r#"card/1 -> "X" 0"#,
+            r#" -> "X" 1"#,
         ] {
             assert!(Route::parse(bad).is_err(), "{bad}");
         }
     }
 
     #[test]
-    fn example_config_maps_monitor_a_to_default_output() {
+    fn example_config_maps_card_31_32_to_default_output() {
         let cfg = HostIoConfig::example();
         let plans = cfg.devices().unwrap();
         assert_eq!(plans.len(), 1);
         assert_eq!(plans[0].device, DEFAULT_OUTPUT);
         assert_eq!(
             plans[0].channels,
-            vec![
-                (tc(Tap::Monitor(1), LEFT), 1),
-                (tc(Tap::Monitor(1), RIGHT), 2)
-            ]
+            vec![(tc(Tap::CardOut, 31), 1), (tc(Tap::CardOut, 32), 2)]
         );
         assert_eq!(plans[0].latency, Duration::from_millis(5));
     }
@@ -523,43 +597,58 @@ mod tests {
         let doc = r#"
             [hostio]
             latency_ms = 4.0
+            buffer_frames = 128
 
             [[hostio.route]]
-            map = 'mon/1 -> "My Interface" 1/2'
+            map = 'card/31-32 -> "Scarlett 2i4 USB" 1/2'
 
             [[hostio.route]]
-            source = "usb_out/31-32"
-            device = "My Interface"
+            source = "local/1-2"
+            device = "Scarlett 2i4 USB"
             channels = "3/4"
             latency_ms = 8.0
 
             [[hostio.route]]
-            map = 'main/1 -> "MacBook Pro Speakers" 1/2'
+            map = 'cr -> "default" 1/2'
+
+            [[hostio.route]]
+            map = 'aes50a/1+p16/16 -> "default" 3/4'
         "#;
         let cfg = HostIoConfig::from_toml_str(doc).unwrap();
-        assert_eq!(cfg.routes.len(), 3);
+        assert_eq!(cfg.routes.len(), 4);
+        assert_eq!(cfg.buffer_frames, Some(128));
         let plans = cfg.devices().unwrap();
         assert_eq!(plans.len(), 2);
-        assert_eq!(plans[0].device, "My Interface");
+        assert_eq!(plans[0].device, "Scarlett 2i4 USB");
         assert_eq!(plans[0].channels.len(), 4);
         assert_eq!(plans[0].latency, Duration::from_millis(8));
         assert_eq!(plans[1].latency, Duration::from_millis(4));
-        assert_eq!(plans[0].channels[2], (tc(Tap::UsbOut, 31), 3));
-        assert_eq!(plans[1].channels[0].0.tap, Tap::Main(1));
+        assert_eq!(plans[0].channels[2], (tc(Tap::LocalOut, 1), 3));
+        assert_eq!(plans[1].channels[0].0.tap, Tap::ControlRoom);
+        assert_eq!(plans[1].channels[3], (tc(Tap::P16, 16), 4));
     }
 
     #[test]
     fn toml_rejects_double_mapping_and_bad_shape() {
         let doc = r#"
             [[route]]
-            map = 'mon/1 -> "A" 1/2'
+            map = 'cr -> "A" 1/2'
             [[route]]
-            map = 'usb_out/2 -> "A" 2'
+            map = 'card/2 -> "A" 2'
         "#;
-        assert!(HostIoConfig::from_toml_str(doc).is_err());
-        assert!(HostIoConfig::from_toml_str("[[route]]\nsource = 'mon/1'\n").is_err());
+        assert!(HostIoConfig::from_toml_str(doc)
+            .unwrap_err()
+            .0
+            .contains("mapped twice"));
+        assert!(HostIoConfig::from_toml_str("[[route]]\nsource = 'cr'\n").is_err());
         assert!(HostIoConfig::from_toml_str("latency_ms = -1\n").is_err());
-        let ok = HostIoConfig::from_toml_str("[[route]]\nmap = 'bus/2 -> \"A\" 1/2'\n").unwrap();
+        assert!(HostIoConfig::from_toml_str("bogus = 1\n").is_err());
+        assert!(
+            HostIoConfig::from_toml_str("[[route]]\nmap = 'card/1 -> \"A\" 1'\nx = 2\n").is_err()
+        );
+        let ok = HostIoConfig::from_toml_str("[[route]]\nmap = 'aux/1-2 -> \"A\" 1/2'\n").unwrap();
         assert_eq!(ok.latency, Duration::from_millis(5));
+        // empty document: no routes
+        assert!(HostIoConfig::from_toml_str("").unwrap().routes.is_empty());
     }
 }

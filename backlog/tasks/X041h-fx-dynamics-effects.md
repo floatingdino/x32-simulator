@@ -23,3 +23,4 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
 
 ## Log
 - 2026-11-01 coordinator: created from X004 models.md §9 decomposition.
+- 2026-11-01 coordinator (X030): LrCrossover/BandSplitter only 24/48 dB/oct; add LR2 if CMB uses 12 dB/oct.
