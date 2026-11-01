@@ -37,6 +37,8 @@ import sys
 import time
 
 T0 = time.time()
+# socket.IP_RECVDSTADDR is missing from some Python builds; the BSD/macOS value is 7.
+IP_RECVDSTADDR = getattr(socket, "IP_RECVDSTADDR", 7 if sys.platform == "darwin" else None)
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
 # /meters/N blob sizes in 32-bit words (Maillot "Unofficial X32/M32 OSC Remote Protocol" FW4.02 p.17-19 and his X32.c
@@ -60,6 +62,10 @@ EXTRA_NODES = {
     "/-show/prepos": "0",
     "/-show/showfile/show": '"{show}" 0 0 0 0 0 0 0 0 0 0 "{fw}"',
 }
+
+
+# Leaves that are strings inside /formatsubscribe blobs (X32-Edit's hidden/states parser, see protocol.md).
+STRING_LEAVES = {"/-usb/path", "/-usb/title", "/-stat/aes50/A", "/-stat/aes50/B"}
 
 
 def ts() -> str:
@@ -194,6 +200,17 @@ class FakeX32:
             self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         self.sock.bind((a.bind, a.port))
+        self.last_dst = {}
+        self.dst_opt = None
+        for opt in (IP_RECVDSTADDR, getattr(socket, "IP_PKTINFO", None)):
+            if opt is None or not hasattr(self.sock, "recvmsg"):
+                continue
+            try:
+                self.sock.setsockopt(socket.IPPROTO_IP, opt, 1)
+                self.dst_opt = opt
+                break
+            except OSError:
+                pass
         print(f"{ts()} fake X32 listening on {a.bind}:{a.port}, advertising ip={self.ip} name={a.name} "
               f"model={a.model} fw={a.fw}; {len(self.nodes)} nodes loaded from {a.scene}", flush=True)
 
@@ -290,7 +307,10 @@ class FakeX32:
             rest = self.nodes[key]
             self.send(peer, osc_msg("node", "s", f"{key} {rest}\n" if rest else f"{key}\n"))
         else:
+            # X32-Edit sends /node stop-and-wait and re-sends every 500 ms until a reply whose text starts with
+            # "/<path>" arrives, so always answer (an empty node) to keep a sync from stalling.
             self.miss(f"node {req}")
+            self.send(peer, osc_msg("node", "s", f"{key}\n"))
 
     def add_sub(self, sub):
         self.subs = [s for s in self.subs if not (s.peer == sub.peer and s.name == sub.name)]
@@ -322,10 +342,12 @@ class FakeX32:
         paths = [a for t, a in zip(tags[1:], args[1:]) if t == "s"]
         ints = [a for t, a in zip(tags[1:], args[1:]) if t == "i"]
         i0, i1, tf = (ints + [0, 0, 1])[:3]
-        count = 0
+        body = b""
         for p in paths:
-            count += (abs(i1 - i0) + 1) if "*" in p else 1
-        body = b"\x00" * (4 * count)
+            n = (abs(i1 - i0) + 1) if "*" in p else 1
+            # string-valued leaves travel as 32-byte NUL-padded fields, everything else as one LE int/float
+            # (X32-Edit 4.4.1 rejects hidden/states unless the blob is exactly 204 bytes, see protocol.md)
+            body += (b"\x00" * 32 if p in STRING_LEAVES or p.endswith("/name") else b"\x00" * 4) * n
         blob = struct.pack("<i", len(body) + 4) + body
         pkt = osc_msg(name, "b", blob)
         self.add_sub(Sub(peer, name, "formatsubscribe", lambda p=pkt: p, tf))
@@ -347,13 +369,30 @@ class FakeX32:
                 s.next = max(s.next + s.interval, now)
         self.subs = alive
 
+    def recv(self):
+        """recvfrom plus the datagram's destination address (IP_RECVDSTADDR on macOS/BSD, IP_PKTINFO on Linux)."""
+        if self.dst_opt is None:
+            data, peer = self.sock.recvfrom(65535)
+            return data, peer, None
+        data, anc, _flags, peer = self.sock.recvmsg(65535, 256)
+        dst = None
+        for level, typ, cdata in anc:
+            if level == socket.IPPROTO_IP and typ == self.dst_opt:
+                raw = cdata[:4] if typ == IP_RECVDSTADDR else cdata[8:12]
+                dst = socket.inet_ntoa(raw)
+        return data, peer, dst
+
     def run(self, seconds):
         end = T0 + seconds if seconds else None
         try:
             while end is None or time.time() < end:
                 r, _, _ = select.select([self.sock], [], [], 0.005)
                 if r:
-                    data, peer = self.sock.recvfrom(65535)
+                    data, peer, dst = self.recv()
+                    if dst and dst != self.last_dst.get(peer):
+                        # log the destination address once per peer/destination change (unicast vs broadcast)
+                        print(f"{ts()} (datagrams from {peer[0]}:{peer[1]} now addressed to {dst})", flush=True)
+                        self.last_dst[peer] = dst
                     try:
                         self.handle(data, peer)
                     except Exception as e:  # keep running: this is a probe
