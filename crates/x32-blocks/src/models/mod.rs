@@ -11,11 +11,18 @@ pub mod delay; // X041d (family F4: DLY, 3TAP, 4TAP)
 pub mod dynfx; // X041h (family F8: DES DES2 WAVD LIM CMB CMB2)
 pub mod geq; // X040 reference (family F1: X041a)
 pub mod vcomp; // X041j (family F10: vintage compressors)
+pub mod reverb; // X041b (family F2: Lexicon-style reverbs)
 
 /// Every implemented FX type (see the module docs). One line per model.
 pub static MODELS: &[ModelEntry] = &[
     geq::GEQ,         // X040
     geq::GEQ2,        // X040
+    reverb::HALL,     // X041b
+    reverb::AMBI,     // X041b
+    reverb::RPLT,     // X041b
+    reverb::ROOM,     // X041b
+    reverb::CHAM,     // X041b
+    reverb::PLAT,     // X041b
     geq::TEQ,         // X041a
     geq::TEQ2,        // X041a
     vcomp::FAC,       // X041j

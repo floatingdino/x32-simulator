@@ -22,11 +22,13 @@
 //! list (names, ranges, defaults, every step value).
 
 pub mod harness;
+pub mod pool;
 pub mod rack;
 pub mod registry;
 pub mod spec;
 pub mod wrap;
 
+pub use pool::{ArenaStorage, SlotArena};
 pub use rack::{FxInsert, FxRack, FxSlotBlock, SlotMode};
 pub use registry::{Build, ModelEntry, Registry, Topology};
 pub use spec::{ParamBank, ParamSpec, TypeSpec};
@@ -109,6 +111,25 @@ pub trait FxModel: Send {
     /// True for the pass-through placeholder of a type that is not emulated yet.
     fn is_stub(&self) -> bool {
         false
+    }
+
+    /// Samples of the slot's shared [`SlotArena`] this model can use instead of its own memory
+    /// (0: none; see [`pool`]). Models with large buffers (reverbs, delays) report their
+    /// [`ArenaStorage::len`].
+    fn arena_len(&self) -> usize {
+        0
+    }
+
+    /// Use `arena` (at least [`FxModel::arena_len`] samples) from now on. Control thread, once,
+    /// right after construction.
+    ///
+    /// # Safety
+    ///
+    /// The caller guarantees that no two models sharing `arena` ever run (process, reset) at the
+    /// same time: the rack attaches one arena per slot to the slot's stereo instances, of which
+    /// only the running type is processed ([`pool`] docs).
+    unsafe fn attach_arena(&mut self, arena: SlotArena) {
+        let _ = arena;
     }
 }
 

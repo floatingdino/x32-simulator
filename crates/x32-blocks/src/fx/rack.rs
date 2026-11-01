@@ -81,7 +81,7 @@ use x32_engine::topology::{StripRef, BUSES, CHANNELS, FX_SLOTS, FX_WITH_RETURNS,
 
 use super::registry::{Registry, Topology};
 use super::wrap::dual_meter_words;
-use super::{Fade, FxModel, TypeSpec, METER_WORDS};
+use super::{Fade, FxModel, SlotArena, TypeSpec, METER_WORDS};
 use crate::assembly::InsertRack;
 
 /// Type-switch and insert on/off fade time.
@@ -304,6 +304,18 @@ impl FxRack {
                     );
                     max_lat = max_lat.max(lat);
                     stereo.push(st);
+                }
+                // X041b: the stereo instances of this slot share one arena (one runs at a time)
+                let need = stereo.iter().flatten().map(|m| m.arena_len()).max();
+                if let Some(n) = need.filter(|&n| n > 0) {
+                    let arena = SlotArena::new(n);
+                    for m in stereo.iter_mut().flatten() {
+                        if m.arena_len() > 0 {
+                            // SAFETY: only the slot's running type is ever processed or reset
+                            // (swap_in after a complete fade-out), see fx/pool.rs.
+                            unsafe { m.attach_arena(arena.clone()) };
+                        }
+                    }
                 }
                 let [h0, h1] = halves;
                 let half = |models: Vec<Option<Box<dyn FxModel>>>| {
