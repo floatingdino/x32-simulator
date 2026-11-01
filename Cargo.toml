@@ -34,6 +34,10 @@ opt-level = 2
 [profile.dev.package.x32-blocks]
 opt-level = 2
 
+# The FX oversamplers / filters live here: unoptimised they run ~30x slower in debug tests (X064).
+[profile.dev.package.x32-dsp]
+opt-level = 2
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

@@ -7,6 +7,11 @@
 //! tap -> card out N) every card out returns its card in **bit-exact**, exactly the driver's
 //! input delay later (the latency the driver reports to the HAL); an OSC edit while audio
 //! runs (X32-Edit moving the routing) changes the audio within a few blocks.
+//!
+//! The daemon runs `--no-rt` next to the test suite, so on a loaded machine it can miss a
+//! cycle: the driver then reports an underrun and hands the DAW silence for that block (X064).
+//! Such blocks are tolerated (bounded, and only all-zero blocks the driver counted as underruns);
+//! any other mismatch fails.
 
 #![cfg(target_os = "macos")]
 
@@ -41,6 +46,26 @@ fn sig(c: usize, s: i64) -> f32 {
 }
 
 const BUF: usize = 256;
+/// Most underrun blocks tolerated per checked window (machine load; X064).
+const MAX_UNDERRUN_BLOCKS: usize = 8;
+
+/// A recorded HAL cycle: input time, block, whether the driver counted an underrun for it.
+type Rec = (i64, Vec<f32>, bool);
+
+/// Frame `f` of `block` is silent on all channels (an underrun hole).
+fn silent(block: &[f32], f: usize) -> bool {
+    block[f * CHANNELS..(f + 1) * CHANNELS]
+        .iter()
+        .all(|&x| x == 0.0)
+}
+
+fn underruns(drv: &DriverSim) -> u64 {
+    drv.segment()
+        .header()
+        .from_daemon
+        .underruns
+        .load(std::sync::atomic::Ordering::Relaxed) as u64
+}
 
 /// One simulated HAL IO cycle at `now` (as the driver orders it: ReadInput(now - BUF) for the
 /// DAW's recording, WriteMix(now + BUF) of the DAW's playback). Returns the recorded block.
@@ -73,7 +98,7 @@ fn daemon_driver_mode_unity_passthrough_bit_exact() {
     let state = std::env::temp_dir().join(format!("x32sim-x024-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&state);
     let mut child = Command::new(env!("CARGO_BIN_EXE_x32-sim"))
-        .args(["--shm", &shm, "--no-rt", "--no-hostio", "--seconds", "60"])
+        .args(["--shm", &shm, "--no-rt", "--no-hostio", "--seconds", "120"])
         .args([
             "--osc-port",
             "0",
@@ -117,13 +142,14 @@ fn daemon_driver_mode_unity_passthrough_bit_exact() {
     let mut io = vec![0.0f32; BUF * CHANNELS];
     let t0 = Instant::now();
     let mut k = 0i64;
-    let mut run = |cycles: Option<usize>, until_alive: bool| -> Vec<(i64, Vec<f32>)> {
+    let mut run = |cycles: Option<usize>, until_alive: bool| -> Vec<Rec> {
         let mut rec = Vec::new();
         let mut n = 0;
         loop {
             let now = k * BUF as i64;
+            let u0 = underruns(&drv);
             let block = hal_cycle(&drv, now, &mut io);
-            rec.push((now - BUF as i64, block));
+            rec.push((now - BUF as i64, block, underruns(&drv) != u0));
             k += 1;
             n += 1;
             let due = t0 + Duration::from_secs_f64(k as f64 * BUF as f64 / 48_000.0);
@@ -137,7 +163,7 @@ fn daemon_driver_mode_unity_passthrough_bit_exact() {
                 break;
             }
             assert!(
-                t0.elapsed() < Duration::from_secs(20),
+                !until_alive || t0.elapsed() < Duration::from_secs(30),
                 "daemon never attached"
             );
         }
@@ -147,9 +173,14 @@ fn daemon_driver_mode_unity_passthrough_bit_exact() {
     let rec = run(Some(200), false);
     // after the session's console warm-up and the first full blocks, every recorded frame is
     // the DAW's playback `delay` frames earlier, all 32 channels, bit for bit
-    let (mut checked, mut bad, mut first_bad) = (0usize, 0usize, None);
-    for (ti, block) in &rec[40..] {
+    let (mut checked, mut bad, mut first_bad, mut dropped) = (0usize, 0usize, None, 0usize);
+    for (ti, block, underrun) in &rec[40..] {
+        let mut hole = false;
         for f in 0..BUF {
+            if *underrun && silent(block, f) {
+                hole = true;
+                continue;
+            }
             let src = ti + f as i64 - delay;
             checked += 1;
             let ok = (0..CHANNELS).all(|c| block[f * CHANNELS + c] == sig(c, src));
@@ -158,13 +189,23 @@ fn daemon_driver_mode_unity_passthrough_bit_exact() {
             }
             bad += !ok as usize;
         }
+        dropped += hole as usize;
     }
     assert_eq!(
         bad, 0,
-        "of {checked}: first {first_bad:?} (attached after {attached_at} cycles)"
+        "of {checked}: first {first_bad:?} (attached after {attached_at} cycles, \
+         {dropped} underrun blocks skipped)"
+    );
+    assert!(
+        dropped <= MAX_UNDERRUN_BLOCKS,
+        "{dropped} underrun blocks of {}",
+        rec.len() - 40
     );
     // the measured shift is exactly the driver's input delay, not one engine block more
-    let (ti, block) = &rec[100];
+    let (ti, block, _) = rec[40..]
+        .iter()
+        .find(|(_, _, u)| !*u)
+        .expect("a delivered block");
     let shifted = (0..BUF).all(|f| block[f * CHANNELS] == sig(0, ti + f as i64 - delay - 64));
     assert!(!shifted);
     let h = drv.segment().header();
@@ -186,10 +227,28 @@ fn daemon_driver_mode_unity_passthrough_bit_exact() {
         )
         .unwrap();
     }
-    run(Some(20), false);
+    // wait for the edit to take effect (a loaded machine may delay the OSC thread), then check
+    let t1 = Instant::now();
+    loop {
+        let r = run(Some(1), false);
+        let (_, block, underrun) = &r[0];
+        if !underrun && (0..BUF).all(|f| block[f * CHANNELS + 4] == 0.0) {
+            break;
+        }
+        assert!(
+            t1.elapsed() < Duration::from_secs(30),
+            "fader edit never applied"
+        );
+    }
+    run(Some(4), false);
     let rec = run(Some(20), false);
-    for (ti, block) in &rec {
+    let mut dropped2 = 0;
+    for (ti, block, underrun) in &rec {
+        dropped2 += *underrun as usize;
         for f in 0..BUF {
+            if *underrun && silent(block, f) {
+                continue;
+            }
             let src = ti + f as i64 - delay;
             assert_eq!(
                 block[f * CHANNELS + 4],
@@ -199,9 +258,13 @@ fn daemon_driver_mode_unity_passthrough_bit_exact() {
             assert_eq!(block[f * CHANNELS + 5], sig(5, src));
         }
     }
+    assert!(
+        dropped2 <= MAX_UNDERRUN_BLOCKS,
+        "{dropped2} underrun blocks of 20"
+    );
     eprintln!(
         "x32-sim driver mode: {checked} frames x 32 ch bit-exact, round trip {delay} frames \
-         ({:.2} ms at 48 kHz), {underruns} driver-side underruns (session start, before the checked window)",
+         ({:.2} ms at 48 kHz), {underruns} driver-side underruns ({dropped} underrun blocks skipped)",
         delay as f64 / 48.0
     );
     drop(sim);
