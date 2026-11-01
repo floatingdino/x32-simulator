@@ -68,6 +68,13 @@
 //! and dynamics of ch 1-32 and the bus dynamics read `keysrc` one block late (`crate::key`). Gate GR
 //! and dyn GR (+ dyn key level) are pushed as telemetry each poll; `Console::set_meters` folds them
 //! into the meter bank (X013).
+//!
+//! # FX rack (X040)
+//!
+//! [`ConsoleBlocks`] owns one [`FxRack`]: the 8 FX nodes get its [`crate::fx::FxSlotBlock`]s and
+//! every Insert slot of ch / bus / main / M-C / matrix its [`crate::fx::FxInsert`] (send/return,
+//! inserts incl. dual halves on different strips: `crate::fx::rack`). Hand the console's meter bank
+//! to [`FxRack::attach_meters`] for the GEQ RTA sources ([`build_console_fx`] returns the rack).
 
 pub mod link;
 pub mod slots;
@@ -80,6 +87,7 @@ use x32_engine::topology::{BlockFactory, StripRef};
 use x32_engine::{Console, ConsoleConfig};
 
 use crate::eq::EqKind;
+use crate::fx::FxRack;
 use crate::gate::GateBlock;
 use crate::input::{InputBlock, InputConfig};
 use crate::key::{source_index, KeyBank, KeyOut};
@@ -92,24 +100,32 @@ pub struct ConsoleBlocks {
     fs: f64,
     block: usize,
     bank: KeyBank,
+    fx: FxRack,
     racks: Option<RackMaker>,
 }
 
 impl ConsoleBlocks {
-    /// Blocks for `fs` Hz and engine blocks of `block` samples.
+    /// Blocks for `fs` Hz and engine blocks of `block` samples, with an FX rack (X040).
     pub fn new(fs: f64, block: usize) -> Self {
         Self {
             fs,
             block,
             bank: KeyBank::new(block),
+            fx: FxRack::new(fs, block),
             racks: None,
         }
     }
 
-    /// Attach insert racks (X040) to the Insert slots built from now on.
+    /// Replace the Insert slots' racks (default: the FX rack's insert handles) for the strips
+    /// built from now on.
     pub fn with_insert_racks(mut self, make: RackMaker) -> Self {
         self.racks = Some(make);
         self
+    }
+
+    /// The FX rack.
+    pub fn fx_rack(&self) -> &FxRack {
+        &self.fx
     }
 
     /// The console's key bank.
@@ -122,7 +138,13 @@ impl ConsoleBlocks {
     }
 
     fn insert(&mut self, s: StripRef) -> Box<dyn StripBlock> {
-        let rack = self.racks.as_mut().and_then(|m| m(s));
+        let rack = match self.racks.as_mut() {
+            Some(m) => m(s),
+            None => self
+                .fx
+                .insert(s)
+                .map(|r| Box::new(r) as Box<dyn InsertRack>),
+        };
         Box::new(InsertSlot::new(rack))
     }
 }
@@ -175,12 +197,23 @@ impl BlockFactory for ConsoleBlocks {
             _ => Box::new(Bypass),
         }
     }
+
+    fn fx_block(&mut self, fx: usize) -> Box<dyn StripBlock> {
+        Box::new(self.fx.fx_block(fx))
+    }
 }
 
 /// Build a console with the real strip blocks ([`ConsoleBlocks`]). Returns the console and its key
 /// bank. Control thread.
 pub fn build_console(cfg: ConsoleConfig) -> Result<(Console, KeyBank), GraphError> {
+    let (c, keys, _) = build_console_fx(cfg)?;
+    Ok((c, keys))
+}
+
+/// [`build_console`], also returning the FX rack (attach the meter bank with
+/// [`FxRack::attach_meters`] after `Console::set_meters`). Control thread.
+pub fn build_console_fx(cfg: ConsoleConfig) -> Result<(Console, KeyBank, FxRack), GraphError> {
     let mut f = ConsoleBlocks::new(cfg.sample_rate as f64, cfg.block);
     let c = Console::build(cfg, &mut f)?;
-    Ok((c, f.bank))
+    Ok((c, f.bank, f.fx))
 }
