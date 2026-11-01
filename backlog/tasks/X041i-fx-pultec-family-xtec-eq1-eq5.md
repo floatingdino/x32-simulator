@@ -2,10 +2,10 @@
 id: X041i
 title: FX family: Pultec family (Xtec EQ1/EQ5)
 stage: S4
-status: todo
-owner: -
+status: in_progress
+owner: agent-X041i
 depends: [X030, X040, X007, X006]
-branch: -
+branch: task/X041i
 ---
 
 ## Goal
@@ -24,3 +24,4 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
 ## Log
 - 2026-11-01 coordinator: created from X004 models.md §9 decomposition.
 - 2026-11-01 coordinator (from X040, docs/research/fx-framework.md): follow the 'adding a model' checklist; pass fx::harness::check_type per type; each slot preallocates one instance per offered type — keep model memory modest, or build the per-slot pool described in the doc if your family needs large buffers (reverbs/delays/pitch).
+- 2026-11-01 agent-X041i: started in worktree .claude/worktrees/x041i (branch task/X041i). Plan: fork wing-blocks eq_alt/pulsar.rs @ 957b406 into models/pultec/ split as EQ1 (P1A/P1A2) and EQ5 (PQ5/PQ5S), On/fade via vcomp::Shell, Gain + [H] output transformer (LF saturation, HF roll-off; Wing has no colouration).
