@@ -16,7 +16,7 @@
 //! The chain order is a permutation ([`StripChain::set_order`]) so X035 can model the dynamics
 //! pre/post-EQ and insert pre/post positions. Fader, mute and pan ([`FaderPan`]) and the send
 //! sum ([`SendSum`]) apply the gains composed by [`crate::mix::MixLogic`] (X036: taper, pan law,
-//! sends, mutes), ramped across one block; the node's output taps ([`tap`], [`stereo_tap`]) are what busses, matrices and the output patch
+//! sends, mutes), ramped across one block; the node's output taps ([`tap`], incl. the stereo taps [`tap::STEREO_TAPS`]) are what busses, matrices and the output patch
 //! read.
 //!
 //! # Parameter addressing ([`ParamMsg`] `block` / `param`)

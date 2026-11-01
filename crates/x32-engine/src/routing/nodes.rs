@@ -115,7 +115,7 @@ impl Processor for InputRouter {
 /// with an unchanged source (a `+M` tap following a mute, a polarity flip) ramps linearly over
 /// one block instead of stepping.
 ///
-/// **Output delay** (X036, `/outputs/main/NN/delay/{on,time}`, local XLR outs only [O]): the
+/// **Output delay** (X036, `/outputs/main/NN/delay/{on,time}`, local XLR outs only \[O]): the
 /// signal of `/outputs/main/k+1` runs through delay line `k` (up to [`MAX_OUTPUT_DELAY_MS`],
 /// [`OutputRouter::with_delay`]) after the tap and gain (signal-flow.md 8). The table's
 /// [`RoutingTable::delay`] says which physical outputs carry that signal: the local XLR out it is

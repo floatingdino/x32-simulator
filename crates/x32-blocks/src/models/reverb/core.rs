@@ -5,7 +5,7 @@
 //! changes: all buffers are sized in [`ReverbCore::new`] (no `prepare`); the large ones (pre-delay rings,
 //! FDN lines, echo lines) live in one [`ArenaStorage`] so the FX rack can share them between the types of
 //! a slot (`crate::fx::pool`); echoes / reflections are taken from the **pre-delayed** signal (PRE DELAY
-//! delays the whole wet output, so echo times count from the end of the pre-delay [I]); an output gain
+//! delays the whole wet output, so echo times count from the end of the pre-delay \[I]); an output gain
 //! (`Level`) glides like every other level.
 //!
 //! ```text
@@ -54,7 +54,7 @@
 //!   Dattorro's allpass interpolation; its small HF loss only shortens the T60 above ~10 kHz).
 //! - Lexicon-style SHAPE / SPREAD (envelope of the reverb build-up) and pre-echoes: behaviour per the Lexicon
 //!   480L / PCM manuals' descriptions, implemented here as a tap bank whose gain envelope and time window feed
-//!   the tail (our own design, [I]).
+//!   the tail (our own design, \[I]).
 //!
 //! RT-safety: every buffer is allocated in [`ReverbCore::new`]; `process`, `set_params` and `reset` never
 //! allocate. SIMD: the FDN state is `[f32; N]` lane arrays (N = 8/16) processed in lane loops that LLVM

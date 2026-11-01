@@ -18,7 +18,7 @@
 //! | `CHAM` | 8 | [`cham`] | as ROOM, then ERLeft ERRight (0..500 ms) ERLvlL ERLvlR (0..100 %) |
 //! | `PLAT` | 16 | [`plat`] | PreDelay Decay Size Damping Diffusion(1..30) Level LoCut HiCut BassMult Xover ModDepth ModSpeed |
 //!
-//! Common mappings ([I] = inferred, no X32 measurement yet; X062 records hardware IRs): `Decay` = mid-band
+//! Common mappings (\[I] = inferred, no X32 measurement yet; X062 records hardware IRs): `Decay` = mid-band
 //! T60 (s, Jot absorbent gains, measured within 10 %: tests); `BassMult` = T60 multiplier below the type's
 //! crossover (`PLAT`: `Xover`); `Damping` = frequency above which the T60 falls to the type's HF ratio x
 //! `Decay`; `LoCut` / `HiCut` = 12 dB/oct (Butterworth, -3 dB at the set frequency) filters on the wet

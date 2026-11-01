@@ -12,19 +12,19 @@
 //!
 //! # Split
 //! Four Linkwitz-Riley crossovers (LR8 for `Slope 48`, LR2 for `12`), all-pass compensated so the
-//! five bands sum to an all-pass (**flat**, tested). Crossovers [H]: geometric around 632 Hz,
+//! five bands sum to an all-pass (**flat**, tested). Crossovers \[H]: geometric around 632 Hz,
 //! `f_k = 632.5 Hz * 10^(e (k - 1.5))`, `e = 0.6 (1 + XOSpc / 100)`: at `XOSpc 0` the WING C5-CMB
 //! points 79.6, 317, 1262, 5024 Hz (two octaves apart); -50 = one octave apart (224 .. 1785 Hz),
 //! +50 = three (28 Hz .. 14.2 kHz) ("crossover spacing"; the X32 law is unknown).
 //!
-//! # Dynamics [I] (WING C5-CMB)
+//! # Dynamics \[I] (WING C5-CMB)
 //! * Per band: mean-square detector (tau 2 ms, stereo-linked: the louder channel), level + 3 dB (an
 //!   RMS sine reads its peak); hard knee at `Thresh + Thr<n>`, ratio `Ratio` (LIM = 100:1); gain
 //!   reduction smoothed in dB every 8 samples (attack `Attack` ms, 0 = 0.05 ms; release `Release`).
 //! * `AutoRel`: release scaled by `0.2 + 0.8 min(1, GR / 12 dB)` (short for light reduction).
 //! * SBC: each band's reduction is pulled 50 % towards the mean reduction of the (unlocked) bands,
 //!   the deviation smoothed with `tau = 2 s / SBC`, so one loud band does not swing the tonal balance.
-//! * `Lock<n>` [H]: the band is locked out of SBC (keeps its own reduction; the WING model has a band
+//! * `Lock<n>` \[H]: the band is locked out of SBC (keeps its own reduction; the WING model has a band
 //!   bypass in that place, the X32 manual gives no detail).
 //! * Band output `* 10^((Gain + Gain<n> - GR)/20)`, ramped per 8 samples.
 //! * `Mix`: blend with the dry signal through the same all-pass (the unprocessed band sum, so the
@@ -87,7 +87,7 @@ pub mod pos {
     pub const METER_SEL: u16 = 28;
 }
 
-/// Crossover frequencies (Hz, ascending) for `XOSpc` [H].
+/// Crossover frequencies (Hz, ascending) for `XOSpc` \[H].
 pub fn crossovers(xo_spc: f32) -> [f64; 4] {
     let e = 0.6 * (1.0 + xo_spc.clamp(-50.0, 50.0) as f64 / 100.0);
     [0, 1, 2, 3].map(|k| XO_CENTRE * 10f64.powf(e * (k as f64 - 1.5)))

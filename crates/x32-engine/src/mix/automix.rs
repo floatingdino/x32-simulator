@@ -10,13 +10,13 @@
 //!   processing of input channels 1-8 (Behringer X32 V3.0 release announcement, as reported by
 //!   Gotham Sound "X32 Will Mix For You" and techietalk.co.uk "Behringer X32 V3 firmware major leap
 //!   forwards", 2016: "provides more gain to the main speaker, while other open mics are
-//!   attenuated ... without any gating/ducking artefacts"). [W]
+//!   attenuated ... without any gating/ducking artefacts"). \[W]
 //! * Parameters (X32-Edit schema, `data/schema/x32.json`): `/config/amixenable X Y` (OFF/ON, scene
 //!   default ON ON), `/ch/01..08/automix group` OFF/X/Y and `weight` -12..+12 dB (49 steps);
-//!   `/ch/09..32/automix group` only offers OFF. [S]
+//!   `/ch/09..32/automix group` only offers OFF. \[S]
 //! * Meter: `/meters/16` ends with 8 automix words, int16 `log2(gain) * 256` (protocol.md 7.3),
 //!   fed from [`crate::meters::automix_cell`] (gain reduction in dB) through
-//!   [`crate::params::telemetry_kind::AUTOMIX_GR_DB`] (block = channel `0..8`). [L]
+//!   [`crate::params::telemetry_kind::AUTOMIX_GR_DB`] (block = channel `0..8`). \[L]
 //!
 //! # Law (Dugan gain sharing, constant total power)
 //!
@@ -34,7 +34,7 @@
 //! gain-sharing "last mic hold": when everybody stops the gains freeze at the noise-floor share
 //! (the release time constant keeps the last talker up briefly), nothing gates. A silent group
 //! ([`FLOOR`]) shares equally. A disabled group (`/config/amixenable`) and non-members pass at
-//! unity. [I] constants, hardware check in the task Log.
+//! unity. \[I] constants, hardware check in the task Log.
 //!
 //! # Where in the strip ([`crate::strip::StripNode`])
 //!
@@ -42,7 +42,7 @@
 //! detector reads the strip's `PRE` signal (whole chain, pre-fader, so the fader does not change
 //! the share, as with a Dugan unit in the channel insert) and the gain multiplies the post-fader
 //! path (`POST`, the pan taps, so LR / M/C / post-fader sends). Pre-fader sends (monitors) are not
-//! automixed [I]. An effectively muted member stops contributing to its group's sum
+//! automixed \[I]. An effectively muted member stops contributing to its group's sum
 //! ([`MUTE_LEAVES_GROUP`], as a Dugan channel mute does) but keeps tracking its own share so an
 //! unmute does not jump.
 //!
@@ -70,7 +70,7 @@ pub const RELEASE_S: f32 = 0.1;
 pub const FLOOR: f32 = 1e-10;
 /// Weight range, dB (`/ch/NN/automix/weight`).
 pub const WEIGHT_DB: f32 = 12.0;
-/// An effectively muted member leaves its group's sum [I].
+/// An effectively muted member leaves its group's sum \[I].
 pub const MUTE_LEAVES_GROUP: bool = true;
 
 /// Parameter numbers (block [`crate::strip::block::MIX`] of channel 1-8 nodes).

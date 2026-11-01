@@ -3,7 +3,7 @@
 //! Lock-free, allocation-free (RT side) hand-over of immutable tables from a control thread to
 //! RT readers.
 //!
-//! Each reader owns one [`Mailbox`] with two pointer slots: `pending` (control -> RT, the newest
+//! Each reader owns one `Mailbox` with two pointer slots: `pending` (control -> RT, the newest
 //! unpicked table) and `retired` (RT -> control, the table the reader replaced). The RT side
 //! only moves `Box` pointers ([`Box::from_raw`] / [`Box::into_raw`], no heap traffic); every
 //! allocation and every free happens on the control thread in [`TableSender::publish`] /

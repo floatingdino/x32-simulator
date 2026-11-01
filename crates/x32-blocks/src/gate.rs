@@ -15,7 +15,7 @@
 //! linear domain (`env >= 10^(thr/20)`) and the expander gain as `(env/thr_lin)^(n-1)` (n integer:
 //! plain multiplications), so the static curve is exact.
 //!
-//! # Ballistics (WING xseries lineage [I]: X32-Edit has no time constants, X007 §4; hardware
+//! # Ballistics (WING xseries lineage \[I]: X32-Edit has no time constants, X007 §4; hardware
 //! check proposed)
 //!
 //! - Detector: instant-attack peak follower on `|key|` (max over channels), release one-pole with

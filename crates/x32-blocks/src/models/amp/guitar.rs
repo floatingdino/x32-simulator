@@ -18,7 +18,7 @@
 //!   (`x32_dsp::shaper::Adaa2`, linear part untouched, one 4x sample of delay each).
 //! * 4x oversampling (`Oversampler4x`, 45.5 samples round trip) + 3 curves + 3 samples of pure
 //!   alignment = 6 samples at 4x: **[`AMP_LATENCY`] = 47** base-rate samples, fixed.
-//! * Knobs (0..10, 5 = centre) [I] (WING RACK AMP mapping): PreAmp = -12..+24 dB into the preamp,
+//! * Knobs (0..10, 5 = centre) \[I] (WING RACK AMP mapping): PreAmp = -12..+24 dB into the preamp,
 //!   Buzz = +-12 dB low shelf 180 Hz, Punch = +-10 dB peak 400 Hz, Crunch = +-12 dB peak 2.8 kHz
 //!   (all three *before* the distortion, so they shape where it breaks up), Drive = -12..+24 dB into
 //!   the power stage, Low = +-12 dB shelf 120 Hz, High = +-12 dB shelf 3.3 kHz (after the
@@ -27,7 +27,7 @@
 //! * Cabinet: SansAmp-style speaker emulation, a 6-biquad cascade at the base rate ([`cab_coeffs`]:
 //!   HP 70 Hz, low resonance 160 Hz, mid scoop 700 Hz, presence 2 kHz, 2 low-passes 4.5 / 5.5 kHz):
 //!   a short **minimum-phase** filter (every pole and zero on or inside the unit circle; no IR, no
-//!   latency), -6 dB below its peak at ~57 Hz and ~4.2 kHz. OFF/ON cross-fades over 10 ms [I].
+//!   latency), -6 dB below its peak at ~57 Hz and ~4.2 kHz. OFF/ON cross-fades over 10 ms \[I].
 //! * Knob changes glide (20 ms one-pole per knob, EQ redesigned per 64-sample chunk, gains ramped
 //!   per sample).
 
@@ -60,7 +60,7 @@ const NK: usize = 8;
 pub const OS_DELAY: usize = 6;
 /// Latency (base-rate samples): 45.5 (oversampler) + 6 / 4.
 pub const AMP_LATENCY: usize = 47;
-/// Make-up gain (dB) putting the defaults near the input level [I].
+/// Make-up gain (dB) putting the defaults near the input level \[I].
 pub const MAKEUP_DB: f64 = -22.0;
 /// Cabinet on/off cross-fade time constant (s).
 pub const CAB_XFADE_S: f64 = 0.01;
@@ -79,7 +79,7 @@ struct Stage {
     lp_hz: f64,
 }
 
-/// The two preamp stages (WING RACKAMP voice) [I].
+/// The two preamp stages (WING RACKAMP voice) \[I].
 const STAGES: [Stage; 2] = [
     Stage {
         gain: 4.0,
@@ -100,7 +100,7 @@ const POWER_HP_HZ: f64 = 25.0;
 const POWER_LP_HZ: f64 = 10_000.0;
 const _: () = assert!(N_STAGES < OS_DELAY);
 
-/// Cabinet sections at `fs` (SansAmp-style speaker emulation) [I].
+/// Cabinet sections at `fs` (SansAmp-style speaker emulation) \[I].
 pub fn cab_coeffs(fs: f64) -> [Coeffs; CAB_SECTIONS] {
     [
         Coeffs::highpass(fs, 70.0, 0.8),

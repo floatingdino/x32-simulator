@@ -10,7 +10,7 @@
 //! DSP: 31 peaking sections in series (f64 TDF-II, `x32_dsp::design::peak_orfanidis`, exact gain at
 //! the centre), constant Q = 4.32 (exactly 1/3 octave between the dB-midpoint frequencies at every
 //! gain; see [`Q_BASE`] for why WING's `4.32 * 10^(|g|/40)` is constant-Q) with WING's HF Q scaling
-//! ([`hf_q`]). WING `fx_parchg_geq` STD lineage [H]: no X32 GEQ oracle exists (reference-curves.md
+//! ([`hf_q`]). WING `fx_parchg_geq` STD lineage \[H]: no X32 GEQ oracle exists (reference-curves.md
 //! section 4); D. Brashler's WING Smaart measurement (a 5-band +9 dB plateau reads ~+15 dB at 1 kHz)
 //! agrees with constant-Q 1/3-octave bands (+14.5 dB), not with bands narrowing with gain (+11.3).
 //! A 0 dB band is the identity and is skipped, so all bands and `Lvl` at 0 dB pass audio bit-exact. A

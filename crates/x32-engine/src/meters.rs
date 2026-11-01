@@ -29,7 +29,7 @@
 //!   (smaller gain wins), so a gate may report either or both without the two fighting.
 //! * **FX meter words** ([`FxMeterWords`], X039 interface for X040/X041): each FX slot owns
 //!   [`FX10_WORDS`] words of `/meters/10` and [`FX14_WORDS`] of `/meters/14` (the banks' 32 / 80
-//!   words split evenly over 8 slots [L]: the per-type layouts are an open question, protocol.md
+//!   words split evenly over 8 slots \[L]: the per-type layouts are an open question, protocol.md
 //!   12.6), plus its `/meters/9` send / return levels. Models write protocol units (levels and
 //!   gains linear, 1.0 = 0 dBFS / no reduction) through [`crate::strip::StripBlock::fx_meters`]
 //!   (called on FX nodes every telemetry poll) or, for an FX running as a strip insert,
@@ -116,9 +116,9 @@ pub const INPUTS: usize = CARD_CHANNELS + AUX_INS;
 pub const MISC: usize = 3;
 /// Miscellaneous source cell offsets (relative to [`MISC_BASE`]).
 pub mod misc {
-    /// Talkback microphone, internal (`/meters/11` talk A) [L].
+    /// Talkback microphone, internal (`/meters/11` talk A) \[L].
     pub const TALK_A: usize = 0;
-    /// Talkback microphone, external (`/meters/11` talk B) [L].
+    /// Talkback microphone, external (`/meters/11` talk B) \[L].
     pub const TALK_B: usize = 1;
     /// Oscillator (the generator's oscillator output, X038).
     pub const OSC: usize = 2;
@@ -129,9 +129,9 @@ pub const OUTPUTS: usize = LOCAL_OUTS + AUX_OUTS + CARD_CHANNELS + 16 + 2 + 2 + 
 pub const FX_SLOTS: usize = crate::topology::FX_SLOTS;
 /// Cells per FX slot ([`fx_word`]).
 pub const FX_WORDS: usize = 4;
-/// `/meters/10` words per FX slot (32 / 8) [L].
+/// `/meters/10` words per FX slot (32 / 8) \[L].
 pub const FX10_WORDS: usize = 4;
-/// `/meters/14` words per FX slot (80 / 8) [L].
+/// `/meters/14` words per FX slot (80 / 8) \[L].
 pub const FX14_WORDS: usize = 10;
 /// FX-type-specific cells per FX slot.
 pub const FX_SPEC_WORDS: usize = FX10_WORDS + FX14_WORDS;

@@ -20,15 +20,15 @@
 //!   too: the running minimum is rebuilt from the required-gain history when either changes).
 //! * **Latency** is constant: `LA` = 1 ms + [`ISP_AHEAD`] samples (64 at 48 kHz) whatever `Attack`
 //!   ([`Limiter::latency`] = [`FxModel::max_latency`]).
-//! * **Inter-sample peaks** [I]: the detector runs the BS.1770-4 4x polyphase interpolator
+//! * **Inter-sample peaks** \[I]: the detector runs the BS.1770-4 4x polyphase interpolator
 //!   ([`TruePeakMeter`], 128 taps; its group delay is the extra look-ahead) and limits every
 //!   interpolated point, so the output's true peak stays at the ceiling (tested with the same meter;
 //!   the WING fork used a 4-point Catmull-Rom estimate, which let 3 kHz content over by ~0.8 dB).
-//! * **Knee** [I]: soft-knee width (dB) centred so the curve meets the ceiling `Knee/2` above it and
+//! * **Knee** \[I]: soft-knee width (dB) centred so the curve meets the ceiling `Knee/2` above it and
 //!   never exceeds it ([`x32_dsp::dynamics::limiter_gain`]).
-//! * **Squeeze** [I] (WING): programme-dependent release, the release rate times `1 + 9 Squeeze/100`
+//! * **Squeeze** \[I] (WING): programme-dependent release, the release rate times `1 + 9 Squeeze/100`
 //!   while the gain reduction is under 3 dB (quick recovery from short peaks, a denser result).
-//! * **Auto Gain** [I] (WING `again`): ON = maximiser, `InGain` drives the signal into the ceiling;
+//! * **Auto Gain** \[I] (WING `again`): ON = maximiser, `InGain` drives the signal into the ceiling;
 //!   OFF = the output is compensated by `-InGain`, so material below the threshold passes at unity
 //!   (the ceiling then sits at `OutGain - InGain`). Either way `OutGain` is never exceeded.
 //! * **STLink** (X32): ON = one gain for both channels (the louder one's requirement), OFF = each

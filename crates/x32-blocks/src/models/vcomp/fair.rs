@@ -13,13 +13,13 @@
 //! Laws (the Wing F670 constants carry their sources; X32-specific choices):
 //! * Time positions 1-6: the 670 manual table (attack / release 0.2 ms / 0.3 s, 0.2 ms / 0.8 s,
 //!   0.4 ms / 2 s, 0.4 ms / 5 s, 0.4 ms / 2 s single peaks + 10 s multiple peaks, 0.2 ms / 0.3 s +
-//!   10 s + 25 s for a consistently high level) [published].
+//!   10 s + 25 s for a consistently high level) \[published].
 //! * Gain law: GR in dB linear in the control voltage (remote-cutoff 6386), soft knee, ratio rising
-//!   with GR (Wing F670) [H].
+//!   with GR (Wing F670) \[H].
 //! * [`FAC_AMP_DB`]: the cell / amplifier gain inside the feedback loop. 16.5 dB makes the X32
 //!   defaults (InGain -8, OutGain -8.5) unity below threshold, and the `Rivers.scn` FAC2 setting
 //!   (In -10.5, Out -6.0) too [H, from the X32 defaults].
-//! * Thresh 0..10 -> threshold `6 - 3.6 Thresh` dBFS at the cell output (Wing F670) [H].
+//! * Thresh 0..10 -> threshold `6 - 3.6 Thresh` dBFS at the cell output (Wing F670) \[H].
 //! * DCBias (UAD 670 manual, quoted in Drew Brashler's X32 Fair tutorial): clockwise lowers the
 //!   ratio, widens the knee and lowers the threshold. 50 % = the Wing F670 law; 0..100 % scales the
 //!   gm slope 1.25..0.75, the knee 0.5..1.5 x and shifts the threshold +3..-3 dB [H amounts].
@@ -44,27 +44,27 @@ pub const RELEASE_S: [f64; 6] = [0.3, 0.8, 2.0, 5.0, 2.0, 0.3];
 pub const MULTI_RELEASE_S: f64 = 10.0;
 /// Position 6: release after a consistently high average level (s).
 pub const SUSTAINED_RELEASE_S: f64 = 25.0;
-/// Charge times of the programme-dependent stages [H].
+/// Charge times of the programme-dependent stages \[H].
 pub const MULTI_CHARGE_S: f64 = 0.1;
 pub const SUSTAINED_CHARGE_S: f64 = 2.0;
-/// gm law slope (dB GR per unit threshold excess) at DCBias 50 % [H].
+/// gm law slope (dB GR per unit threshold excess) at DCBias 50 % \[H].
 pub const GM_DB: f64 = 10.0;
-/// Knee width (threshold units) at DCBias 50 % [H].
+/// Knee width (threshold units) at DCBias 50 % \[H].
 pub const KNEE: f64 = 0.5;
 /// GR ceiling (dB).
 pub const GR_MAX_DB: f64 = 40.0;
-/// Threshold law (dBFS at the cell output) [H].
+/// Threshold law (dBFS at the cell output) \[H].
 pub const THR_AT_0: f64 = 6.0;
 pub const THR_PER_STEP: f64 = 3.6;
-/// Threshold shift over the DCBias range (dB, lower at 100 %) [H].
+/// Threshold shift over the DCBias range (dB, lower at 100 %) \[H].
 pub const BIAS_THR_DB: f64 = 6.0;
 /// Cell / amplifier gain inside the loop (dB) [H, module docs].
 pub const FAC_AMP_DB: f32 = 16.5;
-/// Push-pull tube stage drive and asymmetry at Balance +-100 % [H].
+/// Push-pull tube stage drive and asymmetry at Balance +-100 % \[H].
 pub const TUBE_DRIVE: f64 = 0.25;
 pub const BALANCE_ASYM: f64 = 0.25;
-/// Balance thud: linear amplitude per dB of control-voltage change at +-100 % [H], and its
-/// high-pass corner (output transformer / coupling) [H].
+/// Balance thud: linear amplitude per dB of control-voltage change at +-100 % \[H], and its
+/// high-pass corner (output transformer / coupling) \[H].
 pub const FAC_THUD_PER_DB: f32 = 0.004;
 pub const FAC_THUD_HP_HZ: f64 = 10.0;
 /// In / out gain de-zipper time constant (s).
