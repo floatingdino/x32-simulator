@@ -2,7 +2,7 @@
 id: X025
 title: Virtual soundcheck mode + daemon routing refresh
 stage: S2
-status: review
+status: done
 owner: agent-X025
 depends: [X023, X03A]
 branch: task/X025
@@ -72,3 +72,4 @@ wiring that makes routing live:
   (Rivers PLAY = CARD 1:1); `x32-sim --ctl "soundcheck off"` in REC silences the channels (stage box).
   Proposed follow-ups: persist the soundcheck toggle in the state dir (X015/X054); X015 scene recalls from X32-Edit
   get routing refresh for free via the store hook; output delay; X054 menu toggle for `soundcheck on|off`.
+- 2026-11-01 coordinator: merged (make check passes). Daemon now follows power-on store (faders down until scene/edit).
