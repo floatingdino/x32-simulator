@@ -57,10 +57,13 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
   Bench (`cargo bench -p x32-blocks --bench fx_modulation`, 64 samples stereo @ 48 kHz, machine loaded by other
   agents, load avg ~30): CRS 3.0 us, FLNG 4.9 us (full width / -90 % feed 4.2 us), PHAS 1.4 us (12 stages + env +
   reso 4.5 us), DIMC 1.7 us (all buttons 1.9 us): all far under the 30 us budget.
-  `make check` passes; `make check-full`: all modulation / FX tests pass; under the ~30 load average the
-  load-sensitive timing tests flaked (`x32-engine` `tests/deadline.rs` hot p99 12-31 ms, once `fx_dynfx`
-  `cmb2_generic` CPU budget; both pass when rerun alone / unrelated to this branch: x32-engine does not depend on
-  x32-blocks). Coordinator: rerun `make check-full` on an idle machine before merging.
+  fmt + clippy (-D warnings, all targets) clean; `make check` / `make check-full`: every x32-blocks test passes
+  (incl. `fx_harness` over all 61 types); with the machine at load average 30-50 (other agents) only real-time
+  timing tests failed: `x32-engine` `tests/deadline.rs` (hot p99 12-31 ms vs 1.33 ms; x32-engine does not depend on
+  x32-blocks), `x32-sim` driver-ring tests (`audio::tests::driver_*`, `milestone_v0_2`
+  `daemon_driver_mode_unity_passthrough_bit_exact`: zero frames = daemon missing its period), once `fx_dynfx`
+  `cmb2_generic` CPU budget (passed on rerun). Coordinator: rerun `make check-full` on an idle machine before
+  merging.
   Proposed follow-ups: X062 hardware captures for CRS/FLNG width/feedback laws, PHAS Base/Depth/EnvMod octave
   mapping and the DIMC button table (SDD-320 schematic values); X041g reuses `ModDelayCore` (set mix 100 % and blend
   outside, or use `mix_pct`).
