@@ -2,7 +2,7 @@
 id: X03C
 title: Milestone v0.3: full standard mix
 stage: S3
-status: review
+status: done
 owner: agent-X03C
 depends: [X036, X037, X038, X039, X03A, X024]
 branch: task/X03C
@@ -50,3 +50,5 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   (4) real-driver soak of the all-on scene with 8 FX once X041 families land (X060), incl. the xrun count;
   (5) make tests/deadline.rs robust to a loaded machine (or mark slow).
 
+- 2026-11-01 coordinator: merged (make check passes).
+- 2026-11-01 coordinator: post-done: gaps /config/mono/link, /config/solo/masterctrl + mute, /config/tape gains -> X065.
