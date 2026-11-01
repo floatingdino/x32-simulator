@@ -32,3 +32,6 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 coordinator: (X041a) GEQ fixed Q 4.32 (1/3 oct), TEQ solver; (X041j) FAC/LEC/ULC curves + latency; (X041h) DES side bands, WAVD dB mapping, LIM squeeze/auto, CMB XOSpc/attack/lock/SBC; (X041b) reverb voicing via impulse responses; all FX meter layouts.
 - 2026-11-01 coordinator: hardware items from X041e (PHAS octave mapping, chorus/flanger swing, DIMC table), X041i (transformer colour, EQ1/EQ5 curves), X041f (FILT reso/osc, ROTA accel/ratio, SUB ranges 200/400/800, PIT delay/gain).
 - 2026-11-01 coordinator (X041c): impulse responses for GATE/RVRS envelope, VREV Vintage noise/bandwidth, QRS bandwidth, Attack/Rise units.
+- 2026-11-01 coordinator (X041k): ENH/EXC/IMG/EDI/SON laws per task log; ENH/EXC console latency.
+- 2026-11-01 coordinator (X065): verify main LR mute mutes M/C under mono/link; main holds level during Use-Master-Fader solo; main fader drives monitor only while soloed.
+- 2026-11-01 coordinator (X041l): AMP voicing/cabinet sweep, AMP default level, DRV drive range/unity, Even=0 no H2, cut slopes, latency.

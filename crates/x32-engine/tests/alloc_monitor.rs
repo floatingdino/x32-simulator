@@ -95,9 +95,14 @@ fn zero_allocations_in_the_monitor_path() {
         ("delay", 2),
         ("delaytime", 4998),
         ("dimpfl", 2),
+        ("masterctrl", 2),
+        ("mute", 2),
     ] {
         paths.push((format!("/config/solo/{f}"), n));
     }
+    // X065: main LR fader / mute drive the monitor under "Use Master Fader"
+    paths.push(("/main/st/mix/fader".into(), 1024));
+    paths.push(("/main/st/mix/on".into(), 2));
     paths.push(("/config/talk/enable".into(), 2));
     paths.push(("/config/talk/source".into(), 2));
     for ab in ["A", "B"] {
