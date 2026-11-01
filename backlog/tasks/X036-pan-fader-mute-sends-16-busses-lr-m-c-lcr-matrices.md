@@ -23,3 +23,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 coordinator: created.
 - 2026-11-01 coordinator (from X021, see docs/research/engine.md): replace placeholder linear fader/pan/send laws in strip.rs.
 - 2026-11-01 coordinator (from X023, docs/research/routing.md): effective mute (mute groups, DCA) must be shared with routing +M taps; add /outputs/main/NN/delay.
+- 2026-11-01 coordinator (from X03A, engine.md contract): bind send pan/panFollow, bus linking, LCR mono mode, real main LR -> mono/matrix law (stand-in L+R*0.5).

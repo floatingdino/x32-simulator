@@ -2,7 +2,7 @@
 id: X03A
 title: Control->RT parameter pipeline
 stage: S3
-status: review
+status: done
 owner: agent-X03A
 depends: [X010, X021]
 branch: task/X03A
@@ -36,3 +36,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   How to test: cargo test -p x32-engine --test recall -- --nocapture; --test alloc_params; cargo bench -p x32-engine --bench params.
   Gotcha: tests/deadline.rs failed once under heavy machine load (other agents), passed on rerun (timing test, not X03A).
   Proposed follow-ups: (1) daemon (apps/x32-sim) attach a store/OSC server to the Console (X012/X025); (2) X038 DCA/mute-group composer in the dispatcher (like send groups); (3) X036 send pan/panFollow, bus linking, LCR, main->matrix law; (4) X035 map dyn/pos + insert/pos to StripChain::set_order; (5) X025 routing refresh via params::watch::ChangeWatch + RoutingControl::affects.
+- 2026-11-01 coordinator: merged (make check passes). Unbound params distributed to owning tasks.
