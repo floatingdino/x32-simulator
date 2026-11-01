@@ -52,7 +52,9 @@ impl RecordRing {
         let channels = channels.max(1);
         let capacity = min_frames.max(1);
         Self {
-            buf: (0..channels * capacity).map(|_| AtomicU32::new(0)).collect(),
+            buf: (0..channels * capacity)
+                .map(|_| AtomicU32::new(0))
+                .collect(),
             channels,
             capacity,
             write: AtomicU64::new(0),
@@ -200,10 +202,7 @@ impl RecordTap {
             return;
         }
         let ports = &self.ports;
-        if self
-            .ring
-            .push_with(n, |c| ports[c].map(|p| engine.port(p)))
-        {
+        if self.ring.push_with(n, |c| ports[c].map(|p| engine.port(p))) {
             self.pushed.fetch_add(n as u64, Relaxed);
         } else {
             self.dropped.fetch_add(n as u64, Relaxed);
@@ -372,7 +371,10 @@ mod tests {
         assert!(r.push_with(3, |_| Some(&b[..])));
         out.clear();
         assert_eq!(r.pop(&mut out, 100), 5);
-        assert_eq!(out, [2.0, 0.0, 3.0, 0.0, -1.0, -1.0, -2.0, -2.0, -3.0, -3.0]);
+        assert_eq!(
+            out,
+            [2.0, 0.0, 3.0, 0.0, -1.0, -1.0, -2.0, -2.0, -3.0, -3.0]
+        );
         assert!(r.is_empty());
     }
 

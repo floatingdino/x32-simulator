@@ -33,6 +33,8 @@
 //! ab <op>               -> A/B scene compare (X052, crate::ab): status | load a|b <path> |
 //!                                         capture a|b [name] | a | b | toggle | off |
 //!                                         save a|b <path> | diff [sections] | safes on|off
+//! record <op>           -> record outputs to WAV (X051, x32_sim::record): start <tap>...
+//!                                         [f32|s24] [path] | stop | pause | resume | status
 //! quit                  -> ok stopping
 //! ```
 //!
@@ -126,6 +128,9 @@ pub struct DaemonStatus {
     /// A/B scene compare (X052); omitted without a console.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ab: Option<crate::ab::AbReport>,
+    /// Recorder and USB recorder emulation (X051); omitted without an audio engine.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub record: Option<x32_sim::record::RecordReport>,
 }
 
 /// Show state (`status.json` `show`, X054).
@@ -251,6 +256,8 @@ pub enum Command {
     MidiRemote(String),
     /// A/B scene compare (X052).
     Ab(crate::ab::AbCommand),
+    /// Record outputs to WAV (X051).
+    Record(x32_sim::record::RecordCommand),
     Quit,
 }
 
@@ -292,6 +299,7 @@ impl Command {
             "midi-remote" if arg.is_empty() => Err("midi-remote needs an operation".into()),
             "midi-remote" => Ok(Command::MidiRemote(arg.into())),
             "ab" => crate::ab::AbCommand::parse(arg).map(Command::Ab),
+            "record" => x32_sim::record::RecordCommand::parse(arg).map(Command::Record),
             "quit" => no_arg(Command::Quit),
             "" => Err("empty command".into()),
             v => Err(format!("unknown command {v:?}")),
@@ -561,6 +569,16 @@ mod tests {
         assert!(Command::parse("hostio-off x").is_err());
         assert!(Command::parse("").is_err());
         assert!(Command::parse("rm -rf").is_err());
+        // X051
+        assert_eq!(
+            Command::parse("record stop"),
+            Ok(Command::Record(x32_sim::record::RecordCommand::Stop))
+        );
+        assert!(matches!(
+            Command::parse("record start mainlr bus/1-2 /x/My Takes"),
+            Ok(Command::Record(x32_sim::record::RecordCommand::Start(_)))
+        ));
+        assert!(Command::parse("record start nope").is_err());
     }
 
     #[test]
@@ -734,6 +752,29 @@ mod tests {
                     source: "live".into(),
                     unknown_lines: 0,
                 }),
+            }),
+            record: Some(x32_sim::record::RecordReport {
+                state: "recording".into(),
+                taps: vec!["mainlr".into(), "bus/01-02".into()],
+                files: vec![
+                    format!("{dir}/recordings/20261101-120000/mainlr.wav"),
+                    format!("{dir}/recordings/20261101-120000/bus-01-02.wav"),
+                ],
+                format: "s24".into(),
+                sample_rate: 48_000,
+                seconds: 12.5,
+                dropped_frames: 0,
+                overruns: 0,
+                error: None,
+                last: None,
+                usb: x32_sim::record::UsbReport {
+                    state: "REC".into(),
+                    file: Some(format!("{dir}/recordings/usb/R_20261101-120500.wav")),
+                    seconds: 3.0,
+                    dropped_frames: 0,
+                    error: None,
+                    last: Some("recorded 2.0 s (96000 frames), 1 file(s): R_1.wav".into()),
+                },
             }),
         };
         let fixture: serde_json::Value =

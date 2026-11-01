@@ -111,8 +111,14 @@ fn recording_is_bit_exact_with_the_live_ports() {
     assert_eq!(f.error, None);
     assert_eq!(f.frames, 300 * 64);
     assert_eq!((f.dropped_frames, f.overruns), (0, 0));
-    assert!(live[2].iter().any(|x| x.abs() > 0.1), "ch 1 hears card in 1");
-    assert!(live[0].iter().any(|x| x.abs() > 0.01), "main L carries ch 1/2");
+    assert!(
+        live[2].iter().any(|x| x.abs() > 0.1),
+        "ch 1 hears card in 1"
+    );
+    assert!(
+        live[0].iter().any(|x| x.abs() > 0.01),
+        "main L carries ch 1/2"
+    );
     let mut lane = 0;
     for (name, width) in [("mainlr.wav", 2), ("ch-01-02-in.wav", 2), ("card-1.wav", 1)] {
         let (info, data) = read_all(&dir.join(name)).unwrap();
@@ -123,7 +129,9 @@ fn recording_is_bit_exact_with_the_live_ports() {
             let want = &live[lane];
             assert_eq!(got.len(), want.len(), "{name}");
             assert!(
-                got.iter().zip(want).all(|(a, b)| a.to_bits() == b.to_bits()),
+                got.iter()
+                    .zip(want)
+                    .all(|(a, b)| a.to_bits() == b.to_bits()),
                 "{name} lane {c} not bit-exact"
             );
             lane += 1;
@@ -141,10 +149,7 @@ fn s24_default_and_default_directory() {
     let rec = Recorder::new(bank, &dir);
     let req = StartRequest::parse("ch/1").unwrap();
     assert_eq!(req.format, SampleFormat::S24);
-    let p = Port::node(
-        s.console.topology().inputs[0],
-        x32_engine::strip::tap::POST,
-    );
+    let p = Port::node(s.console.topology().inputs[0], x32_engine::strip::tap::POST);
     let mut t = 0;
     rec.start(&req).unwrap();
     assert!(rec.start(&req).unwrap_err().contains("already recording"));
@@ -170,7 +175,10 @@ fn s24_default_and_default_directory() {
     assert_eq!((info.bits, info.float), (24, false));
     assert_eq!(data.len(), live.len(), "paused cycles are skipped");
     for (a, b) in data.iter().zip(&live) {
-        let q = (*b as f64 * 8_388_608.0).round().clamp(-8_388_608.0, 8_388_607.0) / 8_388_608.0;
+        let q = (*b as f64 * 8_388_608.0)
+            .round()
+            .clamp(-8_388_608.0, 8_388_607.0)
+            / 8_388_608.0;
         assert_eq!(*a as f64, q);
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -241,7 +249,10 @@ fn parses_commands() {
     assert!(p("start").is_err());
     assert!(p("start mainlr main").is_err(), "twice");
     assert!(p("start bus/17").is_err());
-    assert!(p("start mainlr rec /tmp/a.wav").is_err(), "one file, two taps");
+    assert!(
+        p("start mainlr rec /tmp/a.wav").is_err(),
+        "one file, two taps"
+    );
     assert!(p("start rec ./a.WAV").is_ok());
 }
 
@@ -330,7 +341,9 @@ fn usb_recorder_follows_the_panel() {
     store.set_raw(ustate, urec::STOP, client).unwrap();
     wait("urec STOP", || rec.report().usb.state == "STOP");
     assert_eq!(
-        std::fs::read_dir(dir.join("recordings/usb")).unwrap().count(),
+        std::fs::read_dir(dir.join("recordings/usb"))
+            .unwrap()
+            .count(),
         2
     );
     // a recording running at shutdown is finalized

@@ -329,9 +329,9 @@ impl Session {
         if feed.tap(slot).is_some() {
             return Err("already recording".into());
         }
-        let topo = feed
-            .topology()
-            .ok_or("no audio session yet: start the audio engine (driver or --dummy-clock) first")?;
+        let topo = feed.topology().ok_or(
+            "no audio session yet: start the audio engine (driver or --dummy-clock) first",
+        )?;
         let rate = match feed.sample_rate() {
             0 => DEFAULT_RATE,
             r => r,
@@ -352,7 +352,12 @@ impl Session {
         let tap = RecordTap::new(ports, ring);
         let stop = Arc::new(AtomicBool::new(false));
         let progress = Arc::new(Progress::default());
-        let (t2, s2, p2, iv) = (tap.clone(), stop.clone(), progress.clone(), cfg.writer_interval);
+        let (t2, s2, p2, iv) = (
+            tap.clone(),
+            stop.clone(),
+            progress.clone(),
+            cfg.writer_interval,
+        );
         let writer = std::thread::Builder::new()
             .name("x32-rec-writer".into())
             .spawn(move || {
@@ -392,13 +397,7 @@ impl Session {
     }
 
     fn error(&self, bank: &LevelBank) -> Option<String> {
-        if let Some(e) = self
-            .progress
-            .error
-            .lock()
-            .ok()
-            .and_then(|e| e.clone())
-        {
+        if let Some(e) = self.progress.error.lock().ok().and_then(|e| e.clone()) {
             return Some(e);
         }
         let r = bank.record().sample_rate();
@@ -721,10 +720,7 @@ impl Recorder {
 
     fn usb_pause(&self, on: bool) -> bool {
         let st = self.slot(SLOT_USB);
-        st.session
-            .as_ref()
-            .map(|s| s.tap.set_paused(on))
-            .is_some()
+        st.session.as_ref().map(|s| s.tap.set_paused(on)).is_some()
     }
 
     fn usb_stop(&self) -> Option<Finished> {
@@ -856,7 +852,9 @@ impl UsbWorker {
         let name: String = name.chars().take(32).collect();
         let _ = self.store.set_str(self.ids.tape_path, &name, ORIGIN_LOCAL);
         let title = name.strip_suffix(".wav").unwrap_or(&name).to_string();
-        let _ = self.store.set_str(self.ids.tape_title, &title, ORIGIN_LOCAL);
+        let _ = self
+            .store
+            .set_str(self.ids.tape_title, &title, ORIGIN_LOCAL);
     }
 
     fn record(&mut self, d: Device, paused: bool) {
