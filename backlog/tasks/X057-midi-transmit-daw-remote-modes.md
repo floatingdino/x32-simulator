@@ -2,7 +2,7 @@
 id: X057
 title: MIDI transmit + DAW remote modes (Mackie/HUI/CC)
 stage: S5
-status: review
+status: done
 owner: agent-X057
 depends: [X055]
 branch: task/X057
@@ -46,3 +46,4 @@ Control, HUI, raw CC per /-prefs/remote), `--no-midi` flag and a `midi` block in
   track 1; REAPER fader moves should show in status.json midi.surface.faders.
   Proposed follow-ups: verify CC-feedback/recall-PC behaviour and HUI bank/record ports on a real console;
   menu-app UI for the midi block; ASSIGN section user MIDI commands; MC meters/V-Pots if a surface UI appears.
+- 2026-11-01 coordinator: merged (make check passes; deadline.rs flake -> X064).

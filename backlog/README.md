@@ -43,3 +43,5 @@ Additional rules (from the Wing project, X006)
   OpenX32) are behaviour/fact references only: never copy their code.
 - Never launch or drive GUI apps (X32-Edit, REAPER, the menu app) natively: the user is using the desktop. Write
   human steps into the Log instead. Use your own subfolder in the scratchpad (other agents share it).
+- Never `git add -A` / `git add .` in the main checkout: the user keeps multi-GB multitrack sessions under fixtures/
+  (gitignored). Stage explicit paths. Read-only use of those sessions in tests/tools is fine (env-var path, skipped if absent).
