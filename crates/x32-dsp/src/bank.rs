@@ -227,6 +227,7 @@ impl<const N: usize> LaneBiquads<N> {
     }
 
     #[inline(always)]
+    #[allow(clippy::needless_range_loop)] // SoA lane loop: indexing keeps it vectorisable
     pub fn tick(&mut self, x: &mut [f32; N]) {
         for i in 0..N {
             let v = x[i];

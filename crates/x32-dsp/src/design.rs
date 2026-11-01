@@ -445,6 +445,7 @@ impl BandSplitter {
 
     /// Split one sample into `out[..bands]`.
     #[inline]
+    #[allow(clippy::needless_range_loop)] // i indexes xo, comp and out together
     pub fn split(&mut self, x: f32, out: &mut [f32]) {
         let nb = self.bands;
         let mut rest = x as f64;
