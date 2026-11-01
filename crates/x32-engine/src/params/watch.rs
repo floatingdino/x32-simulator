@@ -34,11 +34,22 @@ impl ChangeWatch {
     /// A watch plus the store hook feeding it: changes for which `pred` is true bump the
     /// generation. `pred` runs synchronously on whatever thread sets the store: keep it O(1).
     pub fn hook(pred: impl Fn(&Change) -> bool + Send + Sync + 'static) -> (Self, Hook) {
+        Self::hook_then(pred, || {})
+    }
+
+    /// [`ChangeWatch::hook`] that also calls `wake` after each generation bump (e.g.
+    /// `Thread::unpark` of the consumer's thread, so it can wait instead of poll). `wake` runs
+    /// on the setting thread, after the bump: a consumer woken by it always sees the change.
+    pub fn hook_then(
+        pred: impl Fn(&Change) -> bool + Send + Sync + 'static,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> (Self, Hook) {
         let gen = Arc::new(AtomicU64::new(0));
         let g = gen.clone();
         let hook: Hook = Box::new(move |c| {
             if pred(c) {
                 g.fetch_add(1, Release);
+                wake();
             }
         });
         (Self { gen, seen: 0 }, hook)

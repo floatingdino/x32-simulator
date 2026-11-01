@@ -11,7 +11,7 @@
 use std::time::Duration;
 
 use crate::graph::{GraphError, Port};
-use x32_model::ParamStore;
+use x32_model::{ParamStore, RtConsumer};
 
 use crate::params::console_map::bind_console;
 use crate::params::{
@@ -134,6 +134,28 @@ impl Console {
             .map_err(AttachError::Pipeline)?;
         self.params.sync_all(store, &mut self.engine);
         Ok(())
+    }
+
+    /// [`Console::attach_store`] with the RT consumer of a console previously attached to
+    /// `store` ([`Console::detach_store`]): a console rebuilt for a new sample rate keeps
+    /// following the same store. Control thread, between cycles (allocates).
+    pub fn attach_store_consumer(
+        &mut self,
+        store: &ParamStore,
+        rx: RtConsumer,
+    ) -> Result<(), AttachError> {
+        let map = bind_console(&self.topo).map_err(AttachError::Bind)?;
+        self.params
+            .attach_consumer(store, map, rx)
+            .map_err(AttachError::Pipeline)?;
+        self.params.sync_all(store, &mut self.engine);
+        Ok(())
+    }
+
+    /// Hand the store's RT consumer back (control thread, never while the console cycles); the
+    /// console keeps its processor state and runs on the direct lane only.
+    pub fn detach_store(&mut self) -> Option<RtConsumer> {
+        self.params.detach()
     }
 
     /// The parameter pipeline (statistics, map, budget).

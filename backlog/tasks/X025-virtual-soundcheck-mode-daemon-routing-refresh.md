@@ -2,10 +2,10 @@
 id: X025
 title: Virtual soundcheck mode + daemon routing refresh
 stage: S2
-status: todo
-owner: -
+status: in_progress
+owner: agent-X025
 depends: [X023, X03A]
-branch: -
+branch: task/X025
 ---
 
 ## Goal
@@ -31,3 +31,8 @@ wiring that makes routing live:
 ## Log
 - 2026-11-01 coordinator: created from X023 finding (Rivers is REC mode; DAW silent on channels as saved).
 - 2026-11-01 coordinator (from X03A, engine.md contract): also attach the ParamStore + OSC server to the Console in apps/x32-sim (Console::attach_store); drive routing refresh from params::watch::ChangeWatch + RoutingControl::affects.
+- 2026-11-01 agent-X025: started (worktree .claude/worktrees/x025). Engine side done: `routing/soundcheck.rs` (record map
+  from /config/routing/CARD + user patch -> remap REC-mode input strips to card in N; PLAY untouched; outputs never
+  remapped), `RoutingControl::{set_soundcheck, soundcheck_strips, affects_table, last_config}`,
+  `ChangeWatch::hook_then` (wake after bump), `Console::{attach_store_consumer, detach_store}` (console rebuilds on a
+  rate change keep the store's single RT consumer). Next: apps/x32-sim console_host.rs + wiring + e2e tests.

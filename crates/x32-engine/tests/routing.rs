@@ -405,3 +405,48 @@ fn passthrough_until_published_and_silent_table() {
     assert_eq!(out.iter().filter(|&&x| x != 0.0).count(), 1);
     assert!(tx.settled());
 }
+
+/// X025 virtual soundcheck on Rivers (REC as saved): card out N recorded AES50-B N, so card in N
+/// plays into the channel that heard AES50-B N: ch 1-23, 25-32 <- card N, ch 24 "MD" (In 28) <-
+/// card 28; aux 1-6 (jacks) and aux 7/8 (USB) were not recorded and stay live. The store is
+/// never written.
+#[test]
+fn rivers_virtual_soundcheck() {
+    use x32_engine::routing::soundcheck;
+    let st = rivers();
+    let mut c = Console::placeholder(cfg()).unwrap();
+    let topo = c.topology().clone();
+    let mut rc = RoutingControl::new(topo, c.take_routing().unwrap());
+    rc.set_soundcheck(true);
+    let before = x32_model::scene::save_scene(&st, &x32_model::scene::Scene::new("x", ""));
+    assert!(rc.refresh(&st));
+    assert_eq!(rc.soundcheck_strips(), 32);
+    let cfg = rc.last_config().unwrap().clone();
+    let rec = soundcheck::recorded_inputs(&cfg);
+    assert!((0..32u8).all(|k| rec[k as usize] == Some(Phys::Aes50B(k))));
+    let want = rivers_expected_inputs(true);
+    for (i, p) in want.iter().enumerate() {
+        assert_eq!(rc.table().input(i), Some(p.external()), "strip {i}");
+    }
+    c.input_mut(Phys::Aes50B(27)).fill(0.25); // the (silent) stage box is no longer heard
+    c.cycle(|ch, b| b.fill(ch as f32 + 1.0), |_, _| {});
+    let t = c.topology().clone();
+    for k in 0..32 {
+        let want = if k == 23 { 28.0 } else { k as f32 + 1.0 };
+        assert_eq!(
+            c.port(Port::node(t.inputs[k], tap::IN))[0],
+            want,
+            "ch{}",
+            k + 1
+        );
+    }
+    // off again: back to the scene's REC routing (stage box)
+    rc.set_soundcheck(false);
+    assert!(rc.refresh(&st));
+    assert_eq!(rc.soundcheck_strips(), 0);
+    c.cycle(|ch, b| b.fill(ch as f32 + 1.0), |_, _| {});
+    assert_eq!(c.port(Port::node(t.inputs[23], tap::IN))[0], 0.25);
+    assert_eq!(c.port(Port::node(t.inputs[0], tap::IN))[0], 0.0);
+    let after = x32_model::scene::save_scene(&st, &x32_model::scene::Scene::new("x", ""));
+    assert_eq!(before, after, "the store is never written");
+}

@@ -171,6 +171,21 @@ impl ParamPipeline {
         let rx = store
             .take_rt_consumer()
             .ok_or(PipelineError::ConsumerTaken)?;
+        self.attach_consumer(store, map, rx)
+    }
+
+    /// [`ParamPipeline::attach`] with a consumer handed back by [`ParamPipeline::detach`] of an
+    /// earlier pipeline on the same `store` (a console rebuilt for a new sample rate).
+    /// Allocates (control thread, between cycles).
+    pub fn attach_consumer(
+        &mut self,
+        store: &ParamStore,
+        map: ParamMap,
+        rx: RtConsumer,
+    ) -> Result<(), PipelineError> {
+        if map.num_graph_nodes > self.num_nodes {
+            return Err(PipelineError::TooManyNodes);
+        }
         self.mirror_raw = map.mirror_ids.iter().map(|&id| store.get_raw(id)).collect();
         self.mirror_def = map
             .mirror_ids
@@ -185,6 +200,13 @@ impl ParamPipeline {
         self.map = map;
         self.rx = Some(rx);
         Ok(())
+    }
+
+    /// Give up the store's RT consumer (control thread, between cycles or after the RT thread
+    /// ended) so another pipeline can [`ParamPipeline::attach_consumer`] it. The pipeline is
+    /// back on the direct lane only.
+    pub fn detach(&mut self) -> Option<RtConsumer> {
+        self.rx.take()
     }
 
     /// Whether a store is attached.
