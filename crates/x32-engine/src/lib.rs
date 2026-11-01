@@ -26,7 +26,8 @@
 //!   [`topology::BlockFactory`] at build time.
 //! * [`params`]: [`params::ParamMsg`] (`Set` / `Model` / `Commit`) delivered through
 //!   [`Processor::set_param`], telemetry through [`Processor::telemetry`], and
-//!   [`params::ParamQueue`], a minimal lock-free stand-in pipeline until X03A.
+//!   [`params::ParamPipeline`] (X03A: x32-model store -> lock-free per-node delivery, send
+//!   groups, smoothing contract, telemetry ring).
 //! * [`routing`] (X023): X32 I/O routing: input blocks, user patch, channel sources, output
 //!   patch / taps / routing blocks, resolved from the `x32-model` store off the RT thread and
 //!   handed to the input and output router nodes through [`swap`].
