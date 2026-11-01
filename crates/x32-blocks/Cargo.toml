@@ -57,3 +57,7 @@ harness = false
 [[bench]]
 name = "fx_modulation"
 harness = false
+
+[[bench]]
+name = "fx_pultec"
+harness = false
