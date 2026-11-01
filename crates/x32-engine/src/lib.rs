@@ -28,6 +28,9 @@
 //!   [`Processor::set_param`], telemetry through [`Processor::telemetry`], and
 //!   [`params::ParamPipeline`] (X03A: x32-model store -> lock-free per-node delivery, send
 //!   groups, smoothing contract, telemetry ring).
+//! * [`mix`] (X036): fader / pan / LCR / balance laws, the RT mix composer
+//!   ([`mix::MixLogic`]: sends with taps, bus and matrix links, LR, M/C, matrices) and the shared
+//!   effective mute ([`mix::MuteState`], also used by the routing's `+M` taps).
 //! * [`routing`] (X023): X32 I/O routing: input blocks, user patch, channel sources, output
 //!   patch / taps / routing blocks, resolved from the `x32-model` store off the RT thread and
 //!   handed to the input and output router nodes through [`swap`].
@@ -45,6 +48,7 @@ pub mod dummy;
 pub mod graph;
 pub mod latency;
 pub mod meters;
+pub mod mix;
 pub mod params;
 pub mod queue;
 pub mod routing;

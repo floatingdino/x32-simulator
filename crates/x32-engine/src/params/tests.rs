@@ -157,7 +157,9 @@ fn plain_bindings_deliver_converted_values() {
     let s = &p.0[ch3].state;
     assert!((s[&(block::MIX, param::FADER)] - 1.0).abs() < 2e-3);
     assert_eq!(s[&(block::MIX, param::MUTE)], 0.0);
-    assert_eq!(s[&(block::MIX, param::PAN)], -0.5);
+    let (l, r) = crate::mix::law::PAN_LAW.gains(-50.0);
+    assert_eq!(s[&(block::MIX, param::PAN_L)], l);
+    assert_eq!(s[&(block::MIX, param::PAN_R)], r);
     let dy = block::slot(Slot::Dyn);
     assert_eq!(s[&(dy, layout::dynamics::RATIO)], 5.0);
     assert_eq!(s[&(dy, layout::dynamics::THR)], -48.0);
@@ -193,23 +195,27 @@ fn sends_compose_on_level_and_tap() {
     // sync wrote every input of every group: sends off
     assert_eq!(bus(&p, 0, 4, tap::IN), Some(0.0));
     assert_eq!(bus(&p, 0, 4, tap::L), Some(0.0));
+    // a fresh store has every strip OFF (muted, so its sends are silent: crate::mix)
+    st.apply_line("/ch/05/mix ON -oo OFF +0 OFF -oo", 1)
+        .unwrap();
+    st.apply_line("/main/st/mix ON -oo +0", 1).unwrap();
     st.apply_line("/ch/05/mix/01 ON  +0.0 +0 PRE 0", 1).unwrap();
     st.apply_line("/ch/05/mix/02 ON -6.0", 1).unwrap();
     pl.apply(&mut p);
     assert!((bus(&p, 0, 4, tap::PRE).unwrap() - 1.0).abs() < 1e-6);
     let g6 = bus(&p, 1, 4, tap::PRE).unwrap(); // the even send follows the odd type
     assert!((g6 - 0.501).abs() < 0.01, "{g6}");
-    // tap change: PRE -> GRP zeroes PRE, sets the pan L (odd) / R (even) tap
+    // tap change: PRE -> GRP zeroes PRE; unlinked busses: POST at the send's on (level ignored)
     st.apply_line("/ch/05/mix/01 ON  +0.0 +0 GRP 0", 1).unwrap();
     pl.apply(&mut p);
     assert_eq!(bus(&p, 0, 4, tap::PRE), Some(0.0));
     assert_eq!(bus(&p, 1, 4, tap::PRE), Some(0.0));
-    assert!((bus(&p, 0, 4, tap::L).unwrap() - 1.0).abs() < 1e-6);
-    assert!((bus(&p, 1, 4, tap::R).unwrap() - g6).abs() < 1e-6);
+    assert_eq!(bus(&p, 0, 4, tap::POST), Some(1.0));
+    assert_eq!(bus(&p, 1, 4, tap::POST), Some(1.0));
     // off
     st.apply_line("/ch/05/mix/01 OFF", 1).unwrap();
     pl.apply(&mut p);
-    assert_eq!(bus(&p, 0, 4, tap::L), Some(0.0));
+    assert_eq!(bus(&p, 0, 4, tap::POST), Some(0.0));
     // LR / mono assign
     let main = |p: &Procs| {
         let (l, r) = Topology::main_send_strip(4);
@@ -301,7 +307,7 @@ fn console_map_binds_every_engine_parameter() {
     let map = bind_console(&topo).unwrap();
     let s = x32_model::Schema::get();
     // every field of every bound strip node is bound, except the documented X036/X038 leftovers
-    let skip = ["pan", "panFollow"];
+    let skip: [&str; 0] = [];
     let mut n = 0;
     for node in s.nodes() {
         let path = s.path(node);
@@ -334,5 +340,7 @@ fn console_map_binds_every_engine_parameter() {
         assert!(map.binding_of(s.fx_type_param(slot)).is_some());
     }
     assert_eq!(map.num_bound(), map.bound().len());
-    assert!(map.num_send_groups() > 48 * 16);
+    assert!(map
+        .mix_field(s.lookup_param("/ch/01/mix/01/panFollow").unwrap())
+        .is_some());
 }

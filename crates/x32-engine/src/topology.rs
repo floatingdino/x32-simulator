@@ -546,7 +546,12 @@ pub fn build_routed(
         "out",
         NUM_OUTPUTS as u32,
         &out_ins,
-        OutputRouter::new(routing.subscribe(), NUM_OUTPUTS),
+        OutputRouter::new(routing.subscribe(), NUM_OUTPUTS).with_delay(
+            OUT_LOCAL,
+            LOCAL_OUTS,
+            sample_rate,
+            block,
+        ),
     )?;
 
     let topo = Topology {

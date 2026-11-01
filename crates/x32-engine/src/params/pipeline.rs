@@ -324,6 +324,12 @@ impl ParamPipeline {
                 }
             }
             Kind::Selector { inst } => self.select(procs, inst as usize, raw),
+            Kind::Mix { field, table } => {
+                let value = self.map.values.decode(table, raw);
+                if let Some(m) = self.map.mix.as_mut() {
+                    m.set(field, value);
+                }
+            }
             Kind::Fanout {
                 first,
                 count,
@@ -440,6 +446,26 @@ impl ParamPipeline {
         }
     }
 
+    /// Let the mix composer emit the gains of every strip it marked dirty (`force`: all).
+    fn flush_mix<P: ProcessorAccess + ?Sized>(&mut self, procs: &mut P, force: bool) {
+        // taken out for the call (moving the Option does not allocate)
+        let Some(mut mix) = self.map.mix.take() else {
+            return;
+        };
+        mix.flush(force, |node, param, value| {
+            self.send(
+                procs,
+                node,
+                ParamMsg::Set {
+                    block: block::MIX,
+                    param,
+                    value,
+                },
+            )
+        });
+        self.map.mix = Some(mix);
+    }
+
     fn commit<P: ProcessorAccess + ?Sized>(&mut self, procs: &mut P) -> usize {
         let n = self.touched.len();
         for k in 0..n {
@@ -466,6 +492,7 @@ impl ParamPipeline {
             }
             self.rx = Some(rx);
         }
+        self.flush_mix(procs, false);
         let mut direct = 0;
         while direct < self.cfg.direct_budget {
             let Some(m) = self.direct.pop() else { break };
@@ -538,6 +565,7 @@ impl ParamPipeline {
         for g in 0..self.map.groups.len() {
             self.emit_group(procs, g, true);
         }
+        self.flush_mix(procs, true);
         self.commit(procs);
     }
 

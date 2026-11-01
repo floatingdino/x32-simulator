@@ -114,9 +114,77 @@ impl Processor for InputRouter {
 /// Output-patch node: output `j` = input `outputs[j].src` x `outputs[j].gain`. A gain change
 /// with an unchanged source (a `+M` tap following a mute, a polarity flip) ramps linearly over
 /// one block instead of stepping.
+///
+/// **Output delay** (X036, `/outputs/main/NN/delay/{on,time}`, local XLR outs only [O]): outputs
+/// configured with [`OutputRouter::with_delay`] run through a delay line of up to
+/// [`MAX_OUTPUT_DELAY_MS`] after the tap and gain (signal-flow.md 8). A delay change crossfades
+/// linearly from the old to the new read position across one block (no click, no
+/// pitch sweep). Parameters (block `MIX`): [`OutputRouter::DELAY_ON`] `+ k` (0/1),
+/// [`OutputRouter::DELAY_MS`] `+ k` (ms) for delayed output `k`.
 pub struct OutputRouter {
     reader: RoutingReader,
     last: Box<[(u16, f32)]>,
+    delay: Option<Delays>,
+}
+
+/// Longest output delay (`/outputs/main/NN/delay/time` 0.3..500 ms).
+pub const MAX_OUTPUT_DELAY_MS: f32 = 500.0;
+
+struct Delays {
+    /// First delayed output.
+    first: usize,
+    sample_rate: f32,
+    lines: Box<[DelayLine]>,
+}
+
+struct DelayLine {
+    buf: Box<[f32]>,
+    write: usize,
+    on: bool,
+    ms: f32,
+    /// Delay in samples: target and the one applied in the last block.
+    target: usize,
+    cur: usize,
+}
+
+impl DelayLine {
+    fn retarget(&mut self, sr: f32) {
+        let d = if self.on {
+            (self.ms.clamp(0.0, MAX_OUTPUT_DELAY_MS) * sr / 1000.0).round() as usize
+        } else {
+            0
+        };
+        self.target = d.min(self.buf.len().saturating_sub(1));
+    }
+
+    /// Delay `x` in place (RT-safe).
+    #[inline]
+    fn run(&mut self, x: &mut [f32]) {
+        let len = self.buf.len();
+        let n = x.len();
+        let (d0, d1) = (self.cur, self.target);
+        if d0 == 0 && d1 == 0 {
+            // keep the history current so switching on is click-free
+            for &v in x.iter() {
+                self.buf[self.write] = v;
+                self.write = (self.write + 1) % len;
+            }
+            return;
+        }
+        let inv = 1.0 / n.max(1) as f32;
+        for (i, v) in x.iter_mut().enumerate() {
+            self.buf[self.write] = *v;
+            let at = |d: usize| self.buf[(self.write + len - d) % len];
+            *v = if d0 == d1 {
+                at(d1)
+            } else {
+                let k = (i + 1) as f32 * inv;
+                at(d0) * (1.0 - k) + at(d1) * k
+            };
+            self.write = (self.write + 1) % len;
+        }
+        self.cur = d1;
+    }
 }
 
 impl OutputRouter {
@@ -125,7 +193,49 @@ impl OutputRouter {
         Self {
             reader,
             last: vec![(super::table::NONE, 0.0); outputs].into(),
+            delay: None,
         }
+    }
+
+    /// Give outputs `first..first + count` a delay line (up to [`MAX_OUTPUT_DELAY_MS`] at
+    /// `sample_rate`, blocks of up to `block`). Allocates (control thread, build time).
+    pub fn with_delay(
+        mut self,
+        first: usize,
+        count: usize,
+        sample_rate: f32,
+        block: usize,
+    ) -> Self {
+        let cap = (MAX_OUTPUT_DELAY_MS * sample_rate / 1000.0).ceil() as usize + block.max(1) + 1;
+        let lines = (0..count)
+            .map(|_| DelayLine {
+                buf: vec![0.0; cap].into(),
+                write: 0,
+                on: false,
+                ms: 0.3,
+                target: 0,
+                cur: 0,
+            })
+            .collect();
+        self.delay = Some(Delays {
+            first,
+            sample_rate,
+            lines,
+        });
+        self
+    }
+
+    /// Parameter (block `MIX`) of delayed output 0's delay switch (0/1).
+    pub const DELAY_ON: u16 = 0;
+    /// Parameter (block `MIX`) of delayed output 0's delay time in ms.
+    pub const DELAY_MS: u16 = 64;
+
+    /// Target delay of delayed output `k` in samples (0 = off).
+    pub fn delay_samples(&self, k: usize) -> usize {
+        self.delay
+            .as_ref()
+            .and_then(|d| d.lines.get(k))
+            .map_or(0, |l| l.target)
     }
 
     /// The table in use.
@@ -163,6 +273,44 @@ impl Processor for OutputRouter {
                     *o = x * r.gain;
                 }
             }
+        }
+        if let Some(d) = self.delay.as_mut() {
+            for (k, line) in d.lines.iter_mut().enumerate() {
+                let j = d.first + k;
+                if j < io.num_outputs() {
+                    line.run(io.output(j));
+                }
+            }
+        }
+    }
+
+    fn set_param(&mut self, msg: &ParamMsg) {
+        let ParamMsg::Set {
+            block: crate::strip::block::MIX,
+            param,
+            value,
+        } = *msg
+        else {
+            return;
+        };
+        let Some(d) = self.delay.as_mut() else {
+            return;
+        };
+        let (k, ms) = if param >= Self::DELAY_MS {
+            ((param - Self::DELAY_MS) as usize, true)
+        } else {
+            ((param - Self::DELAY_ON) as usize, false)
+        };
+        let sr = d.sample_rate;
+        if let Some(l) = d.lines.get_mut(k) {
+            if ms {
+                if value.is_finite() {
+                    l.ms = value;
+                }
+            } else {
+                l.on = value >= 0.5;
+            }
+            l.retarget(sr);
         }
     }
 }
