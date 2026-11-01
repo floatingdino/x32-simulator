@@ -544,7 +544,7 @@ impl<const N: usize> ReverbCore<N> {
         // are exactly orthogonal (WING's sign(71) / sign(89) correlate by -0.5 at N = 8) and within 0.25
         // of the front taps at N = 8 and 16
         let hrow = |k: usize, i: usize| {
-            if (k & i).count_ones() % 2 == 0 {
+            if (k & i).count_ones().is_multiple_of(2) {
                 1.0
             } else {
                 -1.0
