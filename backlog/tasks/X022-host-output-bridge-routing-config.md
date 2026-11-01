@@ -2,7 +2,7 @@
 id: X022
 title: Host output bridge + routing config
 stage: S2
-status: review
+status: done
 owner: agent-X022
 depends: [X001, X021]
 branch: task/X022
@@ -77,3 +77,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
     (X054) writes `<state-dir>/hostio.toml` and calls `reload-hostio`, `devices` gives the device list;
     (4) pre-existing x32-engine rustdoc errors under `-D warnings` (params `telemetry`, strip `stereo_tap`,
     swap `Mailbox`); (5) optional default route (e.g. `cr -> "default"`) once the monitor section exists.
+- 2026-11-01 coordinator: merged. Live audible check tracked as HUMAN-ACTIONS #6 and in X024.

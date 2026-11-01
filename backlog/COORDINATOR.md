@@ -14,7 +14,7 @@
 | X010 | agent-X010 | task/X010 .claude/worktrees/x010 | 2026-11-01 | done (merged) |
 | X016 | agent-X016 | task/X016 .claude/worktrees/x016 | 2026-11-01 | done (merged) |
 | X030 | agent-X030 | task/X030 .claude/worktrees/x030 | 2026-11-01 | done (merged) |
-| X022 | agent-X022 | task/X022 .claude/worktrees/x022 | 2026-11-01 | in_progress |
+| X022 | agent-X022 | task/X022 .claude/worktrees/x022 | 2026-11-01 | done (merged) |
 | X011 | agent-X011 | task/X011 .claude/worktrees/x011 | 2026-11-01 | in_progress |
 | X012 | agent-X012 | task/X012 .claude/worktrees/x012 | 2026-11-01 | in_progress |
 | X023 | agent-X023 | task/X023 .claude/worktrees/x023 | 2026-11-01 | in_progress |

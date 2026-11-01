@@ -20,3 +20,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 
 ## Log
 - 2026-11-01 coordinator: created.
+- 2026-11-01 coordinator (from X022): add default route cr -> "default" once CR/phones exist; extend x32-hostio router.rs tap->port map for CR/phones.

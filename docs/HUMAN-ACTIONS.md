@@ -9,3 +9,4 @@ Agents never run sudo. Items here unblock tasks.
 | 3 | (later, X014) Point X32-Edit at 127.0.0.1 and run the docs/milestones/v0.1.md checklist | X014 | pending |
 | 4 | (optional, needs a real X32) Export factory libraries, save an initialised scene per model, reset EQs; drop files in fixtures/console-exports/ (firmware is encrypted, see docs/research/firmware.md) | X015 defaults, fidelity | open |
 | 5 | ~5 min: follow docs/research/protocol.md §10.2 — run `python3 tools/protocol-probe/fake_x32.py`, connect X32-Edit to 127.0.0.1, do a Mixer->PC sync, quit; commit/paste the log. (Agents won't drive your desktop GUI.) | X012/X014 fidelity | open |
+| 6 | Optional now, volume down: put `[[route]]`-style config from `crates/x32-hostio/hostio.example.toml` with `card/1-2 -> "default" 1/2` in a toml, run `cargo run --release -p x32-sim -- --dummy-clock --seconds 5 --hostio <toml>`; expect a 1 kHz tone at -20 dBFS on your default output | X022 live sign-off | open |
