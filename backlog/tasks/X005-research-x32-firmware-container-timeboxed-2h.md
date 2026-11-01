@@ -2,7 +2,7 @@
 id: X005
 title: Research: X32 firmware container (timeboxed 2h)
 stage: S0
-status: review
+status: done
 owner: agent-X005
 depends: []
 branch: task/X005
@@ -38,3 +38,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   Proposed follow-ups: (1) HUMAN: export factory libraries + initialised scene per model + EQ reset defaults from
   a real console (or X32-Edit connected to one) to get plaintext defaults; (2) optional: check an older X32
   firmware (2.x/3.x) container for unencrypted assets.
+- 2026-11-01 coordinator: merged to main, done.
