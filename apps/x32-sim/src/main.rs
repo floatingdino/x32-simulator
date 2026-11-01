@@ -43,8 +43,9 @@
 //! loads, `/config/...` from X32-Edit) are resolved and published to the RT routers at once.
 //! Virtual soundcheck is on by default (`--no-virtual-soundcheck`, control command
 //! `soundcheck on|off`, which is persisted in `<state-dir>/virtual-soundcheck` and used at the
-//! next start unless a `--[no-]virtual-soundcheck` flag overrides it, X054): card in *N* plays into the channel whose source was recorded on card
-//! out *N* while the scene is in `REC` mode; the scene itself is never changed.
+//! next start unless a `--[no-]virtual-soundcheck` flag overrides it, X054): card in *N* plays
+//! into the channel whose source was recorded on card out *N* while the scene is in `REC` mode;
+//! the scene itself is never changed.
 //!
 //! Front ends ([`control`], forked from wing-sim T064): `<state-dir>/status.json` is rewritten
 //! every second (audio load, bridges) and `<state-dir>/control.sock` takes line commands
