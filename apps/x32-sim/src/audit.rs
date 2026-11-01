@@ -3,7 +3,8 @@
 //!
 //! Each test builds what `main.rs` builds (power-on store, [`ConsoleHost::prepare`] routing watch
 //! and stereo-link mirror, [`osc::start_with`] with the OSC server on an ephemeral loopback port,
-//! the engine level bank, the real X035/X037 console from [`AudioOptions::build_console`]) and
+//! the engine level bank, the real X035/X037 console from [`AudioOptions::build_console`], i.e. the shared
+//! [`x32_sim::session::build_console`] the daemon and x32-render use) and
 //! then plays the X32-Edit side: parameters are set **over UDP OSC** (X32-Edit's `,f` / `,i`
 //! leaf sets and the `/ ,s "path value"` text form), and the effect is checked on the audio that
 //! comes out of the console's card outs (the DAW's view) or on the meters. Cycles are clocked by
@@ -28,8 +29,8 @@ use x32_model::{ParamStore, ORIGIN_LOCAL};
 use x32_proto::{Arg, Message, ServerHandle};
 
 use crate::audio::{AudioOptions, MeterBank};
-use crate::console_host::ConsoleHost;
 use crate::osc::{self, OscOptions};
+use x32_sim::console_host::ConsoleHost;
 
 const FS: f64 = 48_000.0;
 const BLOCK: usize = 64;
