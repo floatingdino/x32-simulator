@@ -947,13 +947,15 @@ mod tests {
         let sh = shared.clone();
         let h = std::thread::spawn(move || rt_loop(link, console, no_router(), sh, false, None));
         let silence = vec![0.0f32; 256 * CHANNELS];
+        // one block at a time, each once the loop has taken the previous one: on a loaded
+        // machine a burst could leave it more than MAX_LAG_FRAMES behind (it would then skip
+        // ahead, as it must), X064
+        let deadline = Instant::now() + WAIT;
         for k in 0..20 {
             drv.write_output(k * 256, &silence, 256, CHANNELS);
-            std::thread::sleep(Duration::from_millis(2));
-        }
-        let deadline = Instant::now() + WAIT;
-        while shared.frames.load(Relaxed) < 20 * 256 && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(1));
+            while shared.frames.load(Relaxed) < (k as u64 + 1) * 256 && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(1));
+            }
         }
         assert_eq!(shared.frames.load(Relaxed), 20 * 256);
         // rate change -> exit with the new rate
