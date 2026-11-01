@@ -336,6 +336,46 @@ final class AppModel {
         }
     }
 
+    // MARK: recording (X051)
+
+    /// The daemon's recorder state (nil while stopped or from an older daemon).
+    var record: RecordReport? { status?.record }
+    /// Taps ticked in the selector (`RecordTapChoice.presets` ids).
+    var recordTaps: Set<String> = ["mainlr"]
+    /// Extra taps typed by the user (`ch/1-4 aux/1-2`).
+    var recordCustom = ""
+    var recordFormat: RecordFormat = .s24
+
+    func recordStart() {
+        guard let line = RecordCommand.start(selected: recordTaps, custom: recordCustom,
+                                             format: recordFormat) else {
+            report("Select at least one tap to record.", error: true)
+            return
+        }
+        perform("Recording") { client in
+            try await client.request(line)
+        }
+    }
+
+    func recordStop() {
+        perform("Stopping the recording") { client in
+            try await client.request(RecordCommand.stop)
+        }
+    }
+
+    func recordPause(_ on: Bool) {
+        perform(on ? "Pausing" : "Resuming") { client in
+            try await client.request(on ? RecordCommand.pause : RecordCommand.resume)
+        }
+    }
+
+    /// Show the current recording's folder, else `<state-dir>/recordings`.
+    func revealRecordings() {
+        let dir = record?.folder ?? paths.stateDir.appending(path: "recordings", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        NSWorkspace.shared.activateFileViewerSelecting([dir])
+    }
+
     // MARK: loudness + reference (X056)
 
     /// The daemon's loudness meter (nil while stopped or from an older daemon).

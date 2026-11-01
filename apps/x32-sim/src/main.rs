@@ -63,6 +63,12 @@
 //! (`ping`, `status`, `devices`, `reload-hostio [path]`, `hostio-off`, `shows`, `show-save`,
 //! `show-load`, `show-new`, `strip-safes`, `ab ...`, `loudness ...`, `reference ...`, `quit`).
 //!
+//! Recording (X051, [`x32_sim::record`]): control command `record start <tap>... [f32|s24]
+//! [path]` / `stop` / `pause` / `resume` / `status` bounces any outputs to WAV under
+//! `<state-dir>/recordings` without RT impact; X32-Edit's Recorder panel (`/-stat/tape/state`,
+//! `/-stat/urec/state`) records the `/outputs/rec` patch to `<state-dir>/recordings/usb`.
+//! `status.json` carries a `record` block.
+//!
 //! A/B compare ([`ab`], X052): two scenes (loaded from `.scn` files or captured from the live
 //! mix) switched instantly with `ab a|b|toggle`; edits stick to the active slot; `ab save` writes
 //! a console-compatible `.scn`, `ab diff` the x32-diff report. The state dir
@@ -246,6 +252,8 @@ struct Daemon {
     midi: Option<Arc<midi::Midi>>,
     /// A/B scene compare (X052).
     ab: Option<ab::AbCompare>,
+    /// Recorder (X051).
+    recorder: Option<Arc<x32_sim::record::Recorder>>,
     /// Loudness meter and reference track (X056).
     engineer: Option<loudness::Engineer>,
 }
@@ -281,6 +289,7 @@ impl Daemon {
             show: self.library.as_ref().map(|l| l.report()),
             midi: self.midi.as_ref().map(|m| m.report()),
             ab: self.ab.as_ref().map(|a| a.report()),
+            record: self.recorder.as_ref().map(|r| r.report()),
             loudness: self.engineer.as_ref().map(|e| e.report()),
         }
     }
@@ -341,6 +350,7 @@ impl Daemon {
                     .unwrap_or_default();
                 self.ab.as_mut().ok_or("no console")?.execute(c, strips)
             }
+            Command::Record(c) => self.recorder.as_ref().ok_or("no recorder")?.execute(c),
             Command::SceneLoad(path) => {
                 let r = scene_load(self.host.as_ref().ok_or("no console")?, path)?;
                 // status.json `scene_file` now names the loaded scene (X063)
@@ -513,12 +523,26 @@ fn main() {
         host: Some(host.clone()),
         midi: midi_in.clone(),
         ab: Some(ab::AbCompare::new(console.store.clone())),
+        recorder: Some(x32_sim::record::Recorder::new(
+            bank.clone(),
+            &args.state_dir,
+        )),
         engineer: Some(loudness::Engineer::new(
             bank.clone(),
             Some(console.store.clone()),
             true,
         )),
     };
+    // X32-Edit's Recorder panel (X051)
+    let usb_rec = d.recorder.clone().and_then(|r| {
+        x32_sim::record::UsbRecorder::start(
+            r,
+            console.store.clone(),
+            Arc::new(|m: &str| eprintln!("{m}")),
+        )
+        .map_err(|e| log(&format!("usb recorder off: {e}")))
+        .ok()
+    });
     // reference A/B (X056): every audio session's host router gets a player on cr / phones
     d.hostio
         .set_reference(d.engineer.as_ref().map(|e| e.deck().clone()));
@@ -601,6 +625,11 @@ fn main() {
                 r.late_starts
             );
         }
+    }
+    // finalize recordings (the audio session has ended; every captured block is drained)
+    drop(usb_rec);
+    if let Some(r) = &d.recorder {
+        r.shutdown();
     }
     write_status(&d, None, false);
     if let Some(s) = server {
@@ -768,6 +797,7 @@ mod tests {
             host: None,
             midi: None,
             ab: None,
+            recorder: None,
             engineer: None,
         };
         assert_eq!(
@@ -832,6 +862,7 @@ mod tests {
             host: Some(host.clone()),
             midi: None,
             ab: None,
+            recorder: None,
             engineer: None,
         };
         let name = store.schema().lookup_param("/ch/01/config/name").unwrap();

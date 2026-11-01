@@ -8,8 +8,16 @@
 //!   [`session::standalone`], the daemon's console without the OSC server (used by
 //!   `x32-render`, the offline renderer).
 //!
+//! * [`taps`], [`wav`]: output tap syntax and WAV I/O shared by `x32-render` and the recorder
+//!   (moved here from `apps/x32-render` by X051).
+//! * [`record`]: record / bounce any outputs to WAV while the daemon runs, and the X32 USB
+//!   recorder emulation (`/-stat/tape`, `/-stat/urec`) (X051).
+//!
 //! The daemon binary (`src/main.rs`) uses these modules; everything else (OSC, show library,
 //! control socket, host outputs, MIDI) stays in the binary.
 
 pub mod console_host;
+pub mod record;
 pub mod session;
+pub mod taps;
+pub mod wav;

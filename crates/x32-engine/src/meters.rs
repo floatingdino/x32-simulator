@@ -60,6 +60,7 @@ use std::sync::Arc;
 
 use crate::graph::Port;
 use crate::loudness::{LoudnessFeed, LoudnessPorts};
+use crate::record::RecordFeed;
 use crate::rta::{RtaFeed, RtaPorts};
 use crate::sched::Engine;
 use crate::strip::tap;
@@ -267,6 +268,7 @@ pub struct LevelBank {
     attached: AtomicBool,
     cycles: AtomicU64,
     rta: RtaFeed,
+    record: RecordFeed,
     loudness: LoudnessFeed,
 }
 
@@ -294,6 +296,7 @@ impl LevelBank {
             attached: AtomicBool::new(false),
             cycles: AtomicU64::new(0),
             rta: RtaFeed::default(),
+            record: RecordFeed::default(),
             loudness: LoudnessFeed::default(),
         }
     }
@@ -301,6 +304,11 @@ impl LevelBank {
     /// The RTA capture ring of the console feeding this bank ([`crate::rta`]).
     pub fn rta(&self) -> &RtaFeed {
         &self.rta
+    }
+
+    /// The record capture feed of the console feeding this bank ([`crate::record`], X051).
+    pub fn record(&self) -> &RecordFeed {
+        &self.record
     }
 
     /// The loudness capture ring of the console feeding this bank ([`crate::loudness`], X056).

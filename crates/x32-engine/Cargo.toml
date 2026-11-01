@@ -32,3 +32,7 @@ harness = false
 [[bench]]
 name = "monitor"
 harness = false
+
+[[bench]]
+name = "record"
+harness = false

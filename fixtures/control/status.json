@@ -96,6 +96,29 @@
       "unknown_lines": 0
     }
   },
+  "record": {
+    "state": "recording",
+    "taps": ["mainlr", "bus/01-02"],
+    "files": [
+      "/Users/x/Library/Application Support/X32Simulator/recordings/20261101-120000/mainlr.wav",
+      "/Users/x/Library/Application Support/X32Simulator/recordings/20261101-120000/bus-01-02.wav"
+    ],
+    "format": "s24",
+    "sample_rate": 48000,
+    "seconds": 12.5,
+    "dropped_frames": 0,
+    "overruns": 0,
+    "error": null,
+    "last": null,
+    "usb": {
+      "state": "REC",
+      "file": "/Users/x/Library/Application Support/X32Simulator/recordings/usb/R_20261101-120500.wav",
+      "seconds": 3.0,
+      "dropped_frames": 0,
+      "error": null,
+      "last": "recorded 2.0 s (96000 frames), 1 file(s): R_1.wav"
+    }
+  },
   "loudness": {
     "source": "main",
     "attached": true,

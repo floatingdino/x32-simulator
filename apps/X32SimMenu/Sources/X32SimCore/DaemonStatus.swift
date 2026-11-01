@@ -23,6 +23,8 @@ public struct DaemonStatus: Codable, Equatable, Sendable {
     public var midi: MidiReport?
     /// A/B scene compare (X052; absent from older daemons).
     public var ab: ABReport?
+    /// Recorder and USB recorder emulation (X051; absent from older daemons).
+    public var record: RecordReport?
     /// Loudness meter and reference track (X056; absent from older daemons).
     public var loudness: LoudnessReport?
 
