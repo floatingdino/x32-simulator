@@ -2,8 +2,8 @@
 //! with `/meters/N` from the engine's level bank or synthetic values (X013).
 //! (The daemon's front-end control socket is [`crate::control`], X022.)
 //!
-//! The scene is applied line by line with `x32-model`'s `apply_line` until X011's scene loader
-//! lands; lines that are not `/...` (the `#4.0#` header) are skipped.
+//! The store is the daemon's single console state ([`crate::console_host`], X025): built at
+//! power-on, the `--scene` applied with X011's loader, then shared with the audio consoles.
 
 use std::io;
 use std::net::{Ipv4Addr, SocketAddrV4};
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use x32_engine::meters::LevelBank;
-use x32_model::{ParamStore, ORIGIN_LOCAL};
+use x32_model::{load_scene, LoadReport, ParamStore, RecallScope, Scene, ORIGIN_LOCAL};
 use x32_proto::{
     Attachment, BankMeters, MeterSource, Server, ServerConfig, ServerHandle, ServiceConfig,
     SyntheticMeters, X32_OSC_PORT,
@@ -64,35 +64,18 @@ pub fn report(h: &ServerHandle) -> crate::control::OscReport {
     }
 }
 
-/// Result of applying a scene file.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct SceneReport {
-    pub applied: usize,
-    /// First few failing lines with their error.
-    pub errors: Vec<String>,
-    pub error_count: usize,
-}
-
-/// Apply every `/...` line of `text` to `store`.
-pub fn apply_scene_text(store: &ParamStore, text: &str) -> SceneReport {
-    let mut r = SceneReport::default();
-    for line in text.lines().map(str::trim).filter(|l| l.starts_with('/')) {
-        match store.apply_line(line, ORIGIN_LOCAL) {
-            Ok(_) => r.applied += 1,
-            Err(e) => {
-                r.error_count += 1;
-                if r.errors.len() < 5 {
-                    r.errors.push(format!("{line}: {e}"));
-                }
-            }
-        }
-    }
-    r
-}
-
-pub fn apply_scene_file(store: &ParamStore, path: &Path) -> io::Result<SceneReport> {
+/// Load a `.scn` into `store` with the X011 loader (full recall scope: the daemon starts from the
+/// show's complete state). Unknown lines (e.g. a console-saved `/-stat` tail) are kept in the
+/// returned [`Scene`] for saving and counted in the report.
+pub fn load_scene_file(store: &ParamStore, path: &Path) -> io::Result<(Scene, LoadReport)> {
     let bytes = std::fs::read(path)?;
-    Ok(apply_scene_text(store, &String::from_utf8_lossy(&bytes)))
+    load_scene(
+        store,
+        &String::from_utf8_lossy(&bytes),
+        &RecallScope::full(),
+        ORIGIN_LOCAL,
+    )
+    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))
 }
 
 /// The `/meters/N` source: the engine's level bank, or synthetic test values.
@@ -104,26 +87,28 @@ pub fn meter_source(opts: &OscOptions, bank: &Arc<LevelBank>) -> Arc<dyn MeterSo
     }
 }
 
-/// Build the store, apply the scene, start the OSC server (if enabled). Meters come from
-/// `bank` (the audio engine publishes into it) unless `opts.synthetic_meters`.
+/// Attach the OSC change feed to `store` (the daemon's power-on store, X025), apply the scene,
+/// share the store and start the OSC server (if enabled). Meters come from `bank` (the audio
+/// engine publishes into it) unless `opts.synthetic_meters`.
 pub fn start(
     opts: &OscOptions,
+    mut store: ParamStore,
     bank: &Arc<LevelBank>,
     log: &mut dyn FnMut(String),
 ) -> io::Result<(Arc<ParamStore>, Option<ServerHandle>)> {
-    let mut store = ParamStore::new();
     let att = opts.enabled.then(|| Attachment::attach(&mut store));
     if let Some(p) = &opts.scene {
-        let r = apply_scene_file(&store, p)
+        let (_, r) = load_scene_file(&store, p)
             .map_err(|e| io::Error::new(e.kind(), format!("scene {}: {e}", p.display())))?;
         log(format!(
-            "scene {}: {} lines applied, {} rejected",
+            "scene {}: {} values applied, {} rejected, {} unknown lines kept",
             p.display(),
-            r.applied,
-            r.error_count
+            r.values_applied,
+            r.rejected.len(),
+            r.unknown.len()
         ));
-        for e in &r.errors {
-            log(format!("  {e}"));
+        for e in r.rejected.iter().take(5) {
+            log(format!("  rejected: {e:?}"));
         }
     }
     let store = Arc::new(store);
@@ -172,13 +157,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rivers_scene_applies() {
+    fn rivers_scene_loads_and_saves_back() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/Rivers.scn");
-        let st = ParamStore::new();
-        let r = apply_scene_file(&st, &path).unwrap();
-        assert!(r.applied > 2000, "{r:?}");
-        assert_eq!(r.error_count, 0, "{r:?}");
-        let r = apply_scene_text(&st, "#4.0#\n/ch/01/mix ON -10.0\n/bogus 1\n");
-        assert_eq!((r.applied, r.error_count), (1, 1));
+        let st = x32_model::power_on();
+        let (scene, r) = load_scene_file(&st, &path).unwrap();
+        assert!(r.values_applied > 2000, "{r:?}");
+        assert!(r.rejected.is_empty(), "{r:?}");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(x32_model::save_scene(&st, &scene), text);
+        assert!(load_scene_file(&st, Path::new("/nonexistent.scn")).is_err());
     }
 }

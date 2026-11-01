@@ -146,7 +146,7 @@ impl RoutingConfig {
     }
 
     /// Follow user-in entries down to a raw input.
-    fn to_phys(&self, s: Sig) -> Option<Phys> {
+    pub(crate) fn to_phys(&self, s: Sig) -> Option<Phys> {
         match s {
             Sig::Phys(p) if p.is_valid() => Some(p),
             Sig::UserIn(k) => match user_in(*self.user_in.get(k as usize)?) {

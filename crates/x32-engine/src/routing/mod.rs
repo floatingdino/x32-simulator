@@ -20,6 +20,8 @@
 //! * [`table`]: [`RoutingConfig`] (raw model values) and [`RoutingTable::resolve`].
 //! * [`model`]: [`RoutingControl`] reads the config from the `x32-model` store and publishes.
 //! * [`nodes`]: [`InputRouter`] and [`OutputRouter`].
+//! * [`soundcheck`]: virtual soundcheck (card in *N* plays into the strip whose source was
+//!   recorded on card out *N*), applied by [`RoutingControl::set_soundcheck`].
 //!
 //! Local, AES50 and talkback inputs carry silence unless a caller fills their externals
 //! ([`crate::Console::input_mut`], the test-signal hook). A mix bus used as a channel source
@@ -31,6 +33,7 @@
 pub mod addr;
 pub mod model;
 pub mod nodes;
+pub mod soundcheck;
 pub mod table;
 
 pub use model::RoutingControl;

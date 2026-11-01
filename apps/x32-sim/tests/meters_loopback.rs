@@ -1,7 +1,8 @@
 //! X013: `/meters/N` subscribed over UDP reflect the engine's levels. Runs `x32-sim` in
-//! dummy-clock mode (card in 1-2 carry a 0.1-peak 1 kHz tone, everything else silent) on an
-//! ephemeral loopback port and checks the meter blobs X32-Edit subscribes at connect; then the
-//! same with `--synthetic-meters` (moving values everywhere).
+//! dummy-clock mode (card in 1-2 carry a 0.1-peak 1 kHz tone, everything else silent; power-on
+//! console state with virtual soundcheck, X025) on an ephemeral loopback port and checks the
+//! meter blobs X32-Edit subscribes at connect; then the same with `--synthetic-meters` (moving
+//! values everywhere).
 
 use std::io::{BufRead, BufReader};
 use std::net::UdpSocket;
@@ -112,9 +113,28 @@ fn near(x: f32, want: f32) -> bool {
     (x - want).abs() < 0.01
 }
 
+/// Set parameters like X32-Edit does (`/path ,f value`).
+fn set_floats(sim: &Sim, sets: &[(&str, f32)]) {
+    let s = UdpSocket::bind("127.0.0.1:0").unwrap();
+    for &(addr, v) in sets {
+        let m = Message::new(addr, vec![Arg::Float(v)]);
+        s.send_to(&m.to_vec(), ("127.0.0.1", sim.port)).unwrap();
+    }
+}
+
 #[test]
 fn subscribed_meters_reflect_engine_levels() {
     let sim = spawn("engine", &[]);
+    // X025: the daemon's console follows its store, which starts at the power-on state (faders
+    // down); virtual soundcheck plays card in N into ch N. Push ch 1-2 and main LR to 0 dB.
+    set_floats(
+        &sim,
+        &[
+            ("/ch/01/mix/fader", 0.75),
+            ("/ch/02/mix/fader", 0.75),
+            ("/main/st/mix/fader", 0.75),
+        ],
+    );
     let got = subscribe(
         &sim,
         &[

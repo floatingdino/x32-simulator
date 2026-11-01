@@ -34,5 +34,14 @@
       }
     ],
     "message": "audio: attached /x32sim.audio.v1 (48000 Hz)"
+  },
+  "virtual_soundcheck": true,
+  "routing": {
+    "virtual_soundcheck": true,
+    "switch": "REC",
+    "attached": true,
+    "card_strips": 32,
+    "soundcheck_strips": 32,
+    "published": 1
   }
 }
