@@ -10,8 +10,8 @@ use crate::fx::ModelEntry;
 pub mod delay; // X041d (family F4: DLY, 3TAP, 4TAP)
 pub mod dynfx; // X041h (family F8: DES DES2 WAVD LIM CMB CMB2)
 pub mod geq; // X040 reference (family F1: X041a)
-pub mod vcomp; // X041j (family F10: vintage compressors)
 pub mod reverb; // X041b (family F2: Lexicon-style reverbs)
+pub mod vcomp; // X041j (family F10: vintage compressors)
 
 /// Every implemented FX type (see the module docs). One line per model.
 pub static MODELS: &[ModelEntry] = &[
