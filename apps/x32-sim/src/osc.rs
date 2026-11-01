@@ -2,7 +2,7 @@
 //! server (X012, X015), with `/meters/N` from the engine's level bank or synthetic values (X013).
 //! (The daemon's front-end control socket is [`crate::control`], X022.)
 //!
-//! The store is the daemon's single console state ([`crate::console_host`], X025), built at
+//! The store is the daemon's single console state ([`x32_sim::console_host`], X025), built at
 //! power-on by `main` and shared with the audio consoles after [`start`].
 //!
 //! Start-up order ([`start`]): the store at the X32 power-on state ([`x32_model::power_on`]);
@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use x32_engine::meters::LevelBank;
-use x32_model::{load_scene, LoadReport, ParamStore, RecallScope, Scene, ORIGIN_LOCAL};
+use x32_model::{ParamStore, ORIGIN_LOCAL};
 use x32_proto::{
     Attachment, BankMeters, MeterSource, Server, ServerConfig, ServerHandle, ServiceConfig,
     SyntheticMeters, X32_OSC_PORT,
@@ -79,19 +79,7 @@ pub fn report(h: &ServerHandle) -> crate::control::OscReport {
     }
 }
 
-/// Load a `.scn` into `store` with the X011 loader (full recall scope: the daemon starts from the
-/// show's complete state). Unknown lines (e.g. a console-saved `/-stat` tail) are kept in the
-/// returned [`Scene`] for saving and counted in the report.
-pub fn load_scene_file(store: &ParamStore, path: &Path) -> io::Result<(Scene, LoadReport)> {
-    let bytes = std::fs::read(path)?;
-    load_scene(
-        store,
-        &String::from_utf8_lossy(&bytes),
-        &RecallScope::full(),
-        ORIGIN_LOCAL,
-    )
-    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))
-}
+pub use x32_sim::session::load_scene_file;
 
 /// The console the daemon runs: store, show library, autosaver, OSC server.
 pub struct ConsoleState {

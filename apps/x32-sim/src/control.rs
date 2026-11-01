@@ -113,7 +113,7 @@ pub struct DaemonStatus {
     pub virtual_soundcheck: bool,
     /// Live routing (X025).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub routing: Option<crate::console_host::RoutingReport>,
+    pub routing: Option<x32_sim::console_host::RoutingReport>,
     /// Current show (X054); omitted without a show library.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub show: Option<ShowReport>,
@@ -654,7 +654,7 @@ mod tests {
                 requests: 1234,
             }),
             virtual_soundcheck: true,
-            routing: Some(crate::console_host::RoutingReport {
+            routing: Some(x32_sim::console_host::RoutingReport {
                 virtual_soundcheck: true,
                 switch: "REC".into(),
                 attached: true,
