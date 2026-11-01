@@ -2,7 +2,7 @@
 id: X041f
 title: FX family: Filter, rotary, tremolo, sub-octave, pitch
 stage: S4
-status: review
+status: done
 owner: agent-X041f
 depends: [X030, X040, X007]
 branch: task/X041f
@@ -70,3 +70,4 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
   * Proposed follow-ups: (1) docs/research/fx-framework.md section 1 map / section 9 measurements: add the F6 rows and
     note pitch is now on the arena (left untouched to keep merges additive); (2) dsp-primitives.md: note `LineRead` /
     `Ring` in the delay row; (3) per-type meter words for FILT (cutoff) / ROTA (rotor speed) if X32-Edit shows them.
+- 2026-11-01 coordinator: merged (fmt/clippy/x32-blocks+x32-dsp tests).
