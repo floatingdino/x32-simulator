@@ -412,6 +412,12 @@ impl BridgeConsumer {
         self.cfg.channels
     }
 
+    /// Frames queued in the ring (tests).
+    #[cfg(test)]
+    pub(crate) fn queued(&mut self) -> u64 {
+        self.ring.begin().available
+    }
+
     /// Shared statistics.
     pub fn stats(&self) -> &Arc<BridgeStats> {
         &self.stats

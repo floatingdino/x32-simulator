@@ -5,7 +5,9 @@
 //! restart the audio session: [`HostIo::set`] builds the new bridges and device outputs on the
 //! control thread and publishes them to the RT thread through the [`x32_hostio::router`](mod@x32_hostio::router)
 //! mailbox; the old outputs keep running until the RT thread has switched, then they are
-//! dropped here (never on the RT thread).
+//! dropped here (never on the RT thread). A device whose plan (taps, channels, latency) and
+//! buffer request are unchanged keeps its bridge and device IO running across the switch
+//! (X066, [`x32_hostio::Feed::inherit`]): no re-open, no re-priming, no gap.
 //!
 //! The device side is CoreAudio ([`x32_hostio::coreaudio::HostOutput`], macOS) unless a
 //! [`DeviceFactory`] replaces it (tests: never open a real device).
@@ -16,8 +18,8 @@ use std::sync::Arc;
 
 use x32_engine::topology::Topology;
 use x32_hostio::{
-    bridge, router, BridgeConfig, BridgeConsumer, BridgeStats, Feed, FeedSet, HostIoConfig,
-    HostRouter, RouterControl, StatsSnapshot,
+    bridge, router, BridgeConfig, BridgeConsumer, BridgeStats, DevicePlan, Feed, FeedSet,
+    HostIoConfig, HostRouter, RouterControl, StatsSnapshot,
 };
 
 /// Where the host-output config comes from.
@@ -91,16 +93,33 @@ pub struct BridgeReport {
     pub channels: Vec<u16>,
     /// Tap lane per device channel (`card/31`, `cr.L`, ...).
     pub taps: Vec<String>,
-    /// `Stopped`, `Priming`, `Running`, ...
+    /// `Stopped` (no device), `Priming` (silence until the ring holds the target; see
+    /// `receiving`), `Running`.
     pub state: String,
+    /// Estimated ring fill (low-passed while running), ms of engine audio.
     pub fill_ms: f64,
     pub target_ms: f64,
+    /// Raw ring content at the last device callback (the burst sawtooth `fill_ms` smooths).
+    pub ring_ms: f64,
     /// Bridge latency engine -> device output (`None` while not running).
     pub latency_ms: Option<f64>,
     pub correction_ppm: f64,
     pub drift_ppm: f64,
     pub underruns: u64,
     pub resyncs: u64,
+    /// The engine is delivering (X066): `Priming` without it waits for the DAW / driver IO.
+    pub receiving: bool,
+    /// Device sample rate and IO buffer (frames); 0 while no device is open.
+    pub device_rate: f64,
+    pub device_buffer: u32,
+    /// Producer burst (driver IO buffer, frames) the target is based on.
+    pub burst_frames: u32,
+    /// Device callbacks served (advancing = the device IO runs).
+    pub callbacks: u64,
+    /// Device (re)opens.
+    pub reconnects: u64,
+    /// Callbacks whose host time disagreed with the engine's (X066; should stay 0).
+    pub clock_skews: u64,
     /// Device open error, if the device is missing (retried in the background).
     pub error: Option<String>,
 }
@@ -121,6 +140,11 @@ impl std::fmt::Debug for DeviceFactory {
 
 /// One running device output.
 struct Output {
+    /// Bridge id (its feed's [`Feed::id`]).
+    id: u64,
+    /// What it was built from: an identical plan keeps it running (X066).
+    plan: DevicePlan,
+    buffer_frames: Option<u32>,
     device: String,
     channels: Vec<u16>,
     taps: Vec<String>,
@@ -148,11 +172,19 @@ impl Output {
             state: format!("{:?}", s.state),
             fill_ms: s.fill_ms(fs),
             target_ms: s.target_frames / fs * 1e3,
+            ring_ms: s.ring_frames / fs * 1e3,
             latency_ms: s.latency_ms(fs),
             correction_ppm: s.correction_ppm,
             drift_ppm: s.drift_ppm,
             underruns: s.underruns,
             resyncs: s.resyncs,
+            receiving: s.receiving,
+            device_rate: s.device_rate,
+            device_buffer: s.device_buffer,
+            burst_frames: s.burst_frames,
+            callbacks: s.callbacks,
+            reconnects: s.reconnects,
+            clock_skews: s.clock_skews,
             error: live_err.or_else(|| self.error.clone()),
         }
     }
@@ -181,6 +213,8 @@ pub struct HostIo {
     attached: Option<Attached>,
     /// Reference track A/B (X056): each session's router gets a player of this deck.
     reference: Option<Arc<x32_hostio::ReferenceDeck>>,
+    /// Last bridge id handed out.
+    last_id: u64,
 }
 
 impl HostIo {
@@ -191,6 +225,7 @@ impl HostIo {
             factory,
             attached: None,
             reference: None,
+            last_id: 0,
         }
     }
 
@@ -226,7 +261,7 @@ impl HostIo {
             burst: burst.max(block),
             topo: topo.clone(),
         };
-        let (set, outputs, errors) = self.build(&shape);
+        let (set, outputs, errors) = self.build(&shape, &mut Vec::new());
         let (ctl, mut rt) = router(set, block.max(1024));
         if let Some(d) = &self.reference {
             rt.set_reference(Some(d.player(topo, rate, block.max(1024))));
@@ -252,7 +287,8 @@ impl HostIo {
     }
 
     /// Switch to `setting`. With a running session the new bridges are started and handed to
-    /// the RT thread without restarting it (hot reconfiguration). Returns a summary (with
+    /// the RT thread without restarting it (hot reconfiguration); devices whose routes are
+    /// unchanged keep running untouched (X066). Returns a summary (with the kept devices and
     /// device errors appended).
     pub fn set(&mut self, setting: HostIoSetting) -> String {
         self.setting = setting;
@@ -260,11 +296,24 @@ impl HostIo {
         let Some(shape) = self.attached.as_ref().map(|a| a.shape.clone()) else {
             return summary;
         };
-        let (set, outputs, errors) = self.build(&shape);
+        let mut old = std::mem::take(&mut self.attached.as_mut().expect("attached").outputs);
+        let (set, outputs, errors) = self.build(&shape, &mut old);
+        let kept: Vec<String> = outputs
+            .iter()
+            .filter(|o| {
+                set.feeds()
+                    .iter()
+                    .any(|f| f.id() == o.id && f.producer().is_none())
+            })
+            .map(|o| format!("{:?}", o.device))
+            .collect();
         let a = self.attached.as_mut().expect("attached");
         let gen = a.ctl.publish(set);
-        let old = std::mem::replace(&mut a.outputs, outputs);
+        a.outputs = outputs;
         a.retiring.push((gen, old));
+        if !kept.is_empty() {
+            summary = format!("{summary} (kept running: {})", kept.join(", "));
+        }
         if !errors.is_empty() {
             summary = format!("{summary} ({})", errors.join("; "));
         }
@@ -307,9 +356,19 @@ impl HostIo {
                 let lat = b
                     .latency_ms
                     .map_or_else(|| "-".into(), |l| format!("{l:.1}ms"));
+                let waiting = if b.state == "Priming" && !b.receiving {
+                    " (no input)"
+                } else {
+                    ""
+                };
+                let skews = if b.clock_skews > 0 {
+                    format!(" clock-skews {}", b.clock_skews)
+                } else {
+                    String::new()
+                };
                 format!(
-                    "{:?} {} fill {:.1}/{:.1}ms latency {lat} corr {:+.1}ppm (drift {:+.1}) \
-                     underruns {} resyncs {}{}",
+                    "{:?} {}{waiting} fill {:.1}/{:.1}ms latency {lat} corr {:+.1}ppm (drift {:+.1}) \
+                     underruns {} resyncs {}{skews}{}",
                     b.device,
                     b.state,
                     b.fill_ms,
@@ -328,8 +387,15 @@ impl HostIo {
         format!("bridges: {}", v.join("; "))
     }
 
-    /// Bridges + device outputs for the current setting (control thread).
-    fn build(&self, shape: &SessionShape) -> (FeedSet, Vec<Output>, Vec<String>) {
+    /// Bridges + device outputs for the current setting (control thread). An output in
+    /// `reuse` built from the same plan whose device started keeps running: it moves to the
+    /// result and its feed inherits the running bridge (X066); what stays in `reuse` is
+    /// replaced.
+    fn build(
+        &mut self,
+        shape: &SessionShape,
+        reuse: &mut Vec<Output>,
+    ) -> (FeedSet, Vec<Output>, Vec<String>) {
         let Some(cfg) = self.setting.config() else {
             return (FeedSet::default(), Vec::new(), Vec::new());
         };
@@ -337,10 +403,21 @@ impl HostIo {
             Ok(p) => p,
             Err(e) => return (FeedSet::default(), Vec::new(), vec![e.to_string()]),
         };
+        let buffer_frames = cfg.buffer_frames;
         let mut feeds = Vec::new();
         let mut outputs = Vec::new();
         let mut errors = Vec::new();
         for p in plans {
+            let taps: Vec<_> = p.channels.iter().map(|c| c.0).collect();
+            if let Some(i) = reuse
+                .iter()
+                .position(|o| o.plan == p && o.buffer_frames == buffer_frames && o.handle.is_some())
+            {
+                let out = reuse.remove(i);
+                feeds.push(Feed::inherit_for_taps(out.id, &shape.topo, &taps));
+                outputs.push(out);
+                continue;
+            }
             let (producer, consumer) = bridge(BridgeConfig {
                 channels: p.channels.len(),
                 source_rate: shape.rate as f64,
@@ -348,9 +425,12 @@ impl HostIo {
                 target_latency: p.latency,
                 ..BridgeConfig::default()
             });
-            let taps: Vec<_> = p.channels.iter().map(|c| c.0).collect();
             let channels: Vec<u16> = p.channels.iter().map(|c| c.1).collect();
+            self.last_id += 1;
             let mut out = Output {
+                id: self.last_id,
+                plan: p.clone(),
+                buffer_frames,
                 device: p.device.clone(),
                 channels: channels.clone(),
                 taps: taps.iter().map(|t| t.to_string()).collect(),
@@ -362,7 +442,7 @@ impl HostIo {
                 self.factory.as_ref(),
                 &p.device,
                 &channels,
-                cfg.buffer_frames,
+                buffer_frames,
                 consumer,
             ) {
                 Ok(h) => out.handle = Some(h),
@@ -371,7 +451,7 @@ impl HostIo {
                     out.error = Some(e);
                 }
             }
-            feeds.push(Feed::for_taps(producer, &shape.topo, &taps));
+            feeds.push(Feed::for_taps(producer, &shape.topo, &taps).with_id(out.id));
             outputs.push(out);
         }
         (FeedSet::new(feeds), outputs, errors)
@@ -536,6 +616,56 @@ mod tests {
         assert_eq!(Arc::strong_count(&live), 2);
         assert_eq!(h.summary(), "host outputs off");
         h.detach();
+        drop(rt);
+    }
+
+    /// X066: `reload-hostio` with a device's routes unchanged keeps that device open and its
+    /// bridge fed (the RT side moves the producer over); a changed device is replaced.
+    #[test]
+    fn reload_keeps_unchanged_devices_running() {
+        let (f, opened, live) = fake();
+        let two = [r#"card/31-32 -> "Scarlett" 1/2"#, r#"cr -> "default" 1/2"#];
+        let mut h = HostIo::new(setting(&two), Some(f));
+        let (mut rt, _) = h.attach(48_000, 64, 512, &topo());
+        let stats = |rt: &HostRouter| -> Vec<Arc<BridgeStats>> {
+            rt.current()
+                .feeds()
+                .iter()
+                .map(|f| f.producer().expect("fed").stats().clone())
+                .collect()
+        };
+        let before = stats(&rt);
+        assert_eq!(opened.lock().unwrap().len(), 2);
+        // same file again: nothing reopens, both bridges move over
+        let s = h.set(setting(&two));
+        assert!(s.contains(r#"kept running: "Scarlett", "default""#), "{s}");
+        assert!(rt.poll());
+        h.tick();
+        assert_eq!(opened.lock().unwrap().len(), 2, "no device reopened");
+        assert_eq!(Arc::strong_count(&live), 4, "both outputs still open");
+        let after = stats(&rt);
+        assert!(before.iter().zip(&after).all(|(a, b)| Arc::ptr_eq(a, b)));
+        // "default" gets other taps: replaced; Scarlett kept
+        let s = h.set(setting(&[two[0], r#"aux/1-2 -> "default" 1/2"#]));
+        assert!(s.contains(r#"kept running: "Scarlett")"#), "{s}");
+        assert!(rt.poll());
+        h.tick();
+        assert_eq!(opened.lock().unwrap().len(), 3);
+        assert_eq!(opened.lock().unwrap()[2].0, "default");
+        assert_eq!(Arc::strong_count(&live), 4, "old default output closed");
+        let now = stats(&rt);
+        assert!(Arc::ptr_eq(&now[0], &before[0]));
+        assert!(!Arc::ptr_eq(&now[1], &before[1]));
+        assert_eq!(h.reports()[1].taps, vec!["aux/1", "aux/2"]);
+        // a latency change replaces it too
+        let mut c = setting(&[two[0]]);
+        if let HostIoSetting::File(_, cfg) = &mut c {
+            cfg.latency = std::time::Duration::from_millis(9);
+        }
+        h.set(c);
+        assert!(rt.poll());
+        h.tick();
+        assert_eq!(opened.lock().unwrap().len(), 4, "Scarlett reopened");
         drop(rt);
     }
 
