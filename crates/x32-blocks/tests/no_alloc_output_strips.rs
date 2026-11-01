@@ -130,7 +130,13 @@ fn zero_allocations_in_the_output_strips() {
             }
             200 => setup(&set),
             c2 if c2 % 97 == 0 => {
-                let on = |k: usize| if (c2 / 97 + k) % 2 == 0 { "ON" } else { "OFF" };
+                let on = |k: usize| {
+                    if (c2 / 97 + k).is_multiple_of(2) {
+                        "ON"
+                    } else {
+                        "OFF"
+                    }
+                };
                 set(&format!(
                     "/config/buslink {} {} {} {} {} {} {} {}",
                     on(0),

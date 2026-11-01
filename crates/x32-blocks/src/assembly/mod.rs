@@ -9,12 +9,30 @@
 //! | ch 1-32 | trim, polarity, delay, low cut; publishes key `In01-32` | gate (key bank) | dyn, 2 ch capacity (linked pairs), key bank | 4-band | [`InsertSlot`] |
 //! | aux in 1-8 | trim, polarity; key `Aux1-6`, `USB L/R` | - | - | 4-band | - |
 //! | FX return 1L-4R | (no parameters); key `Fx1L..4R` | - | - | 4-band | - |
-//! | bus 1-16 | (no parameters); key `Bus01-16` | - | dyn, key bank | 6-band | [`InsertSlot`] |
+//! | bus 1-16 | (no parameters); key `Bus01-16` | - | dyn, 2 ch capacity (linked pairs), key bank (incl. busses) | 6-band | [`InsertSlot`] |
 //! | main LR | - | - | dyn, stereo linked | 6-band + crossovers | [`InsertSlot`] |
-//! | M/C, matrix 1-6 | matrix: polarity | - | dyn | 6-band + crossovers | [`InsertSlot`] |
+//! | matrix 1-6 | polarity (`/mtx/NN/preamp invert`; no trim on the X32) | - | dyn, 2 ch capacity (linked pairs) | 6-band + crossovers | [`InsertSlot`] |
+//! | M/C | - | - | dyn | 6-band + crossovers | [`InsertSlot`] |
 //!
-//! `-` = [`Bypass`]. Bus / main / matrix strips get their Dyn and EQ through the same adapters; their
-//! full behaviour (linked busses / matrices, sends) is X037 / X036.
+//! `-` = [`Bypass`]. Main / M/C / matrix dynamics have no `keysrc` (signal-flow.md 6). Crossover
+//! types (`BU6..LR24`) on band 1 / 6 of main / M/C / matrix EQs silence band 2 / 5
+//! ([`EqKind::MainMatrix`]); bus EQs have the six plain types only.
+//!
+//! # Output strips (X037)
+//!
+//! Bus, main LR, M/C and matrix strips run the same chain and taps as the channels (below) on
+//! their send sum (`IN/LC` = the sum): `[Insert PRE] -> [Dyn PRE] -> 6-band EQ -> [Dyn POST] ->
+//! [Insert POST] -> mute / fader`, the sends / LR / M/C assigns from the mix composer (X036).
+//! Tests: `tests/output_strips.rs` (order and taps per strip type, inserts, crossovers, linked
+//! pairs, bus keys, Rivers recall), `tests/no_alloc_output_strips.rs`.
+//!
+//! **Linked bus / matrix pairs** (`/config/buslink`, `/config/mtxlink`): every bus (matrix) node
+//! reads the same inputs, so each side also recomputes its partner's send sum (gains mirrored by
+//! the composer to `param::PAIR_SEND`, link flag `param::LINK_PAIR`) and runs its chain on
+//! `[own, partner]` like a linked channel: one detector over both sides, one gain, only the own
+//! side output. Busses / matrices have no `linkcfg`: detection is linked whenever the pair is.
+//! Parameters are mirrored by [`link::LinkMirror`] (everything but name, polarity, pans and
+//! `insert/sel`).
 //!
 //! # Processing order and taps
 //!
