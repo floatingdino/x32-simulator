@@ -124,6 +124,20 @@ pub fn balance(p: f32) -> (f32, f32) {
 // primitives
 // ---------------------------------------------------------------------------------------------
 
+/// A delay memory the crossfading read head ([`Head`]) can read: the input `d >= 1` samples
+/// before the one about to be pushed (X041g: the combination effects keep their lines in the
+/// slot arena and read them through this trait).
+pub(crate) trait Ring {
+    fn read(&self, d: usize) -> f32;
+}
+
+impl Ring for Line {
+    #[inline(always)]
+    fn read(&self, d: usize) -> f32 {
+        Line::read(self, d)
+    }
+}
+
 /// Power-of-two ring with an O(1) clear: samples written before the last [`Line::clear`] read
 /// as 0.
 struct Line {
@@ -174,7 +188,7 @@ impl Line {
 
 /// Crossfading read position (forked from WING `XfadeHead`, integer delays).
 #[derive(Clone, Copy, Debug)]
-struct Head {
+pub(crate) struct Head {
     cur: usize,
     next: usize,
     g: f32,
@@ -182,7 +196,7 @@ struct Head {
 }
 
 impl Head {
-    const fn new(d: usize) -> Self {
+    pub(crate) const fn new(d: usize) -> Self {
         Self {
             cur: d,
             next: d,
@@ -214,7 +228,7 @@ impl Head {
 
     /// Read one line, moving towards `target`.
     #[inline(always)]
-    fn read(&mut self, line: &Line, target: usize, inc: f32) -> f32 {
+    pub(crate) fn read<R: Ring>(&mut self, line: &R, target: usize, inc: f32) -> f32 {
         self.begin(target);
         let a = line.read(self.cur);
         let y = if self.fading {
@@ -228,7 +242,13 @@ impl Head {
 
     /// Read both lines at the same position.
     #[inline(always)]
-    fn read_pair(&mut self, l: &Line, r: &Line, target: usize, inc: f32) -> (f32, f32) {
+    pub(crate) fn read_pair<R: Ring>(
+        &mut self,
+        l: &R,
+        r: &R,
+        target: usize,
+        inc: f32,
+    ) -> (f32, f32) {
         self.begin(target);
         let (al, ar) = (l.read(self.cur), r.read(self.cur));
         let y = if self.fading {
@@ -247,14 +267,14 @@ impl Head {
 
 /// One-pole smoothed value that snaps to its target when within 1e-6.
 #[derive(Clone, Copy, Debug, Default)]
-struct Smooth {
-    v: f32,
-    t: f32,
+pub(crate) struct Smooth {
+    pub(crate) v: f32,
+    pub(crate) t: f32,
 }
 
 impl Smooth {
     #[inline(always)]
-    fn tick(&mut self, c: f32) -> f32 {
+    pub(crate) fn tick(&mut self, c: f32) -> f32 {
         if self.v != self.t {
             self.v += c * (self.t - self.v);
             if (self.t - self.v).abs() < 1e-6 {
@@ -264,7 +284,7 @@ impl Smooth {
         self.v
     }
 
-    fn settle(&mut self) {
+    pub(crate) fn settle(&mut self) {
         self.v = self.t;
     }
 
@@ -275,7 +295,7 @@ impl Smooth {
 
 /// Low cut + high cut of one channel, each bypassed at its range end.
 #[derive(Clone, Copy, Default)]
-struct Cut {
+pub(crate) struct Cut {
     hp: Biquad,
     lp: Biquad,
     hp_on: bool,
@@ -284,7 +304,7 @@ struct Cut {
 
 impl Cut {
     /// 2nd-order Butterworth (`second`) or 1st-order sections at `lc` / `hc` Hz.
-    fn set(&mut self, fs: f64, lc: f32, hc: f32, second: bool) {
+    pub(crate) fn set(&mut self, fs: f64, lc: f32, hc: f32, second: bool) {
         let hp_on = lc > LC_OFF_HZ;
         let lp_on = hc < HC_OFF_HZ && (hc as f64) < fs * 0.45;
         if hp_on {
@@ -314,7 +334,7 @@ impl Cut {
     }
 
     #[inline(always)]
-    fn tick(&mut self, x: f32) -> f32 {
+    pub(crate) fn tick(&mut self, x: f32) -> f32 {
         let mut y = x;
         if self.hp_on {
             y = self.hp.tick(y);
@@ -325,18 +345,18 @@ impl Cut {
         y
     }
 
-    fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.hp.reset();
         self.lp.reset();
     }
 
-    fn flush(&mut self) {
+    pub(crate) fn flush(&mut self) {
         self.hp.flush_denormals();
         self.lp.flush_denormals();
     }
 }
 
-fn loop_gain(pct: f32) -> f32 {
+pub(crate) fn loop_gain(pct: f32) -> f32 {
     (pct.clamp(0.0, 100.0) * 0.01).min(MAX_FEED)
 }
 
