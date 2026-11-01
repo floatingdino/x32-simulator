@@ -1,0 +1,38 @@
+{
+  "running": true,
+  "pid": 4242,
+  "version": "0.1.0",
+  "updated_unix": 1793000000.5,
+  "uptime_s": 12.25,
+  "state_dir": "/Users/x/Library/Application Support/X32Simulator",
+  "hostio_path": "/Users/x/Library/Application Support/X32Simulator/hostio.toml",
+  "hostio": "host outputs: card/31+card/32 -> \"Scarlett 2i4 USB\" 1/2",
+  "audio": {
+    "mode": "driver",
+    "attached": true,
+    "rate": 48000,
+    "block": 64,
+    "frames": 588000,
+    "load_pct": 7.5,
+    "peak_load_pct": 12.0,
+    "avg_cycle_us": 100.0,
+    "max_cycle_us": 160.0,
+    "bridges": [
+      {
+        "device": "Scarlett 2i4 USB",
+        "channels": [1, 2],
+        "taps": ["card/31", "card/32"],
+        "state": "Running",
+        "fill_ms": 21.0,
+        "target_ms": 21.0,
+        "latency_ms": 23.25,
+        "correction_ppm": 1.5,
+        "drift_ppm": -0.5,
+        "underruns": 0,
+        "resyncs": 1,
+        "error": null
+      }
+    ],
+    "message": "audio: attached /x32sim.audio.v1 (48000 Hz)"
+  }
+}

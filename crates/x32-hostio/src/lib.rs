@@ -1,10 +1,12 @@
 //! Host output bridge: plays simulator outputs on a real CoreAudio device (any audio interface or the built-in speakers),
 //! absorbing the clock drift between the virtual "X32 Simulator" device and the hardware.
 //!
-//! Forked from wing-simulator wing-hostio @ 957b406.
+//! Forked from wing-simulator wing-hostio @ 957b406; X022 replaced the Wing tap set with the
+//! X32 outputs and added [`router`](mod@router).
 //!
 //! ```text
 //!  engine thread (virtual-device clock)          HAL IO thread (hardware clock)
+//!  HostRouter::push_block (one producer per device)
 //!  BridgeProducer::push_with(block) --SPSC ring--> BridgeConsumer::render(n frames)
 //!                                                   ├─ fill estimate (burst stamps, sawtooth removed)
 //!                                                   ├─ drift estimate + bounded phase correction
@@ -15,10 +17,12 @@
 //! * [`resampler`]: variable-ratio polyphase windowed-sinc resampler, RT-safe.
 //! * [`control`]: drift controller (ring fill -> ratio): frequency-locked drift estimate plus a
 //!   bounded, deadbanded phase correction; clamped and slew-limited.
-//! * [`bridge`]: ring + resampler + controller + lock-free [`BridgeStats`]; portable and
+//! * [`bridge`](mod@bridge): ring + resampler + controller + lock-free [`BridgeStats`]; portable and
 //!   tested with simulated drifting clocks (`tests/drift.rs`).
-//! * [`config`]: route mapping from console taps (`mon/1 -> "default" 1/2`,
-//!   `main/1`, `bus/n`, `usb_out/31-32`) to device channels, and TOML parsing.
+//! * [`config`]: route mapping from X32 output taps (`card/31-32 -> "default" 1/2`, `local/n`,
+//!   `aux/n`, `aes50a/n`, `aes50b/n`, `p16/n`, `cr`, `phones`) to device channels, TOML parsing.
+//! * [`router`](mod@router): tap -> engine port resolution and the RT-side feeding of every bridge, with
+//!   lock-free, allocation-free (RT side) hot reconfiguration.
 //! * [`coreaudio`] (macOS): device enumeration and [`coreaudio::HostOutput`], a HAL IO-proc
 //!   client with automatic reconnect and sample-rate / buffer-size change handling.
 //!
@@ -37,15 +41,18 @@ pub mod control;
 pub mod coreaudio;
 pub mod resampler;
 pub mod ring;
+pub mod router;
 
 pub use bridge::{
     bridge, BridgeConfig, BridgeConsumer, BridgeProducer, BridgeState, BridgeStats, StatsSnapshot,
 };
 pub use config::{
-    ConfigError, DevicePlan, HostIoConfig, Route, Tap, TapChannel, DEFAULT_OUTPUT, EXAMPLE_TOML,
+    ConfigError, DevicePlan, HostIoConfig, Route, Tap, TapChannel, ALL_TAPS, DEFAULT_OUTPUT,
+    EXAMPLE_TOML,
 };
 pub use control::DriftConfig;
 pub use resampler::{Resampler, ResamplerConfig};
+pub use router::{resolve, router, Feed, FeedSet, HostRouter, RouterControl};
 
 /// Host time in nanoseconds: the clock CoreAudio timestamps use (`mach_absolute_time`) on
 /// macOS, a process-local monotonic clock elsewhere. Producers stamp pushes with it.
