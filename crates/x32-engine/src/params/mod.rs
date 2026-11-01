@@ -30,6 +30,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 
 use crate::graph::{Graph, NodeId, Processor};
+use crate::meters::{GrTarget, LevelBank};
 use crate::queue::BoundedQueue;
 use crate::sched::Engine;
 
@@ -118,6 +119,8 @@ pub struct ParamQueue {
     budget: usize,
     touched: Box<[bool]>,
     touched_list: Box<[NodeId]>,
+    /// Meter bank and, per telemetry node, its meter strip (`u32::MAX`: none) (X013).
+    meters: Option<(Arc<LevelBank>, Box<[u32]>)>,
 }
 
 impl ParamQueue {
@@ -140,7 +143,15 @@ impl ParamQueue {
             budget: budget.max(1),
             touched: vec![false; num_nodes].into(),
             touched_list: vec![NodeId(0); num_nodes].into(),
+            meters: None,
         }
+    }
+
+    /// Also fold gain-reduction telemetry into `bank`: telemetry node `k` writes the cells of
+    /// meter strip `strips[k]` (`u32::MAX` or missing: none). Control thread (between cycles).
+    pub fn set_meters(&mut self, bank: Arc<LevelBank>, mut strips: Vec<u32>) {
+        strips.resize(self.telemetry_nodes.len(), u32::MAX);
+        self.meters = Some((bank, strips.into()));
     }
 
     /// A sender for control threads.
@@ -189,10 +200,18 @@ impl ParamQueue {
         }
         for k in 0..self.telemetry_nodes.len() {
             let node = self.telemetry_nodes[k];
+            let meter = self.meters.as_ref().and_then(|(bank, strips)| {
+                let s = strips[k];
+                (s != u32::MAX).then_some(GrTarget {
+                    bank,
+                    strip: s as usize,
+                })
+            });
             let mut w = TelemetryWriter {
                 shared: &self.telem,
                 node: node.0,
                 cycle: cycle as u32,
+                meter,
             };
             procs.processor(node).telemetry(&mut w);
         }

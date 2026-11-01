@@ -28,6 +28,8 @@
 //!   [`params::ParamQueue`], a minimal lock-free stand-in pipeline until X03A.
 //! * [`console`]: [`console::Console`]: graph + engine + per-cycle card I/O contract (used by the
 //!   `x32-sim` daemon's driver and dummy-clock loops).
+//! * [`meters`]: [`meters::LevelBank`], the lock-free RT -> OSC meter cells (X013), filled by
+//!   [`console::Console::set_meters`] (strip taps, I/O ports, GR telemetry).
 //! * [`latency`], [`dummy`] (synthetic loads), [`rt`] (time-constraint policy, workgroups),
 //!   [`clock`] ([`LiveClock`], [`OfflineClock`]), [`stats`], [`queue`] (bounded MPMC ring),
 //!   [`swap`] (lock-free table hand-over for routing tables).
@@ -37,6 +39,7 @@ pub mod console;
 pub mod dummy;
 pub mod graph;
 pub mod latency;
+pub mod meters;
 pub mod params;
 pub mod queue;
 pub mod rt;
