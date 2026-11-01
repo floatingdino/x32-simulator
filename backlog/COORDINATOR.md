@@ -51,7 +51,7 @@
 | X052 | agent-X052 | task/X052 | 2026-11-01 | done (merged) |
 | X041i | agent-X041i | task/X041i | 2026-11-01 | done (merged) |
 | X041k | agent-X041k | task/X041k | 2026-11-01 | done (merged) |
-| X041l | agent-X041l | task/X041l | 2026-11-01 | in_progress |
+| X041l | agent-X041l | task/X041l | 2026-11-01 | done (merged) |
 | X041g | agent-X041g | task/X041g | 2026-11-01 | in_progress |
 | X065 | agent-X065 | task/X065 | 2026-11-01 | done (merged) |
 | X056 | agent-X056 | task/X056 | 2026-11-01 | in_progress |

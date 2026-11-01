@@ -2,7 +2,7 @@
 id: X041l
 title: FX family: Amp and tube
 stage: S4
-status: review
+status: done
 owner: agent-X041l
 depends: [X030, X040, X007]
 branch: task/X041l
@@ -63,3 +63,4 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
   Checks: `make check` and `make check-full` pass (2026-11-01, after merging main incl. X041k enhance family;
   merge conflicts were additive only: `pub mod`, MODELS lines, `[[bench]]`). Status -> review.
   Proposed follow-ups: none required; models.md 8.12 should list AMP's Level before Low/High (schema order).
+- 2026-11-01 coordinator: merged (make check passes).
