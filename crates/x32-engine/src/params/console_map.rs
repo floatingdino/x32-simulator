@@ -18,17 +18,25 @@
 //! | `<strip>/insert` | strip | `slot(Insert)` | [`layout::insert`] |
 //! | `/fx/N/type`, `/fx/N/par/01..64` | FX N | `FX_EFFECT` | `Model { model: FX type number }`, `TARGET_BASE + 0..63` |
 //! | `/fx/N/source/{l,r}` (N 1-4) | FX N | `MIX` | `param::ROUTE + 0/1` = node input (`INS` = -1, silence) |
+//! | `/headamp/NNN/gain` | input router | `MIX` | `InputRouter::HEADAMP + NNN`, linear gain (X035: applied to the source) |
+//! | `/config/chlink/<pair>` | both channels of the pair | `MIX` | `param::LINK_PAIR`, 0/1 (fan-out) |
+//! | `/config/linkcfg/dyn` | ch 1-32 | `MIX` | `param::LINK_DYN`, 0/1 (fan-out) |
 //!
 //! Values are engineering units ([`super::Conv::Eng`]) unless the table says otherwise. Not bound
 //! yet (popped and ignored): names/icons/colours, send `pan`/`panFollow` (X036: linked busses),
-//! `/config/*link`, `/config/mono` LCR, `grp` DCA/mute-group bits, `/dca/*`, `/config/mute`
+//! `/config/{aux,fx,bus,mtx}link` and the other `linkcfg` fields (parameter mirroring is a
+//! control-side store hook, `x32_blocks::assembly::link`), `/config/mono` LCR, `grp` DCA/mute-group bits, `/dca/*`, `/config/mute`
 //! (X038), `automix` (X03B), routing (`/config/routing`, `/outputs`, `/headamp`: X023/X031), and
 //! everything outside the scene (`/-stat`, `/-prefs`, ...).
 
 use super::map::{BindError, ParamMap, ParamMapBuilder, SendPart};
 use super::values::Conv;
 use crate::strip::{block, param, tap, Slot};
-use crate::topology::{StripRef, Topology, BUSES, FX_SLOTS, FX_WITH_RETURNS, MATRICES};
+use crate::routing::nodes::HEADAMPS;
+use crate::routing::InputRouter;
+use crate::topology::{
+    StripRef, Topology, BUSES, CHANNELS, FX_SLOTS, FX_WITH_RETURNS, MATRICES,
+};
 
 /// Parameter numbers of the strip slot blocks (`ParamMsg::Set { block: block::slot(s), param }`).
 /// Field names are x32-model's; a strip type without a field simply never receives it.
@@ -340,6 +348,28 @@ pub fn bind_console_into(b: &mut ParamMapBuilder, t: &Topology) -> Result<(), Bi
     let ins: Vec<[u16; 1]> = taps.iter().map(|&tp| [Topology::mtx_send_mc(tp)]).collect();
     let refs: Vec<&[u16]> = ins.iter().map(|x| &x[..]).collect();
     matrix_sends(b, t, "/main/m", &refs, 1.0)?;
+
+    // headamps (X035): gain on the source, in the input router
+    for h in 0..HEADAMPS {
+        b.bind_param(
+            &format!("/headamp/{h:03}/gain"),
+            t.input_router,
+            block::MIX,
+            InputRouter::HEADAMP + h as u16,
+            Conv::DbToGain,
+        )?;
+    }
+    // channel stereo links (X035): pair flag to both channels, linkcfg/dyn to all of them
+    for pair in 0..CHANNELS / 2 {
+        let nodes = [2 * pair, 2 * pair + 1].map(|c| t.strip(StripRef::Ch(c as u8)));
+        let targets = nodes.map(|n| (n, block::MIX, param::LINK_PAIR));
+        let path = format!("/config/chlink/{}-{}", 2 * pair + 1, 2 * pair + 2);
+        b.bind_fanout(&path, &targets, Conv::Eng)?;
+    }
+    let all: Vec<_> = (0..CHANNELS)
+        .map(|c| (t.strip(StripRef::Ch(c as u8)), block::MIX, param::LINK_DYN))
+        .collect();
+    b.bind_fanout("/config/linkcfg/dyn", &all, Conv::Eng)?;
 
     // FX slots
     for k in 0..FX_SLOTS {

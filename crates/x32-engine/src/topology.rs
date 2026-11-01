@@ -355,7 +355,11 @@ pub fn build_routed(
         stereo: bool,
     ) -> Result<NodeId, GraphError> {
         let chain = StripChain::new(|slot| factory.strip_block(s, slot));
-        let node = StripNode::new(SendSum::new(sends), chain, stereo);
+        let mut node = StripNode::new(SendSum::new(sends), chain, stereo);
+        if matches!(s, StripRef::Ch(_)) && ins.len() == 2 {
+            // input 1: the odd/even partner's source (stereo-linked detection, X035)
+            node = node.with_partner(1, g.block_size());
+        }
         g.add_node(name, StripNode::outputs(stereo), ins, node)
     }
 
@@ -382,16 +386,13 @@ pub fn build_routed(
             ),
             _ => unreachable!(),
         };
-        let ins = [port];
-        inputs.push(strip_node(
-            &mut g,
-            factory,
-            name,
-            s,
-            &ins,
-            vec![(0, 1.0)],
-            false,
-        )?);
+        // ch 1-32 also read their odd/even partner's source (gain 0: only the linked
+        // gate/dynamics detection uses it, X035)
+        let (ins, sends) = match s {
+            StripRef::Ch(k) => (vec![port, routed((k ^ 1) as usize)], vec![(0, 1.0), (0, 0.0)]),
+            _ => (vec![port], vec![(0, 1.0)]),
+        };
+        inputs.push(strip_node(&mut g, factory, name, s, &ins, sends, false)?);
     }
     let strip_port = |i: usize, t: u32| Port::node(inputs[i], t);
 
@@ -594,7 +595,11 @@ mod tests {
         assert_eq!(g.level_of(t.fx[7]), 0); // insert-only: no inputs
         assert_eq!(g.level_of(t.matrices[0]), 4);
         assert_eq!(g.level_of(t.output), 5);
-        assert_eq!(g.inputs_of(t.inputs[0]), &[Port::node(t.input_router, 0)]);
+        // ch 1 also reads ch 2's source (stereo-link partner)
+        assert_eq!(
+            g.inputs_of(t.inputs[0]),
+            &[Port::node(t.input_router, 0), Port::node(t.input_router, 1)]
+        );
         assert_eq!(g.inputs_of(t.inputs[39]), &[Port::node(t.input_router, 39)]);
         assert_eq!(g.inputs_of(t.input_router).len(), NUM_EXTERNAL);
         let i = t.output_source(Source::input(Phys::Aes50B(47))).unwrap();
