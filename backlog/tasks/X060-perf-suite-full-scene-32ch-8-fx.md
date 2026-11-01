@@ -2,7 +2,7 @@
 id: X060
 title: Perf suite: full scene 32ch + 8 FX
 stage: S6
-status: review
+status: done
 owner: agent-X060
 depends: [X03C, X041]
 branch: task/X060
@@ -63,3 +63,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   worst.scn`, REAPER 512, 10 min, `--ctl status` xruns; expect 0); (2) run the daemon integration tests against the
   release daemon in make check-full (X064 proposal); (3) ENH/EXC fast-math (15-21 us, heaviest FX) with a fidelity
   re-check; (4) `workers active` in the `--ctl status` JSON for the menu app.
+- 2026-11-01 coordinator: merged (make check passes). Worst case paced p99 5.9% @48k/64.

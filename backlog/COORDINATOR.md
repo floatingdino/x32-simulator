@@ -58,4 +58,6 @@
 | X051 | agent-X051 | task/X051 | 2026-11-01 | done (merged) |
 | X062 | agent-X062 | task/X062 | 2026-11-01 | done (merged) |
 | X063 | agent-X063 | task/X063 | 2026-11-01 | done (merged) |
-| X060 | agent-X060 | task/X060 | 2026-11-01 | in_progress |
+| X060 | agent-X060 | task/X060 | 2026-11-01 | done (merged) |
+| X066 | agent-X066 | task/X066 | 2026-11-01 | in_progress |
+| X061 | agent-X061 | task/X061 | 2026-11-01 | in_progress |
