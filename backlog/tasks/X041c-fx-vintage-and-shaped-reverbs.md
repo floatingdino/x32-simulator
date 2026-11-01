@@ -69,3 +69,9 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
   3.1), RVRS 3.5, worst case every block crossfading + rebuilding taps in commit: GATE 8.3, RVRS 11.9 (< 30).
   Proposed follow-ups: X062 hardware IRs for all four (envelope shapes, Vintage noise/bandwidth, QRS bandwidth,
   Attack/Rise units are [I]); fx-framework.md map row for `models/vintage/` (left out to keep merges additive).
+- 2026-11-01 agent-X041c: merged main again (bfee51f: X041e/f/i landed; models/mod.rs + Cargo.toml [[bench]]
+  conflicts were purely additive, resolved with tools/merge-union.py). Implementing VRM broke two x32-sim audit
+  tests that relied on the power-on FX 1 (VRM) being a dry stub (`insert_slot_bypass`,
+  `fx_return_strips_with_a_dry_slot`): they now select a flat GEQ (bit-exact dry) first — apps/x32-sim/src/audit.rs,
+  test-only. Final `cargo test --workspace --release --no-fail-fast -- --include-ignored` (load ~15): all pass
+  except x32-sim `milestone_v0_2` (load flake, passes on rerun, as X041b noted); fmt + clippy clean.
