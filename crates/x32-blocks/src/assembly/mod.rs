@@ -132,16 +132,17 @@ impl BlockFactory for ConsoleBlocks {
             (StripRef::AuxIn(_) | StripRef::FxRtn(_) | StripRef::Bus(_), Slot::Input) => Box::new(
                 InputSlot(InputBlock::new(InputConfig::plain(fs, 1), self.key_out(s))),
             ),
-            (StripRef::Bus(_), Slot::Dyn) => Box::new(DynSlot::new(fs, block, 1, bank())),
+            // busses / matrices: 2 channels of capacity for linked pairs (buslink / mtxlink)
+            (StripRef::Bus(_), Slot::Dyn) => Box::new(DynSlot::new(fs, block, 2, bank())),
             (StripRef::Bus(_), Slot::Eq) => Box::new(EqSlot::new(EqKind::Bus, fs)),
             // main LR (stereo), M/C, matrices
             (StripRef::Mtx(_), Slot::Input) => {
                 Box::new(InputSlot(InputBlock::new(InputConfig::plain(fs, 1), None)))
             }
-            (StripRef::Main, Slot::Dyn) => Box::new(DynSlot::new(fs, block, 2, None)),
-            (StripRef::Mc | StripRef::Mtx(_), Slot::Dyn) => {
-                Box::new(DynSlot::new(fs, block, 1, None))
+            (StripRef::Main | StripRef::Mtx(_), Slot::Dyn) => {
+                Box::new(DynSlot::new(fs, block, 2, None))
             }
+            (StripRef::Mc, Slot::Dyn) => Box::new(DynSlot::new(fs, block, 1, None)),
             (StripRef::Main | StripRef::Mc | StripRef::Mtx(_), Slot::Eq) => {
                 Box::new(EqSlot::new(EqKind::MainMatrix, fs))
             }
