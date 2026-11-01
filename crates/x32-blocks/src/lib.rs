@@ -2,6 +2,11 @@
 //!
 //! Stub (X001); blocks are built on `x32-dsp` in later tasks.
 
+pub mod gate;
+pub mod input;
+pub mod key;
+pub mod lowcut;
+
 /// Number of FX slots on the X32.
 pub const FX_SLOTS: usize = 8;
 
