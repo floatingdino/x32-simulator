@@ -2,7 +2,7 @@
 id: X041i
 title: FX family: Pultec family (Xtec EQ1/EQ5)
 stage: S4
-status: review
+status: done
 owner: agent-X041i
 depends: [X030, X040, X007, X006]
 branch: task/X041i
@@ -62,3 +62,4 @@ docs/research/wing-reuse.md §5 (X006); Dual types use the generic Dual wrapper,
   (avg 40-50) and pass when rerun alone (--test-threads=1). Coordinator: rerun make check-full on a quiet machine.
   Proposed follow-ups: hardware check of Transf colour and of the X32's own EQ1/EQ5 curves (X062 verify kit:
   sweep P1A LoBoost/LoAtten 10 at each LoFreq and PQ5 bands, compare with the WING-derived curves).
+- 2026-11-01 coordinator: merged (fmt/clippy/x32-blocks tests).
