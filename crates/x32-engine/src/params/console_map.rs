@@ -398,7 +398,12 @@ fn bind_monitor(b: &mut ParamMapBuilder) -> Result<(), BindError> {
         b.bind_mix(path, MixField::Mon(f), conv)
     };
     for k in 0..SOLO_SWITCHES {
-        mon(b, &format!("/-stat/solosw/{:02}", k + 1), M::Solo(k as u8), Conv::Eng)?;
+        mon(
+            b,
+            &format!("/-stat/solosw/{:02}", k + 1),
+            M::Solo(k as u8),
+            Conv::Eng,
+        )?;
     }
     mon(b, "/-stat/keysolo", M::KeySolo, Conv::Eng)?;
     for (f, field, conv) in [

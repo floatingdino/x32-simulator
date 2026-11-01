@@ -24,3 +24,7 @@ harness = false
 [[bench]]
 name = "params"
 harness = false
+
+[[bench]]
+name = "monitor"
+harness = false

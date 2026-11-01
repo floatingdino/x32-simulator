@@ -544,9 +544,7 @@ pub fn build_routed(
         StripRef::Mtx(m) => matrices[m as usize],
         s => inputs[s.input_index().expect("input strip")],
     };
-    let mon_ins = monitor::monitor_inputs(mute_node, |k| {
-        Port::External((EXT_AUX_IN + k) as u32)
-    });
+    let mon_ins = monitor::monitor_inputs(mute_node, |k| Port::External((EXT_AUX_IN + k) as u32));
     let mon_ports: Vec<Port> = mon_ins.iter().map(|&(_, p)| p).collect();
     let monitor = g.add_node(
         "monitor",
@@ -619,7 +617,10 @@ pub fn build_routed(
     }
     for ch in 0..2u8 {
         // one block late (see the module docs)
-        src(Source::Monitor(ch), Port::External((EXT_MONITOR + ch as usize) as u32));
+        src(
+            Source::Monitor(ch),
+            Port::External((EXT_MONITOR + ch as usize) as u32),
+        );
     }
     let output = g.add_node(
         "out",
@@ -738,9 +739,18 @@ mod tests {
         use crate::mix::monitor::input as mi;
         let mon = g.inputs_of(t.monitor);
         assert_eq!(mon.len(), mi::COUNT);
-        assert_eq!(mon[mi::strip(5, mi::PFL_R)], Port::node(t.inputs[5], tap::PRE));
-        assert_eq!(mon[mi::strip(5, mi::AFL_R)], Port::node(t.inputs[5], tap::R));
-        assert_eq!(mon[mi::strip(5, mi::KEY_L)], Port::node(t.inputs[5], tap::KEY));
+        assert_eq!(
+            mon[mi::strip(5, mi::PFL_R)],
+            Port::node(t.inputs[5], tap::PRE)
+        );
+        assert_eq!(
+            mon[mi::strip(5, mi::AFL_R)],
+            Port::node(t.inputs[5], tap::R)
+        );
+        assert_eq!(
+            mon[mi::strip(5, mi::KEY_L)],
+            Port::node(t.inputs[5], tap::KEY)
+        );
         assert_eq!(
             mon[mi::strip(INPUT_STRIPS + BUSES, mi::AFL_R)],
             Port::node(t.main, tap::stereo(tap::POST, 1))

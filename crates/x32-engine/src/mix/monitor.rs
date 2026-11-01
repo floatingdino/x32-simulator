@@ -61,10 +61,10 @@ pub const SOLO_DCA: usize = 72;
 /// Strip ([`crate::routing::addr::mute_index`] order) of solo switch `k` (0-based, `0..72`).
 pub const fn solo_strip(k: usize) -> usize {
     match k {
-        k if k < MAIN => k,     // inputs, busses
-        k if k < 70 => k + 2,   // matrices: 64..70 -> 66..72
-        70 => MAIN,             // LR
-        _ => MC,                // M/C
+        k if k < MAIN => k,   // inputs, busses
+        k if k < 70 => k + 2, // matrices: 64..70 -> 66..72
+        70 => MAIN,           // LR
+        _ => MC,              // M/C
     }
 }
 
@@ -601,7 +601,11 @@ impl MonitorLogic {
             put(m, sparam::SEND + i as u16, g);
         }
         let talk_dim = (0..2).any(|k| self.talking(k) && self.talk_dim[k]);
-        let dim = if self.dim || talk_dim { self.dimatt } else { 1.0 };
+        let dim = if self.dim || talk_dim {
+            self.dimatt
+        } else {
+            1.0
+        };
         put(m, param::LEVEL, self.level);
         put(m, param::DIM, dim);
         put(m, param::MONO, self.mono as u8 as f32);
@@ -648,8 +652,16 @@ impl MonitorLogic {
                 ),
                 _ => (dest(o, 16), dest(o, 16)),
             };
-            put(strip[MAIN], sparam::SEND + Topology::main_gen_send(o, 0), gl);
-            put(strip[MAIN], sparam::SEND + Topology::main_gen_send(o, 1), gr);
+            put(
+                strip[MAIN],
+                sparam::SEND + Topology::main_gen_send(o, 0),
+                gl,
+            );
+            put(
+                strip[MAIN],
+                sparam::SEND + Topology::main_gen_send(o, 1),
+                gr,
+            );
             let mc = match o {
                 gen_out::OSC => dest(o, 19),
                 _ => dest(o, 17),

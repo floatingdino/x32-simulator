@@ -113,7 +113,10 @@ fn monitor_source_when_nothing_is_soloed() {
     close2(mon(&mut c), (post * f10(), post * f10()), "LRAFL main -10");
     set(&st, &["/config/solo/source LRPFL"]);
     close2(mon(&mut c), (post, post), "LRPFL = main PRE");
-    set(&st, &["/config/solo/source LR", "/config/solo/sourcetrim -6.0"]);
+    set(
+        &st,
+        &["/config/solo/source LR", "/config/solo/sourcetrim -6.0"],
+    );
     let t6 = 10f32.powf(-6.0 / 20.0);
     close2(
         mon(&mut c),
@@ -150,7 +153,11 @@ fn solo_pfl_afl_bus_main_and_dca() {
     close2(mon(&mut c), (0.5, 0.5), "ch 1 PFL");
     // AFL: post fader, post pan
     set(&st, &["/config/solo/chmode AFL"]);
-    close2(mon(&mut c), (0.5 * f10() * PAN, 0.5 * f10() * PAN), "ch 1 AFL");
+    close2(
+        mon(&mut c),
+        (0.5 * f10() * PAN, 0.5 * f10() * PAN),
+        "ch 1 AFL",
+    );
     set(&st, &["/ch/01/mix/pan -100"]);
     close2(mon(&mut c), (0.5 * f10(), 0.0), "ch 1 AFL hard left");
     // two solos sum
@@ -169,7 +176,13 @@ fn solo_pfl_afl_bus_main_and_dca() {
         ],
     );
     // bus 3 (ch 1 POST send at 0 dB): PFL = bus PRE on both sides; AFL (busmode) post-pan
-    set(&st, &["/ch/01/mix/03 ON +0.0 +0 POST 0", "/bus/03/mix ON -10.0 OFF +0 OFF -oo"]);
+    set(
+        &st,
+        &[
+            "/ch/01/mix/03 ON +0.0 +0 POST 0",
+            "/bus/03/mix ON -10.0 OFF +0 OFF -oo",
+        ],
+    );
     set(&st, &["/-stat/solosw/51 ON"]);
     let b = 0.5 * f10();
     close2(mon(&mut c), (b, b), "bus 3 PFL");
@@ -182,7 +195,10 @@ fn solo_pfl_afl_bus_main_and_dca() {
     close2(mon(&mut c), (post, post), "LR AFL");
     set(&st, &["/-stat/solosw/71 OFF"]);
     // DCA 1 solo (dcamode PFL) solos its member ch 2 only
-    set(&st, &["/ch/02/grp %00000001 %000000", "/-stat/solosw/73 ON"]);
+    set(
+        &st,
+        &["/ch/02/grp %00000001 %000000", "/-stat/solosw/73 ON"],
+    );
     close2(mon(&mut c), (0.2, 0.2), "DCA 1 PFL");
     set(&st, &["/config/solo/dcamode AFL"]);
     close2(mon(&mut c), (0.2 * PAN, 0.2 * PAN), "DCA 1 AFL");
@@ -226,7 +242,10 @@ fn dca_and_mute_group_mutes_agree_with_plus_m_taps() {
         set(&st, &[line]);
         rc.refresh(&st);
         assert_eq!(rc.config(&st).muted[0], muted, "{line}");
-        for (mode, want) in [("PFL", 0.5), ("AFL", if muted { 0.0 } else { 0.5 * f10() * PAN })] {
+        for (mode, want) in [
+            ("PFL", 0.5),
+            ("AFL", if muted { 0.0 } else { 0.5 * f10() * PAN }),
+        ] {
             set(&st, &[&format!("/config/solo/chmode {mode}")]);
             close2(mon(&mut c), (want, want), &format!("{line} {mode}"));
         }
@@ -263,7 +282,10 @@ fn dim_mono_level_and_delay() {
     );
     close2(mon(&mut c), (l, 0.0), "back");
     // delay 10 ms = 480 samples: a step on ch 1 arrives 480 samples later
-    set(&st, &["/config/solo/delaytime 10.0", "/config/solo/delay ON"]);
+    set(
+        &st,
+        &["/config/solo/delaytime 10.0", "/config/solo/delay ON"],
+    );
     let t = c.topology().clone();
     for _ in 0..20 {
         c.cycle(|_, b| b.fill(0.0), |_, _| {});
@@ -303,7 +325,11 @@ fn talkback_reaches_its_destinations_and_dims_the_monitor() {
     close(dimmed.0, base.0 * 0.1, "talk A dims the monitor");
     for b in 0..16 {
         let want = if b == 0 || b == 2 { 0.25 } else { 0.0 };
-        close(lvl(&c, Port::node(t.buses[b], tap::IN)), want, &format!("bus {}", b + 1));
+        close(
+            lvl(&c, Port::node(t.buses[b], tap::IN)),
+            want,
+            &format!("bus {}", b + 1),
+        );
     }
     close(lvl(&c, Port::node(t.mc, tap::IN)), 0.25, "M/C");
     let main_in = |c: &Console| lvl(c, Port::node(t.main, tap::stereo(tap::IN, 0)));
@@ -313,7 +339,11 @@ fn talkback_reaches_its_destinations_and_dims_the_monitor() {
     let b6 = 0.25 * 10f32.powf(-6.0 / 20.0);
     // no dim; the monitor source (main LR POST) now carries B too
     close2(mon(&mut c), (base.0 + b6, base.1 + b6), "B does not dim");
-    close(lvl(&c, Port::node(t.buses[0], tap::IN)), 0.0, "bus 1 after A off");
+    close(
+        lvl(&c, Port::node(t.buses[0], tap::IN)),
+        0.0,
+        "bus 1 after A off",
+    );
     close(main_in(&c), main_before + b6, "LR gets B");
     // internal mic (silent), then talkback disabled
     set(&st, &["/config/talk ON INT"]);
@@ -362,11 +392,22 @@ fn oscillator_level_frequency_type_and_destination() {
     run(&mut c, 2);
     assert!(capture(&mut c, bus1, 2).iter().all(|&x| x == 0.0));
     let main_l = capture(&mut c, Port::node(t.main, tap::stereo(tap::IN, 0)), 750);
-    let osc_l: Vec<f32> = main_l.iter().map(|x| x - (0.5 * f10() * PAN + 0.2 * PAN)).collect();
-    close(osc_l.iter().fold(0.0f32, |m, x| m.max(x.abs())), 0.1, "osc on L");
+    let osc_l: Vec<f32> = main_l
+        .iter()
+        .map(|x| x - (0.5 * f10() * PAN + 0.2 * PAN))
+        .collect();
+    close(
+        osc_l.iter().fold(0.0f32, |m, x| m.max(x.abs())),
+        0.1,
+        "osc on L",
+    );
     set(&st, &["/config/osc/dest 22"]);
     let m3 = capture(&mut c, Port::node(t.matrices[2], tap::IN), 750);
-    close(m3.iter().fold(0.0f32, |m, x| m.max(x.abs())), 0.1, "osc on matrix 3");
+    close(
+        m3.iter().fold(0.0f32, |m, x| m.max(x.abs())),
+        0.1,
+        "osc on matrix 3",
+    );
     // pink / white noise at the sine's RMS
     for ty in ["PINK", "WHITE"] {
         set(&st, &[&format!("/config/osc/type {ty}")]);
@@ -460,7 +501,11 @@ fn solo_transitions_are_click_free() {
         set(&st, &[line]);
         capture(&mut c, 10, &mut trans);
     }
-    let max_step = |x: &[f32]| x.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+    let max_step = |x: &[f32]| {
+        x.windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max)
+    };
     // the signals' own steepest step: both channels' PFL (0.5 at 440 Hz + 0.5 at 1 kHz) is
     // 0.094; a hard switch between source and solo would step by up to ~0.8
     let w = |f: f32| 0.5 * std::f32::consts::TAU * f / sr;

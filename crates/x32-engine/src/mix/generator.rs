@@ -134,11 +134,7 @@ impl GenNode {
         }
         let w = self.white();
         let p = self.pink.next(w);
-        [
-            s,
-            p * (SINE_RMS / PINK_RMS),
-            w * (SINE_RMS / WHITE_RMS),
-        ]
+        [s, p * (SINE_RMS / PINK_RMS), w * (SINE_RMS / WHITE_RMS)]
     }
 }
 
@@ -311,7 +307,10 @@ mod tests {
         assert!(run(&mut e, 1, out::TB_B).iter().all(|&x| x == 0.0));
         set(&mut e, param::TB_SRC, 1.0);
         let v = run(&mut e, 2, out::TB_A);
-        let max_step = v.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+        let max_step = v
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
         assert!(max_step < 0.02, "{max_step}");
         assert!((v[127] + 0.5).abs() < 1e-6);
     }

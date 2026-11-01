@@ -345,7 +345,10 @@ impl RtaPorts {
                     ],
                 }
             } else if s == src::MONITOR {
-                [Some(Port::node(t.monitor, 0)), Some(Port::node(t.monitor, 1))]
+                [
+                    Some(Port::node(t.monitor, 0)),
+                    Some(Port::node(t.monitor, 1)),
+                ]
             } else if let Some((k, side)) = sel.geq() {
                 match (sel.post(), side, t.fx.get(k)) {
                     (true, Some(sd), Some(&n)) => [Some(Port::node(n, sd as u32)), None],
@@ -1052,10 +1055,7 @@ mod tests {
                 Some(Port::node(t.main, tap::stereo(tap::PRE_EQ, 1)))
             ]
         );
-        assert_eq!(
-            sel(72)[0],
-            Some(Port::node(t.monitor, 0))
-        );
+        assert_eq!(sel(72)[0], Some(Port::node(t.monitor, 0)));
         assert_eq!(sel(73), [None, None]);
         assert_eq!(sel(74 + 3), [None, None], "GEQ input: pushed by its rack");
         assert_eq!(sel(98 + 74 + 3), [Some(Port::node(t.fx[1], 1)), None]);

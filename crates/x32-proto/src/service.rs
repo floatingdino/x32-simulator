@@ -1130,7 +1130,7 @@ mod tests {
             req(
                 &svc,
                 1,
-                Message::new(&format!("/-stat/solosw/{k:02}"), vec![Arg::Int(1)]),
+                Message::new(format!("/-stat/solosw/{k:02}"), vec![Arg::Int(1)]),
                 t,
             );
         };
@@ -1139,20 +1139,40 @@ mod tests {
         on(7);
         assert_eq!((get(sw(3)), get(sw(7))), (1, 1));
         // exclusive: last solo wins
-        req(&svc, 1, Message::new("/config/solo/exclusive", vec![Arg::Int(1)]), t);
+        req(
+            &svc,
+            1,
+            Message::new("/config/solo/exclusive", vec![Arg::Int(1)]),
+            t,
+        );
         on(50);
         assert_eq!((get(sw(3)), get(sw(7)), get(sw(50))), (0, 0, 1));
         assert_eq!(get(solo), 1);
         // sel follows solo
-        req(&svc, 1, Message::new("/config/solo/followsel", vec![Arg::Int(1)]), t);
+        req(
+            &svc,
+            1,
+            Message::new("/config/solo/followsel", vec![Arg::Int(1)]),
+            t,
+        );
         on(5);
         assert_eq!((get(sw(50)), get(selidx)), (0, 4));
         // solo follows sel (while soloing)
-        req(&svc, 1, Message::new("/config/solo/followsolo", vec![Arg::Int(1)]), t);
+        req(
+            &svc,
+            1,
+            Message::new("/config/solo/followsolo", vec![Arg::Int(1)]),
+            t,
+        );
         req(&svc, 1, Message::new("/-stat/selidx", vec![Arg::Int(9)]), t);
         assert_eq!((get(sw(5)), get(sw(10))), (0, 1));
         // clear solo
-        req(&svc, 1, Message::new("/-action/clearsolo", vec![Arg::Int(1)]), t);
+        req(
+            &svc,
+            1,
+            Message::new("/-action/clearsolo", vec![Arg::Int(1)]),
+            t,
+        );
         assert!((1..=80).all(|k| get(sw(k)) == 0));
         assert_eq!(get(solo), 0);
         // no solo active: selecting does not start one
