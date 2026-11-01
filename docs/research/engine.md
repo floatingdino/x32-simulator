@@ -63,7 +63,8 @@ levels above shift by one. See `docs/research/routing.md`.)
   [Insert POST]); a block moving across the EQ rescales the EQ's filter state by its `current_gain` (step-free).
   The real blocks are assembled by `x32_blocks::assembly::ConsoleBlocks` (slot adapters translate the
   `console_map::layout` numbering; see that module's docs).
-- `strip::FaderPan` / `SendSum`: placeholder linear laws for X036 (taper, pan law, smoothing, LCR).
+- `strip::FaderPan` / `SendSum`: apply the gains of the X036 mix composer (`mix::MixLogic`, next sections),
+  ramped across one block.
 - Parameters: `Processor::set_param(&ParamMsg)` / `Processor::telemetry` (Wing signatures restored), block numbers
   in `strip::block` (0 = node mix params, 1 + slot = slot block), parameter numbers in `strip::param` and
   `params::console_map::layout`. The store-driven pipeline is X03A (next section).
@@ -84,7 +85,8 @@ params/mod.rs`.
    node_map[ParamId] (dense, 16,846 x u32) -> binding (graph node, block, kind)
    raw step -> f32 through tables precomputed off-RT (tapers, exp, numeric enum tokens, dB->gain, pan /100, ...)
    kinds: plain -> Set{block,param,value}; FX type -> Model + full par set; FX par -> mirror + Set if def matches;
-          send-group part (on / level / type) -> recompute group -> Set{MIX, SEND+input} (old tap zeroed)
+          mix field (X036) -> MixLogic::set (state + dirty strip); after the pops MixLogic::flush emits the
+          changed FADER / MUTE / PAN_L / PAN_R / SEND+input gains of the dirty strips
    then <= direct_budget direct-lane messages (ParamSender: engine-internal, tests)
    one Commit per touched node
  after the cycle: publish_telemetry -> TelemetryRx (SPSC ring, drop + count when full)
@@ -117,8 +119,8 @@ store (`sync_all`). Without a store the console runs on the direct lane only (as
 The strip skeleton ramps the fader/mute gain, the pan gains and every send-sum gain linearly across the block after a
 change (`SendSum::run_ramped`, `StripNode`; `params::strip::BlockGain` is the same law as a helper). A recall therefore
 never produces a step: Rivers' worst per-sample move on any monitored output is 1/13 of its total change (chained
-gain stages ramping in the same block), against the whole change for a hard switch (`tests/recall.rs`). X036 may swap in
-the real laws (taper is already the store's; pan law, LCR) and keep the ramps.
+gain stages ramping in the same block), against the whole change for a hard switch (`tests/recall.rs`). X036 kept the
+ramps and composes the real laws (section "Mix").
 
 ### Scene recall and bounded work
 
@@ -149,11 +151,52 @@ bump on the setting thread) and poll `ChangeWatch::take()` from their own loop. 
 
 ### Not bound yet (popped and ignored)
 
-Send `pan` / `panFollow` and bus linking (X036), `/config/mono` LCR (X036), `grp` DCA / mute-group bits, `/dca`,
-`/config/mute` (X038; they need a per-strip composer like the send groups), `automix` (X03B), routing
-(`/config/routing`, `/outputs`, channel `source`: X023 `RoutingControl`), aux/fx/bus/mtx links and the other
-`linkcfg` fields (X036/X037; parameter mirroring is the control-side `x32_blocks::assembly::link::LinkMirror`).
-Main LR -> matrix sends sum L + R at 0.5 each (placeholder law, X036).
+`/config/mono/link`, solo / monitor (X038), `automix` (X03B), routing (`/config/routing`, `/outputs` src/pos,
+channel `source`: X023 `RoutingControl`), aux/fx links and the other `linkcfg` fields (parameter mirroring is the
+control-side `x32_blocks::assembly::link::LinkMirror`).
+
+## Mix (X036)
+
+`crates/x32-engine/src/mix/` (module docs carry the full rule table). The generic X03A send groups are no longer used
+by `console_map`; every mix parameter is a `Kind::Mix` binding into one RT composer:
+
+```
+ store change --Kind::Mix--> MixLogic::set(field, decoded value): raw mix state + dirty strip(s)
+ end of ParamPipeline::apply's pops: MixLogic::flush -> per dirty strip, fixed-order gain slots, only changed ones:
+   strip node  FADER = fader x DCA faders, MUTE = effective mute, PAN_L / PAN_R = pan legs (LR / LCR / balance)
+   bus nodes   SEND + bus_send(strip, tap)      (16 sends x 7 taps per input strip)
+   main / M-C  SEND + main_send_*, mc_send_*    (st; mono x mlevel x LCR centre)
+   matrices    SEND + mtx_send_{bus,main,mc}    (6 sends x 5 taps; main LR 2 channels)
+```
+
+- **Laws** (`mix::law`, one constant each for hardware verification): fader / level taper = x32-model's 4-segment
+  law -> `10^(dB/20)`; `PAN_LAW` constant power -3 dB (mono strips into LR, send pans into linked pairs);
+  `MAIN_BALANCE_LAW` balance (main LR pan, main -> linked matrices); `lcr_gains` constant power between neighbours
+  L-C-R; `STEREO_TO_MONO` 0.5 (main LR -> mono matrix); `GRP_USES_LEVEL` false; `SENDS_FOLLOW_MUTE` true.
+  Evidence and the hardware check: `mix/law.rs` docs (Rivers stores every linked pair at -100 / +100, which this law
+  turns into a unity stereo pair).
+- **Linking**: each side of a linked channel / aux / FX return / bus pair stays a mono strip with its own (opposite)
+  pan (LinkMirror never mirrors pan); `buslink` / `mtxlink` change only the sends *into* the pair (odd send's
+  `on`/`level`/`type`/`pan`, even send ignored; `panFollow` = the source strip's pan). `GRP` into a linked pair =
+  post-pan L / R taps at unity, into a mono bus = `POST` at unity.
+- **Effective mute** (`mix::mute::MuteState::muted`): `mix/on` OFF | active mute group member | muted DCA member.
+  The composer applies it to `POST`, the LR / M/C assigns and every send; `RoutingControl::config` builds the same
+  `MuteState` from the store for the `+M` output taps, so both always agree (`tests/mix.rs`
+  `rivers_composer_matches_reference_and_routing_mutes`, all 72 strips). DCA faders (product of assigned DCAs) are
+  applied too; X038 extends `MuteState` (solo, mute-safe) instead of adding a second computation.
+- **LCR** (`/config/mono/mode` LCR): a strip assigned to LR *and* M/C pans L-C-R, the centre leg x `mlevel`;
+  with only one assign the plain LR law / plain `mlevel` apply [I].
+- **Output delay**: `/outputs/main/NN/delay/{on,time}` -> `OutputRouter` (`DELAY_ON/DELAY_MS + k`), a 500 ms delay
+  line per local XLR out after tap and gain; a time change crossfades old -> new read position over one block.
+  Outputs that mirror local outs through `OUT1-8`-style routing blocks are undelayed (follow-up).
+- **Cost** (`cargo bench -p x32-engine --bench params`, M-series): 32 channel pans 7.4 us, bus-link toggle (48 x 16
+  sends re-derived) 9.9 us, DCA mute toggle (all 72 strips) 11.8 us, Rivers.scn recall 47 us in one cycle (3.5 %,
+  was 50 us with the send groups). Zero allocations: `tests/alloc_mix.rs` (bursts over every mix field, Rivers
+  recall, reset; 3000 cycles).
+- **Tests**: `mix::tests` (laws, taper, composer per feature), `tests/mix.rs` against an independent reference of
+  the rules (`tests/common/mixref.rs`): Rivers composer output, Rivers bus / main / matrix sums of known DC
+  inputs, hand-computed overhead / kick values, pan law + LCR audio, linked bus pan, mute / `+M` / send agreement,
+  output delay.
 
 X035 added: `/headamp/NNN/gain` -> the input router (gain on the source external, ramped), `/config/chlink/<pair>` ->
 `param::LINK_PAIR` of both channels and `/config/linkcfg/dyn` -> `param::LINK_DYN` of all 32 (fan-out bindings,
@@ -192,5 +235,5 @@ workers. Dummy-clock daemon (debug build, 7 workers): 1445 cycles, avg 7 % of th
 - The ARCHITECTURE target (< 25 % of a cycle for the full scene with 8 FX) needs the real blocks (X060 perf suite).
 - At 7 workers paced p99 is worse than at 3-5 for light graphs (wake-up fan-out); X060 should pick the worker
   count from the measured load (or cap at 4-5 for the placeholder-weight graph).
-- Delay position in the channel chain and `GRP` send semantics are [I] in signal-flow.md; both fit the current
-  slots/taps (X031 / X036 decide).
+- Delay position in the channel chain is [I] in signal-flow.md (X031 decided). `GRP` send semantics: X036 chose
+  unity post-fader (post-pan into linked pairs), `mix::law::GRP_USES_LEVEL` [I].

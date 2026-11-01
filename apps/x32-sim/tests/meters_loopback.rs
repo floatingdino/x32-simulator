@@ -151,9 +151,11 @@ fn subscribed_meters_reflect_engine_levels() {
     assert_eq!(m0.len(), 70);
     assert!(near(m0[0], 0.1) && near(m0[1], 0.1), "{:?}", &m0[..4]);
     assert!(m0[2..].iter().all(|&x| x == 0.0), "{m0:?}");
-    // /meters/2: main LR (both channels at unity into LR) = 0.2 each side, unity dyn gains
+    // /meters/2: main LR (both channels centre-panned into LR, X036 -3 dB pan law) = 0.2 / sqrt 2
+    // each side, unity dyn gains
     let m2 = floats(&got, "meters/2");
-    assert!(near(m2[22], 0.2) && near(m2[23], 0.2), "{m2:?}");
+    let lr = 0.2 * std::f32::consts::FRAC_1_SQRT_2;
+    assert!(near(m2[22], lr) && near(m2[23], lr), "{m2:?}");
     assert!(m2[25..].iter().all(|&g| g == 1.0), "{m2:?}");
     // /meters/4: input sources 1-2
     let m4 = floats(&got, "meters/4");
