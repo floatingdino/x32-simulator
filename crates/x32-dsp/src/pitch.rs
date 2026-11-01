@@ -147,7 +147,14 @@ impl Shifter {
 
 /// Correlation of the `seg` samples behind delay `base` with those behind `base + dir * j`
 /// (energy-normalised by the candidate), sampling every `step`-th sample.
-fn corr_score<L: LineRead + ?Sized>(line: &L, base: usize, dir: f64, j: usize, seg: usize, step: usize) -> f32 {
+fn corr_score<L: LineRead + ?Sized>(
+    line: &L,
+    base: usize,
+    dir: f64,
+    j: usize,
+    seg: usize,
+    step: usize,
+) -> f32 {
     let (mut ab, mut bb) = (0.0f32, 1e-20f32);
     let mut n = 0;
     while n < seg {
@@ -169,7 +176,14 @@ fn corr_score<L: LineRead + ?Sized>(line: &L, base: usize, dir: f64, j: usize, s
 /// (`dir > 0`) or smaller (`dir < 0`) delays: maximum normalised cross-correlation, coarse (every 2nd lag,
 /// every 4th sample) then full resolution around the coarse peak, then a parabolic peak fit. Ties prefer
 /// the largest jump (fewest splices). RT-safe.
-pub fn search_jump<L: LineRead + ?Sized>(line: &L, d: f64, dir: f64, jmin: f64, jmax: f64, seg: usize) -> f64 {
+pub fn search_jump<L: LineRead + ?Sized>(
+    line: &L,
+    d: f64,
+    dir: f64,
+    jmin: f64,
+    jmax: f64,
+    seg: usize,
+) -> f64 {
     let jmin = jmin.max(1.0);
     if jmax <= jmin + 2.0 {
         return jmax.max(1.0);

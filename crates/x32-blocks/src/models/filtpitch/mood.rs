@@ -316,7 +316,8 @@ impl MoodFilter {
             let xl = l[i];
             let xr = r.as_ref().map_or(xl, |r| r[i]);
             // side chain: L is the signal, R the envelope key
-            self.env.tick(if sc { xr.abs() } else { xl.abs().max(xr.abs()) });
+            self.env
+                .tick(if sc { xr.abs() } else { xl.abs().max(xr.abs()) });
             let u = self.lfo.tick();
             let base = self.base.tick();
             let (ea, la) = (self.env_amt.tick(), self.lfo_amt.tick());

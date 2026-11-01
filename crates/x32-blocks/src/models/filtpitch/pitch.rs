@@ -320,10 +320,7 @@ impl DualPitch {
         let fs = self.fs;
         for k in 0..2 {
             let b = pit2_pos::VOICE[k];
-            self.ratio[k] = ratio(
-                p.get(b).clamp(-12.0, 12.0),
-                p.get(b + 1).clamp(-50.0, 50.0),
-            );
+            self.ratio[k] = ratio(p.get(b).clamp(-12.0, 12.0), p.get(b + 1).clamp(-50.0, 50.0));
             self.lo[k] = delay_samples(p.get(b + 2), fs);
             let g = p.get(b + 3).clamp(0.0, 100.0) * 0.01;
             let (l, r) = pan_gains(p.get(b + 4));
