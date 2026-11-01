@@ -4,7 +4,7 @@ title: Milestone v0.2: audio passthrough
 stage: S2
 status: todo
 owner: -
-depends: [X020, X022, X023]
+depends: [X020, X022, X023, X025]
 branch: -
 ---
 

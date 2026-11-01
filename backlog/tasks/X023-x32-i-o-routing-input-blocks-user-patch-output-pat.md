@@ -2,7 +2,7 @@
 id: X023
 title: X32 I/O routing (input blocks, user patch, output patch)
 stage: S2
-status: review
+status: done
 owner: agent-X023
 depends: [X010, X021]
 branch: task/X023
@@ -56,3 +56,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   5. Optional convenience for DAW use: a scene option / recording-kit preset that sets PLAY (or patches AES50 inputs
      to card) so Rivers-style REC scenes hear the DAW.
   6. Re-run `cargo bench -p x32-engine --bench console` (one more level) and update engine.md figures (X060).
+- 2026-11-01 coordinator: merged. Follow-ups -> X025 (virtual soundcheck + daemon routing refresh), X038, X063, HUMAN #7.
