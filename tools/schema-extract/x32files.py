@@ -264,10 +264,24 @@ class FileEmu(x32tree.Tree):
         return self.capture("__ZN6Preset13saveLibPresetEiiiPcPKci", self.preset, kind, slot, n, buf, nm, fl)
 
 
+def factory_presets(f):
+    """The library presets embedded as `_binary_NNN` resources (`#2.0#` header), in address order."""
+    e = f.e
+    out = []
+    for sym, addr in sorted(e.sym.items(), key=lambda kv: kv[1]):
+        if re.fullmatch(r"_binary_\d+", sym) and sym + "_size" in e.sym:
+            data = e.rd(addr, e.i32(e.sym[sym + "_size"]))
+            if data.startswith(b"#2.0#"):
+                out.append((sym[1:], data))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description="Write emulator-produced sample files of every X32-Edit format.")
     ap.add_argument("--app", required=True, help="X32-Edit.app (or the Mach-O inside it)")
     ap.add_argument("--out", required=True, help="directory for the sample files (fixtures/formats)")
+    ap.add_argument("--dump-presets", metavar="DIR",
+                    help="also extract the 134 embedded factory presets (not committed: Behringer content)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
 
@@ -276,6 +290,14 @@ def main():
         print(f"{name}: {len(data)} bytes, {data.count(10)} lines")
 
     f = FileEmu(a.app)
+    if a.dump_presets:
+        os.makedirs(a.dump_presets, exist_ok=True)
+        n = 0
+        for name, data in factory_presets(f):
+            ext = {"0": "chn", "1": "efx", "2": "rou"}[data.split(b'"')[2].split()[0].decode()]
+            open(os.path.join(a.dump_presets, f"{name}.{ext}"), "wb").write(data)
+            n += 1
+        print(f"{n} factory presets -> {a.dump_presets}")
     f.load_init(0)
     # a few edits so the samples are not all-default
     for line in ('/ch/01/config "Kick" 1 RD 1', '/ch/01/eq ON', '/ch/01/eq/1 LShv 80 +3.00 2.0',
