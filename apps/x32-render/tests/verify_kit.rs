@@ -397,3 +397,14 @@ fn simulated_reaper_session_take_round_trips() {
     let new = verify::replace_block(doc, "results", &verify::results_table(&rs)).unwrap();
     assert!(new.contains("`01-pan-centre`") && !new.contains("old") && new.ends_with("b\n"));
 }
+
+#[test]
+fn verify_doc_scene_table_is_current() {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/VERIFY-ON-HARDWARE.md");
+    let doc = std::fs::read_to_string(&p).unwrap();
+    let want = verify::replace_block(&doc, "scenes", &verify::scenes_table()).unwrap();
+    assert!(
+        doc == want,
+        "docs/VERIFY-ON-HARDWARE.md scene table is stale: run tools/verify-hardware/verify.sh scenes --update-doc"
+    );
+}
