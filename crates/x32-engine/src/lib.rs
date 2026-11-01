@@ -39,7 +39,8 @@
 //! * [`meters`]: [`meters::LevelBank`], the lock-free RT -> OSC meter cells (X013), filled by
 //!   [`console::Console::set_meters`] (strip taps, I/O ports, GR telemetry, FX meter words,
 //!   automix), and [`rta`] (X039: the RTA capture ring, 100-band analyser, `/-stat/rtasource`
-//!   glue).
+//!   glue), and [`loudness`] (X056: the engineer loudness tap's capture ring and off-RT LUFS /
+//!   true-peak / correlation analyser).
 //! * [`latency`], [`dummy`] (synthetic loads), [`rt`] (time-constraint policy, workgroups),
 //!   [`clock`] ([`LiveClock`], [`OfflineClock`]), [`stats`], [`queue`] (bounded MPMC ring),
 //!   [`swap`] (lock-free table hand-over for routing tables).
@@ -49,6 +50,7 @@ pub mod console;
 pub mod dummy;
 pub mod graph;
 pub mod latency;
+pub mod loudness;
 pub mod meters;
 pub mod mix;
 pub mod params;
