@@ -27,7 +27,11 @@ fn ctx(cycle: u64) -> ProcessCtx {
 }
 
 /// Run `b` over a 1 s programme, one 64-sample block per iteration.
-fn bench_block(c: &mut criterion::BenchmarkGroup<'_, criterion::measurement::WallTime>, name: &str, mut b: impl StripBlock) {
+fn bench_block(
+    c: &mut criterion::BenchmarkGroup<'_, criterion::measurement::WallTime>,
+    name: &str,
+    mut b: impl StripBlock,
+) {
     let src = signal(48_000);
     let mut buf = [0.0f32; BLOCK];
     let mut pos = 0;
@@ -103,7 +107,12 @@ fn bench_input(c: &mut Criterion) {
 fn bench_gate(c: &mut Criterion) {
     let mut g = c.benchmark_group("gate");
     g.throughput(Throughput::Elements(BLOCK as u64));
-    for (mode, name) in [(0.0, "exp2_64"), (2.0, "exp4_64"), (3.0, "gate_64"), (4.0, "duck_64")] {
+    for (mode, name) in [
+        (0.0, "exp2_64"),
+        (2.0, "exp4_64"),
+        (3.0, "gate_64"),
+        (4.0, "duck_64"),
+    ] {
         let mut b = GateBlock::new(FS, BLOCK, None);
         b.set_param(gp::ON, 1.0);
         b.set_param(gp::MODE, mode);

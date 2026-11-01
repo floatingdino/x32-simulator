@@ -285,7 +285,9 @@ impl KeyFilterType {
 
     /// The `.scn` token.
     pub fn token(self) -> &'static str {
-        ["LC6", "LC12", "HC6", "HC12", "1.0", "2.0", "3.0", "5.0", "10.0"][self as usize]
+        [
+            "LC6", "LC12", "HC6", "HC12", "1.0", "2.0", "3.0", "5.0", "10.0",
+        ][self as usize]
     }
 
     /// Band-pass Q (`None` for the cuts).
@@ -458,8 +460,12 @@ mod tests {
     fn key_filter_shapes() {
         let fs = 48_000.0;
         let db = |t: KeyFilterType, f: f64| t.coeffs(1000.0, fs).magnitude_db(fs, f);
-        for t in [KeyFilterType::Lc6, KeyFilterType::Lc12, KeyFilterType::Hc6, KeyFilterType::Hc12]
-        {
+        for t in [
+            KeyFilterType::Lc6,
+            KeyFilterType::Lc12,
+            KeyFilterType::Hc6,
+            KeyFilterType::Hc12,
+        ] {
             assert!((db(t, 1000.0) + 3.0103).abs() < 1e-3, "{t:?}");
         }
         assert!((db(KeyFilterType::Lc6, 125.0) + 18.2).abs() < 0.1);

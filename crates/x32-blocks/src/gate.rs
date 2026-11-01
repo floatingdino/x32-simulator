@@ -324,11 +324,7 @@ impl GateBlock {
     fn chunk(&mut self, cycle: u64, off: usize, l: &mut [f32], mut r: Option<&mut [f32]>) {
         let n = l.len();
         let key = &mut self.key[..n];
-        let external = off == 0
-            && self
-                .key_in
-                .as_ref()
-                .is_some_and(|k| k.read(cycle, key));
+        let external = off == 0 && self.key_in.as_ref().is_some_and(|k| k.read(cycle, key));
         if !external {
             if off != 0 && self.key_in.as_ref().is_some_and(|k| k.source().is_some()) {
                 // External keys are one engine block; a longer test block reads silence after it.
@@ -356,7 +352,11 @@ impl GateBlock {
         let mut gr_min = 1.0f64;
         for i in 0..n {
             let k = self.key[i].abs();
-            self.env = if k >= self.env { k } else { self.env * self.env_rel };
+            self.env = if k >= self.env {
+                k
+            } else {
+                self.env * self.env_rel
+            };
             if self.env >= thr {
                 self.engaged = true;
                 self.hold_ctr = self.hold_samples;
@@ -429,8 +429,8 @@ impl StripBlock for GateBlock {
             self.key_len = 0;
             return;
         }
-        if !self.p.on && self.on_mix.is_settled(1e-7) {
-            self.on_mix.reset(0.0);
+        if self.on_mix.is_settled(1e-7) {
+            self.on_mix.reset(self.on_mix.target());
         }
         let (l, mut r) = audio.split();
         let chunk = self.key.len();
@@ -597,16 +597,27 @@ mod tests {
         let (lo, hi) = (0.01 + 0.1 * 0.99, 0.01 + 0.9 * 0.99);
         let t10 = t.iter().position(|&x| x >= lo).unwrap() as f64;
         let t90 = t.iter().position(|&x| x >= hi).unwrap() as f64;
-        assert!((t90 - t10 - ms(att)).abs() <= 2.0, "attack 10-90 {}", t90 - t10);
+        assert!(
+            (t90 - t10 - ms(att)).abs() <= 2.0,
+            "attack 10-90 {}",
+            t90 - t10
+        );
         assert!((t.last().unwrap() - 1.0).abs() < 1e-6);
         // key off: detector falls -20 -> -40 dB in tau ln 10, then hold, then linear ramp 1 -> 0
         // in `release` (stopping at the 0.01 floor).
         let fall = DETECTOR_RELEASE_MS * 10f64.ln();
         let t = trace(&mut g, None, ms(400.0) as usize);
         let rel_start = t.iter().position(|&x| x < 0.0).unwrap() as f64;
-        assert!((rel_start - ms(fall + hld)).abs() <= ms(0.2), "release start {rel_start}");
+        assert!(
+            (rel_start - ms(fall + hld)).abs() <= ms(0.2),
+            "release start {rel_start}"
+        );
         let closed = t.iter().position(|&x| x <= -40.0 + 1e-3).unwrap() as f64;
-        assert!((closed - rel_start - ms(rel * 0.99)).abs() <= 2.0, "release {}", closed - rel_start);
+        assert!(
+            (closed - rel_start - ms(rel * 0.99)).abs() <= 2.0,
+            "release {}",
+            closed - rel_start
+        );
         let mid = lin(t[(rel_start + ms(rel / 2.0)) as usize]);
         assert!((mid - 0.5).abs() < 0.01, "linear ramp midpoint {mid}");
     }
@@ -685,7 +696,9 @@ mod tests {
     fn key_filter_keeps_gate_closed() {
         // 100 Hz key at -30 dB, thr -40: opens unfiltered, stays closed with LC12 at 4 kHz.
         let x: Vec<f32> = (0..4800)
-            .map(|i| db_to_lin(-30.0) * (i as f32 * 2.0 * core::f32::consts::PI * 100.0 / 48_000.0).sin())
+            .map(|i| {
+                db_to_lin(-30.0) * (i as f32 * 2.0 * core::f32::consts::PI * 100.0 / 48_000.0).sin()
+            })
             .collect();
         for (on, open) in [(false, true), (true, false)] {
             let mut g = GateBlock::new(FS, 4800, None);
@@ -702,8 +715,14 @@ mod tests {
             g.process(&ctx(1, y.len()), &mut StripAudio::mono(&mut y));
             assert_eq!(g.is_engaged(), open);
             let ks = g.key_signal();
-            let peak = ks[ks.len() - 960..].iter().fold(0.0f32, |m, v| m.max(v.abs()));
-            assert!(if on { peak < db_to_lin(-50.0) } else { peak > db_to_lin(-31.0) });
+            let peak = ks[ks.len() - 960..]
+                .iter()
+                .fold(0.0f32, |m, v| m.max(v.abs()));
+            assert!(if on {
+                peak < db_to_lin(-50.0)
+            } else {
+                peak > db_to_lin(-31.0)
+            });
         }
     }
 
@@ -740,7 +759,13 @@ mod tests {
                 assert!(map_param(s, p).is_some(), "{node}/{}", s.field_name(p));
             }
         }
-        assert_eq!(map_param(s, s.lookup_param("/ch/07/gate/keysrc").unwrap()), Some(param::KEYSRC));
-        assert_eq!(map_param(s, s.lookup_param("/ch/07/dyn/thr").unwrap()), None);
+        assert_eq!(
+            map_param(s, s.lookup_param("/ch/07/gate/keysrc").unwrap()),
+            Some(param::KEYSRC)
+        );
+        assert_eq!(
+            map_param(s, s.lookup_param("/ch/07/dyn/thr").unwrap()),
+            None
+        );
     }
 }

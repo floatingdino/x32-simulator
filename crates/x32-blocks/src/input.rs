@@ -115,7 +115,10 @@ impl Delay {
     fn new(fs: f64, channels: usize) -> Self {
         let max = (MAX_DELAY_MS as f64 * 1e-3 * fs).ceil() as usize + 4;
         Self {
-            lines: [DelayLine::new(max), DelayLine::new(if channels > 1 { max } else { 1 })],
+            lines: [
+                DelayLine::new(max),
+                DelayLine::new(if channels > 1 { max } else { 1 }),
+            ],
             fs,
             target: 0.0,
             cur: 0.0,
@@ -408,7 +411,10 @@ mod tests {
         b.set_param(param::INVERT, 1.0);
         let mut x = [1.0f32; 2400];
         run(&mut b, &mut x);
-        let step = x.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+        let step = x
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
         assert!(step < 0.01, "step {step}");
         assert!(x[2399] < -0.99);
     }
@@ -454,7 +460,10 @@ mod tests {
         let mut y: Vec<f32> = (4800..14_400).map(sine).collect();
         run(&mut b, &mut y);
         // continuous: no step bigger than the signal slope allows (0.05/sample) plus fade slope
-        let step = y.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+        let step = y
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
         assert!(step < 0.1, "step {step}");
         // settled after the fade: exact 2400-sample delay
         assert!((y[9000] - sine(4800 + 9000 - 2400)).abs() < 1e-4);
@@ -471,7 +480,10 @@ mod tests {
         let mut l = [1.0f32; 4800];
         let mut r = [-1.0f32; 4800];
         b.process(&ctx(4800), &mut StripAudio::stereo(&mut l, &mut r));
-        assert!(l[4799].abs() < 1e-3 && r[4799].abs() < 1e-3, "DC removed on both");
+        assert!(
+            l[4799].abs() < 1e-3 && r[4799].abs() < 1e-3,
+            "DC removed on both"
+        );
     }
 
     #[test]
@@ -479,14 +491,31 @@ mod tests {
         let s = Schema::get();
         let id = |p: &str| s.lookup_param(p).unwrap();
         assert_eq!(map_param(s, id("/ch/05/preamp/hpf")), Some(param::HPF));
-        assert_eq!(map_param(s, id("/ch/05/preamp/hpslope")), Some(param::HP_SLOPE));
-        assert_eq!(map_param(s, id("/ch/32/delay/time")), Some(param::DELAY_TIME));
+        assert_eq!(
+            map_param(s, id("/ch/05/preamp/hpslope")),
+            Some(param::HP_SLOPE)
+        );
+        assert_eq!(
+            map_param(s, id("/ch/32/delay/time")),
+            Some(param::DELAY_TIME)
+        );
         assert_eq!(map_param(s, id("/auxin/02/preamp/trim")), Some(param::TRIM));
-        assert_eq!(map_param(s, id("/mtx/02/preamp/invert")), Some(param::INVERT));
-        assert_eq!(map_param(s, id("/headamp/127/gain")), Some(param::HEADAMP_GAIN));
+        assert_eq!(
+            map_param(s, id("/mtx/02/preamp/invert")),
+            Some(param::INVERT)
+        );
+        assert_eq!(
+            map_param(s, id("/headamp/127/gain")),
+            Some(param::HEADAMP_GAIN)
+        );
         assert_eq!(map_param(s, id("/ch/01/gate/thr")), None);
         // every field of the input nodes maps
-        for node in ["/ch/01/preamp", "/ch/01/delay", "/headamp/000", "/auxin/01/preamp"] {
+        for node in [
+            "/ch/01/preamp",
+            "/ch/01/delay",
+            "/headamp/000",
+            "/auxin/01/preamp",
+        ] {
             let n = s.lookup_node(node).unwrap();
             for p in s.params_of(n) {
                 assert!(map_param(s, p).is_some(), "{node}/{}", s.field_name(p));

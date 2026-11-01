@@ -37,7 +37,9 @@ pub enum Slope {
 impl Slope {
     /// From the schema enum index.
     pub fn from_index(i: u32) -> Option<Self> {
-        [Self::Db12, Self::Db18, Self::Db24].get(i as usize).copied()
+        [Self::Db12, Self::Db18, Self::Db24]
+            .get(i as usize)
+            .copied()
     }
 
     /// Butterworth order.
@@ -209,8 +211,11 @@ mod tests {
 
     #[test]
     fn slopes_and_corner() {
-        for (s, idx, db_oct) in [(Slope::Db12, 0, 12.0), (Slope::Db18, 1, 18.0), (Slope::Db24, 2, 24.0)]
-        {
+        for (s, idx, db_oct) in [
+            (Slope::Db12, 0, 12.0),
+            (Slope::Db18, 1, 18.0),
+            (Slope::Db24, 2, 24.0),
+        ] {
             assert_eq!(Slope::from_index(idx), Some(s));
             let sec = butterworth(CutKind::Highpass, FS, 100.0, s.order());
             let db = |f: f64| 20.0 * sec.response(FS, f).norm().log10();
