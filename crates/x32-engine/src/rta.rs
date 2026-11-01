@@ -26,9 +26,11 @@
 //! * **Taps** ([`RtaPorts`]): a strip's PRE / POST is its `<-EQ` / `EQ->` tap ([`tap::PRE_EQ`],
 //!   [`tap::POST_EQ`]; X32-Edit's channel EQ overlay uses the same flag as "pre EQ"). Source 72
 //!   reads the monitor node's L/R (X038: the solo bus while soloing, else the monitor source,
-//!   after level / dim) for PRE and POST alike [I]. GEQ sources POST read the FX slot's output; PRE (the GEQ
-//!   input) has no port: an FX rack that owns the GEQ (X040) pushes it itself
-//!   ([`RtaFeed::active`] + [`RtaFeed::push_mono`]). Source 73 is silent.
+//!   after level / dim) for PRE and POST alike [I]. GEQ sources (PRE = the GEQ input, POST = its
+//!   output) have no port: the slot may run as an insert inside a strip, so the FX rack (X040,
+//!   `x32_blocks::fx::rack`) pushes them itself from whichever path runs the slot
+//!   ([`RtaFeed::active`] + [`RtaFeed::push_mono`] / [`RtaFeed::push_stereo`]; one producer per
+//!   cycle). Source 73 is silent.
 //! * **RT cost**: one relaxed load + compare per cycle ([`RtaFeed::latch`]) and a copy of one
 //!   block (mono `(L+R)/2` for stereo sources) into the ring. No locks, no allocation.
 //! * **Ring**: overwrite-on-full; [`RtaReader`] detects being lapped and resynchronises.
@@ -349,12 +351,9 @@ impl RtaPorts {
                     Some(Port::node(t.monitor, 0)),
                     Some(Port::node(t.monitor, 1)),
                 ]
-            } else if let Some((k, side)) = sel.geq() {
-                match (sel.post(), side, t.fx.get(k)) {
-                    (true, Some(sd), Some(&n)) => [Some(Port::node(n, sd as u32)), None],
-                    (true, None, Some(&n)) => [Some(Port::node(n, 0)), Some(Port::node(n, 1))],
-                    _ => [None, None],
-                }
+            } else if sel.geq().is_some() {
+                // pushed by the FX rack (X040)
+                [None, None]
             } else {
                 [None, None]
             };
@@ -1058,11 +1057,12 @@ mod tests {
         assert_eq!(sel(72)[0], Some(Port::node(t.monitor, 0)));
         assert_eq!(sel(73), [None, None]);
         assert_eq!(sel(74 + 3), [None, None], "GEQ input: pushed by its rack");
-        assert_eq!(sel(98 + 74 + 3), [Some(Port::node(t.fx[1], 1)), None]);
         assert_eq!(
-            sel(98 + 90 + 2),
-            [Some(Port::node(t.fx[2], 0)), Some(Port::node(t.fx[2], 1))]
+            sel(98 + 74 + 3),
+            [None, None],
+            "GEQ output: pushed by its rack"
         );
+        assert_eq!(sel(98 + 90 + 2), [None, None]);
     }
 
     #[test]

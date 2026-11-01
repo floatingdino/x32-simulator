@@ -29,3 +29,11 @@ harness = false
 [[bench]]
 name = "strip_assembly"
 harness = false
+
+[[bench]]
+name = "fx_rack"
+harness = false
+
+[[bench]]
+name = "fx_geq"
+harness = false
