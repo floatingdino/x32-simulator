@@ -30,6 +30,9 @@
 //! midi-remote <op>      -> ok <protocol> <n> message(s): <hex>  (operate the group section in
 //!                                         DAW-remote mode, X057: fader N V | select N | solo N |
 //!                                         mute N | sof | layer dca|bus1-8|bus9-16|mtx)
+//! ab <op>               -> A/B scene compare (X052, crate::ab): status | load a|b <path> |
+//!                                         capture a|b [name] | a | b | toggle | off |
+//!                                         save a|b <path> | diff [sections] | safes on|off
 //! quit                  -> ok stopping
 //! ```
 //!
@@ -113,13 +116,16 @@ pub struct DaemonStatus {
     pub virtual_soundcheck: bool,
     /// Live routing (X025).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub routing: Option<crate::console_host::RoutingReport>,
+    pub routing: Option<x32_sim::console_host::RoutingReport>,
     /// Current show (X054); omitted without a show library.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub show: Option<ShowReport>,
     /// MIDI port, transmit counters and DAW-remote surface (X057); omitted with `--no-midi`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub midi: Option<crate::midi::MidiReport>,
+    /// A/B scene compare (X052); omitted without a console.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ab: Option<crate::ab::AbReport>,
 }
 
 /// Show state (`status.json` `show`, X054).
@@ -243,6 +249,8 @@ pub enum Command {
     Soundcheck(Option<bool>),
     /// Operate the DAW-remote group section (X057, `midi::daw::parse_command`).
     MidiRemote(String),
+    /// A/B scene compare (X052).
+    Ab(crate::ab::AbCommand),
     Quit,
 }
 
@@ -283,6 +291,7 @@ impl Command {
             },
             "midi-remote" if arg.is_empty() => Err("midi-remote needs an operation".into()),
             "midi-remote" => Ok(Command::MidiRemote(arg.into())),
+            "ab" => crate::ab::AbCommand::parse(arg).map(Command::Ab),
             "quit" => no_arg(Command::Quit),
             "" => Err("empty command".into()),
             v => Err(format!("unknown command {v:?}")),
@@ -536,6 +545,18 @@ mod tests {
             Ok(Command::MidiRemote("fader 1 0.5".into()))
         );
         assert!(Command::parse("midi-remote").is_err());
+        use crate::ab::AbCommand;
+        assert_eq!(Command::parse("ab"), Ok(Command::Ab(AbCommand::Status)));
+        assert_eq!(
+            Command::parse("ab load b /x/My Mix.scn"),
+            Ok(Command::Ab(AbCommand::Load(1, "/x/My Mix.scn".into())))
+        );
+        assert_eq!(
+            Command::parse("ab toggle"),
+            Ok(Command::Ab(AbCommand::Toggle))
+        );
+        assert!(Command::parse("ab load c /x.scn").is_err());
+        assert!(Command::parse("ab save a").is_err());
         assert!(Command::parse("ping now").is_err());
         assert!(Command::parse("hostio-off x").is_err());
         assert!(Command::parse("").is_err());
@@ -654,7 +675,7 @@ mod tests {
                 requests: 1234,
             }),
             virtual_soundcheck: true,
-            routing: Some(crate::console_host::RoutingReport {
+            routing: Some(x32_sim::console_host::RoutingReport {
                 virtual_soundcheck: true,
                 switch: "REC".into(),
                 attached: true,
@@ -696,6 +717,22 @@ mod tests {
                         "".into(),
                         "Vocals".into(),
                     ],
+                }),
+            }),
+            ab: Some(crate::ab::AbReport {
+                active: Some("B".into()),
+                safes: true,
+                a: Some(crate::ab::SlotReport {
+                    name: "Rivers".into(),
+                    path: Some("/Users/x/Scenes/rivers-reaper.scn".into()),
+                    source: "file".into(),
+                    unknown_lines: 0,
+                }),
+                b: Some(crate::ab::SlotReport {
+                    name: "Mix B".into(),
+                    path: None,
+                    source: "live".into(),
+                    unknown_lines: 0,
                 }),
             }),
         };

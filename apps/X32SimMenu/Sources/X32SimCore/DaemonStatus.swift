@@ -21,6 +21,8 @@ public struct DaemonStatus: Codable, Equatable, Sendable {
     public var show: ShowReport?
     /// MIDI port and DAW remote (X057; absent with `--no-midi` and from older daemons).
     public var midi: MidiReport?
+    /// A/B scene compare (X052; absent from older daemons).
+    public var ab: ABReport?
 
     /// Decode the JSON document the daemon writes.
     public static func decode(_ data: Data) throws -> DaemonStatus {
