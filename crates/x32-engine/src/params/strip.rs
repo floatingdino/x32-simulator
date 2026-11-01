@@ -301,12 +301,12 @@ impl ModelSlot {
     ) -> Self {
         let mut index = [BYPASS; MAX_MODELS];
         let mut instances: Vec<Box<dyn RtModel>> = Vec::new();
-        for m in 0..n_models.min(MAX_MODELS) {
+        for (m, ix) in index.iter_mut().enumerate().take(n_models) {
             if instances.len() >= MAX_INSTANCES {
                 break;
             }
             if let Some(inst) = factory(m as u16) {
-                index[m] = instances.len() as u8;
+                *ix = instances.len() as u8;
                 instances.push(inst);
             }
         }
