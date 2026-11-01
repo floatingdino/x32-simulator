@@ -87,9 +87,13 @@ fn run(m: &mut dyn FxModel, l: &mut [f32], r: &mut [f32]) {
     }
 }
 
-/// Output for `(xl, xr)` from a clean state.
+/// Output for `(xl, xr)` from a clean state, after a silent pre-roll that completes the input
+/// fade-in after the reset ([`combo::INPUT_ONSET_S`]; every model under test gets the same).
 fn render(m: &mut dyn FxModel, xl: &[f32], xr: &[f32]) -> (Vec<f32>, Vec<f32>) {
     m.reset();
+    let pre = 2 * (combo::INPUT_ONSET_S * FS) as usize;
+    let (mut a, mut b) = (vec![0.0f32; pre], vec![0.0f32; pre]);
+    run(m, &mut a, &mut b);
     let (mut l, mut r) = (xl.to_vec(), xr.to_vec());
     run(m, &mut l, &mut r);
     (l, r)
@@ -783,5 +787,30 @@ fn rack_switch_between_a_reverb_and_a_combo_starts_clean() {
             "{to} must start from silence: {}",
             peak(&y[30 * BLOCK..])
         );
+    }
+}
+
+#[test]
+fn a_reset_onto_a_running_signal_echoes_no_step() {
+    // a type switch starts the model on a running signal (here a 100 Hz sine at its peak): the
+    // echo, 500 ms later, must not repeat that step (the input fades in after a reset)
+    let t = ms(500.0);
+    let sig: Vec<f32> = (0..2 * t)
+        .map(|i| 0.25 * (2.0 * std::f32::consts::PI * 100.0 * i as f32 / FS as f32).cos())
+        .collect();
+    for kind in [Kind::DelayReverb, Kind::DelayChorus, Kind::DelayFlanger] {
+        let mut m = delay_only(kind, 500.0, 6.0, 0.0, 20_000.0);
+        m.reset();
+        let (mut l, mut r) = (sig.clone(), sig.clone());
+        run(&mut m, &mut l, &mut r);
+        let step = (t - 4..t + 8)
+            .map(|i| (l[i] - l[i - 1]).abs())
+            .fold(0f32, f32::max);
+        let slope = 0.25 * 2.0 * std::f32::consts::PI * 100.0 / FS as f32;
+        assert!(
+            step <= 2.0 * slope,
+            "{kind:?}: echo step {step} (sine slope {slope})"
+        );
+        assert!(peak(&l[t + ms(20.0)..]) > 0.2, "{kind:?}: echo");
     }
 }
