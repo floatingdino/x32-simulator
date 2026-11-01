@@ -43,4 +43,4 @@
 | X041h | agent-X041h | task/X041h | 2026-11-01 | in_progress |
 | X041j | agent-X041j | task/X041j | 2026-11-01 | in_progress |
 | X041b | agent-X041b | task/X041b | 2026-11-01 | in_progress |
-| X041d | agent-X041d | task/X041d | 2026-11-01 | in_progress |
+| X041d | agent-X041d | task/X041d | 2026-11-01 | done (merged) |

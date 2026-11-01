@@ -7,12 +7,16 @@
 
 use crate::fx::ModelEntry;
 
+pub mod delay; // X041d (family F4: DLY, 3TAP, 4TAP)
 pub mod geq; // X040 reference (family F1: X041a)
 
 /// Every implemented FX type (see the module docs). One line per model.
 pub static MODELS: &[ModelEntry] = &[
-    geq::GEQ,  // X040
-    geq::GEQ2, // X040
-    geq::TEQ,  // X041a
-    geq::TEQ2, // X041a
+    geq::GEQ,         // X040
+    geq::GEQ2,        // X040
+    geq::TEQ,         // X041a
+    geq::TEQ2,        // X041a
+    delay::DLY,       // X041d
+    delay::THREE_TAP, // X041d
+    delay::FOUR_TAP,  // X041d
 ];
