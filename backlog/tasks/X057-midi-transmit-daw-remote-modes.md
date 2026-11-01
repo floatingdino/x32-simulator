@@ -2,10 +2,10 @@
 id: X057
 title: MIDI transmit + DAW remote modes (Mackie/HUI/CC)
 stage: S5
-status: todo
-owner: -
+status: in_progress
+owner: agent-X057
 depends: [X055]
-branch: -
+branch: task/X057
 ---
 
 ## Goal
@@ -20,3 +20,4 @@ Control, HUI, raw CC per /-prefs/remote), `--no-midi` flag and a `midi` block in
 
 ## Log
 - 2026-11-01 coordinator: created from X055 follow-ups.
+- 2026-11-01 agent-X057: started in worktree .claude/worktrees/x057. Plan: midi/ module split (mod, feedback TX, daw remote surface, coremidi FFI with a virtual source), recall observer in ShowLibrary, --no-midi, status.json midi block, control command midi-remote.
