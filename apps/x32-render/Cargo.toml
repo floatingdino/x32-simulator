@@ -14,8 +14,13 @@ path = "src/lib.rs"
 name = "x32-render"
 path = "src/main.rs"
 
+[[bin]]
+name = "x32-verify"
+path = "src/bin/x32-verify.rs"
+
 [dependencies]
 serde_json.workspace = true
+x32-blocks = { path = "../../crates/x32-blocks" }
 x32-dsp = { path = "../../crates/x32-dsp" }
 x32-engine = { path = "../../crates/x32-engine" }
 x32-hostio = { path = "../../crates/x32-hostio" }
