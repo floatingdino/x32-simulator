@@ -29,7 +29,7 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   `tests/{vectors,rivers,roundtrip,zero_alloc}.rs`, `tests/data/fmt_vectors.txt` (90 KB),
   `benches/lookup.rs`, `tools/schema-extract/gen_vectors.py`, Makefile (`make bench` runs x32-model).
   Design:
-  - `build.rs` (build-dep serde_json) reads data/schema/x32.json and emits static tables: 129 deduplicated
+  - `build.rs` (build-dep serde_json) reads data/schema/x32.json and emits static tables: 300 deduplicated
     `FieldDef`s (node fields + FX params; 0 = `FxPar` placeholder, 1 = `Unused`), 222 patterns, 61 `FxType`s,
     per-slot-group type lists. `Schema::get()` (OnceLock, ~70 us incl. store) expands to 3,442 nodes in console
     tree order (children by first appearance, numeric siblings numerically; equals Rivers.scn order exactly),
@@ -53,7 +53,7 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   `cargo bench -p x32-model`; regenerate vectors: `python3 -I tools/schema-extract/gen_vectors.py >
   crates/x32-model/tests/data/fmt_vectors.txt`.
   Results: `make check` passes (~28 s total incl. build). Oracle: all 128 distinct float definitions x every
-  step (41,593 steps) give identical text, value bits and OSC float bits to x32fmt.py (FNV hashes) + 2,700
+  step (41,593 steps) give identical text, value bits and OSC float bits to x32fmt.py (FNV hashes) + 2,729
   explicit samples; every schema float def is covered. Rivers.scn: all 2,123 body lines apply and re-format
   byte-identically, and writing all in-scene nodes in tree order reproduces the 2,117-line body exactly.
   Round trips (value->OSC float->value, text->value->text): every param (FX params under all 380 slot/type
