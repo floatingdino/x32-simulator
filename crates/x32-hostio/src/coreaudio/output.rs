@@ -46,7 +46,6 @@ struct IoCtx {
     /// For each bridge channel: (buffer index, channel offset in buffer, buffer channel count).
     map: Vec<(usize, usize, usize)>,
     expected_buffers: usize,
-    timebase: (u32, u32),
 }
 
 /// Currently open device.
@@ -322,6 +321,8 @@ impl Supervisor {
             })?);
         }
 
+        // Initialise the host-clock timebase off the IO thread (`io_now_ns` reads it).
+        let _ = device::host_time_ns();
         let mut consumer = self.consumer.take().expect("consumer present while closed");
         consumer.configure(info.sample_rate, info.buffer_frames.max(1) as usize);
         // Output side of the end-to-end latency: device latency + safety offset + one buffer.
@@ -334,7 +335,6 @@ impl Supervisor {
             consumer,
             map,
             expected_buffers: layout.len(),
-            timebase: timebase(),
         }));
         let mut proc_id: AudioDeviceIOProcID = None;
         // SAFETY: `ctx` stays valid until the IO proc is destroyed in `close`.
@@ -398,19 +398,22 @@ impl Supervisor {
     }
 }
 
-fn timebase() -> (u32, u32) {
-    // Derive from the ns conversion helper: ns(1e9 ticks) / 1e9 as a ratio.
-    let ns = device::host_ticks_to_ns(1_000_000_000);
-    // Reduce ns/1e9 to a small fraction (exact for the 1/1 and 125/3 timebases).
-    let g = gcd(ns, 1_000_000_000);
-    ((ns / g) as u32, (1_000_000_000 / g) as u32)
-}
-
-fn gcd(a: u64, b: u64) -> u64 {
-    if b == 0 {
-        a
-    } else {
-        gcd(b, a % b)
+/// The IO cycle's host time in ns, on the same clock as [`crate::host_time_ns`] (the
+/// producers' burst stamps), or 0 if the HAL gave none. RT-safe (the timebase is cached).
+///
+/// X066: this used a `(u32, u32)` reduction of ns per 1e9 ticks, which overflowed for the
+/// Apple-silicon timebase 125/3 (20833333333 / 500000000): `now` came out 5.7x too small, the
+/// bridge saw every producer stamp far in its future and mis-timed its whole loop.
+///
+/// # Safety
+/// `now` is null or points to a valid `AudioTimeStamp`.
+unsafe fn io_now_ns(now: *const AudioTimeStamp) -> u64 {
+    // SAFETY: caller contract.
+    match unsafe { now.as_ref() } {
+        Some(t) if t.mFlags & kAudioTimeStampHostTimeValid != 0 => {
+            device::host_ticks_to_ns(t.mHostTime)
+        }
+        _ => 0,
     }
 }
 
@@ -444,12 +447,7 @@ unsafe extern "C" fn io_proc(
         if frames == usize::MAX || frames == 0 || nbuf < ctx.expected_buffers {
             return 0;
         }
-        let now_ns = if !now.is_null() && (*now).mFlags & kAudioTimeStampHostTimeValid != 0 {
-            let (n, d) = ctx.timebase;
-            ((*now).mHostTime as u128 * n as u128 / d as u128) as u64
-        } else {
-            0
-        };
+        let now_ns = io_now_ns(now);
         let map = &ctx.map;
         ctx.consumer.render(frames, now_ns, |i, samples| {
             for (s, &(b, off, stride)) in samples.iter().zip(map.iter()) {
@@ -467,6 +465,23 @@ unsafe extern "C" fn io_proc(
 mod tests {
     use super::*;
     use crate::bridge::{bridge, BridgeConfig, BridgeState};
+
+    /// X066 regression: the IO proc's host time is on the producers' clock (it was 5.7x too
+    /// small on Apple silicon, where the timebase is 125/3).
+    #[test]
+    fn io_now_is_on_the_producer_clock() {
+        // SAFETY: trivial FFI.
+        let ticks = unsafe { mach_absolute_time() };
+        let mut ts: AudioTimeStamp = unsafe { std::mem::zeroed() };
+        ts.mHostTime = ticks;
+        ts.mFlags = kAudioTimeStampHostTimeValid;
+        let now = crate::host_time_ns();
+        // SAFETY: valid timestamp / null.
+        let (io, none) = unsafe { (io_now_ns(&ts), io_now_ns(std::ptr::null())) };
+        assert_eq!(none, 0);
+        assert!(io <= now && now - io < 50_000_000, "io {io} vs host {now}");
+        assert_eq!(io, device::host_ticks_to_ns(ticks));
+    }
 
     /// Live device check (X022): opens the device named by `X32_HOSTIO_LIVE_DEVICE` (a name,
     /// UID or `default`) and runs the full bridge on **silence** for 1.5 s. Skipped without the
