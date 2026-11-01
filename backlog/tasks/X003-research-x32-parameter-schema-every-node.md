@@ -2,7 +2,7 @@
 id: X003
 title: Research: X32 parameter schema (every node)
 stage: S0
-status: review
+status: done
 owner: agent-X003
 depends: []
 branch: task/X003
@@ -41,3 +41,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   Proposed follow-ups: (1) extract power-on defaults by emulating the app's init scene load; (2) emulate
   Cfileio::saveNode2File / show saver to pin .shw/.snp/.chn/.efx/.rou headers; (3) `--allow-short` validator mode
   for #2.0/#2.1 presets; (4) x32-model codegen from x32.json reusing x32fmt.py as test oracle.
+- 2026-11-01 coordinator: merged; validator passes on main. Follow-ups queued as X016 (defaults + file headers) and X010 note.
