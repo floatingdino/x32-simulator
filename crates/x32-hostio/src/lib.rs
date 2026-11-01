@@ -2,7 +2,7 @@
 //! absorbing the clock drift between the virtual "X32 Simulator" device and the hardware.
 //!
 //! Forked from wing-simulator wing-hostio @ 957b406; X022 replaced the Wing tap set with the
-//! X32 outputs and added [`router`].
+//! X32 outputs and added [`router`](mod@router).
 //!
 //! ```text
 //!  engine thread (virtual-device clock)          HAL IO thread (hardware clock)
@@ -17,11 +17,11 @@
 //! * [`resampler`]: variable-ratio polyphase windowed-sinc resampler, RT-safe.
 //! * [`control`]: drift controller (ring fill -> ratio): frequency-locked drift estimate plus a
 //!   bounded, deadbanded phase correction; clamped and slew-limited.
-//! * [`bridge`]: ring + resampler + controller + lock-free [`BridgeStats`]; portable and
+//! * [`bridge`](mod@bridge): ring + resampler + controller + lock-free [`BridgeStats`]; portable and
 //!   tested with simulated drifting clocks (`tests/drift.rs`).
 //! * [`config`]: route mapping from X32 output taps (`card/31-32 -> "default" 1/2`, `local/n`,
 //!   `aux/n`, `aes50a/n`, `aes50b/n`, `p16/n`, `cr`, `phones`) to device channels, TOML parsing.
-//! * [`router`]: tap -> engine port resolution and the RT-side feeding of every bridge, with
+//! * [`router`](mod@router): tap -> engine port resolution and the RT-side feeding of every bridge, with
 //!   lock-free, allocation-free (RT side) hot reconfiguration.
 //! * [`coreaudio`] (macOS): device enumeration and [`coreaudio::HostOutput`], a HAL IO-proc
 //!   client with automatic reconnect and sample-rate / buffer-size change handling.
