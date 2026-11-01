@@ -39,7 +39,7 @@
 //! system default output) applies (`--no-hostio` forces off). Routes can be changed while running (`reload-hostio`), without
 //! restarting the audio session.
 //!
-//! One console ([`console_host`], X025): a single parameter store (power-on state, then
+//! One console ([`x32_sim::console_host`], X025): a single parameter store (power-on state, then
 //! `--scene`) feeds the OSC server and every audio session's console; routing changes (scene
 //! loads, `/config/...` from X32-Edit) are resolved and published to the RT routers at once.
 //! Virtual soundcheck is on by default (`--no-virtual-soundcheck`, control command
@@ -65,7 +65,8 @@
 
 mod ab;
 mod audio;
-mod console_host;
+#[cfg(test)]
+mod console_host_tests;
 mod control;
 mod hostio;
 mod library;
@@ -86,10 +87,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use audio::{AudioOptions, DriverService, DummyService};
-use console_host::ConsoleHost;
 use control::{Command, ControlServer, DaemonStatus, Request};
 use hostio::{HostIo, HostIoSetting};
 use osc::OscOptions;
+use x32_sim::console_host::ConsoleHost;
 
 fn version_line() -> String {
     format!("x32-sim {}", env!("CARGO_PKG_VERSION"))
