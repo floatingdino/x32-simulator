@@ -543,6 +543,9 @@ fn keyfilter(out: &mut Out) {
     );
 }
 
+/// Per band type: worst 96 kHz deviation, worst 48 kHz deviation, curves.
+type TypeWorst = ((f64, String), (f64, String), usize);
+
 fn new_eq(kind: EqKind, fs: f64, d: Discretisation) -> Eq {
     let mut eq = Eq::new(kind);
     eq.prepare(fs);
@@ -571,8 +574,7 @@ fn eq(out: &mut Out, mode: Mode) {
     ] {
         let j = load(file);
         let curves = j["curves"].as_array().unwrap();
-        let mut by_type: std::collections::BTreeMap<String, ((f64, String), (f64, String), usize)> =
-            Default::default();
+        let mut by_type: std::collections::BTreeMap<String, TypeWorst> = Default::default();
         for c in curves.iter().step_by(mode.thin) {
             let ty_key = c["type"].as_str().unwrap();
             let ty = BandType::from_key(ty_key).unwrap();
@@ -722,7 +724,7 @@ fn eq(out: &mut Out, mode: Mode) {
 /// Gain trace (dB, per `hop` samples) of a mono process closure fed `x`.
 fn gain_trace(x: &[f32], mut process: impl FnMut(&mut [f32]) -> f64, hop: usize) -> Vec<f64> {
     let mut buf = x.to_vec();
-    buf.chunks_mut(hop).map(|c| process(c)).collect()
+    buf.chunks_mut(hop).map(&mut process).collect()
 }
 
 /// Level-step stimulus: 1 kHz at `lo` dBFS (0.5 s), `hi` (1 s), `lo` (1.5 s). Returns the signal
