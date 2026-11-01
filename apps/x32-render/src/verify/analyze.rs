@@ -59,7 +59,7 @@ pub fn power_spectrum(x: &[f32], n: usize) -> Vec<f64> {
     b[..=n / 2].iter().map(|c| c.0 * c.0 + c.1 * c.1).collect()
 }
 
-/// Position of `needle` in `hay` (lag `k` maximising sum hay[n+k] needle[n]) and a normalised score in 0..1.
+/// Position of `needle` in `hay` (lag `k` maximising `sum hay[n+k] needle[n]`) and a normalised score in 0..1.
 /// The lag search covers `0..=hay.len() - needle.len()`.
 pub fn locate(hay: &[f32], needle: &[f32]) -> Option<(usize, f64)> {
     if hay.len() < needle.len() || needle.is_empty() {
