@@ -1,0 +1,132 @@
+#4.0# "Unity" "card in N -> ch N -> card out N (PRE), X024" %000000000 1
+/config/routing PLAY
+/config/routing/PLAY CARD1-8 CARD9-16 CARD17-24 CARD25-32 AUX1-4
+/config/routing/CARD OUT1-8 OUT9-16 P161-8 P169-16
+/ch/01/config "Card 1" 1 RD 1
+/ch/01/mix/on ON
+/ch/01/mix/fader 0
+/ch/02/config "Card 2" 1 RD 2
+/ch/02/mix/on ON
+/ch/02/mix/fader 0
+/ch/03/config "Card 3" 1 RD 3
+/ch/03/mix/on ON
+/ch/03/mix/fader 0
+/ch/04/config "Card 4" 1 RD 4
+/ch/04/mix/on ON
+/ch/04/mix/fader 0
+/ch/05/config "Card 5" 1 RD 5
+/ch/05/mix/on ON
+/ch/05/mix/fader 0
+/ch/06/config "Card 6" 1 RD 6
+/ch/06/mix/on ON
+/ch/06/mix/fader 0
+/ch/07/config "Card 7" 1 RD 7
+/ch/07/mix/on ON
+/ch/07/mix/fader 0
+/ch/08/config "Card 8" 1 RD 8
+/ch/08/mix/on ON
+/ch/08/mix/fader 0
+/ch/09/config "Card 9" 1 RD 9
+/ch/09/mix/on ON
+/ch/09/mix/fader 0
+/ch/10/config "Card 10" 1 RD 10
+/ch/10/mix/on ON
+/ch/10/mix/fader 0
+/ch/11/config "Card 11" 1 RD 11
+/ch/11/mix/on ON
+/ch/11/mix/fader 0
+/ch/12/config "Card 12" 1 RD 12
+/ch/12/mix/on ON
+/ch/12/mix/fader 0
+/ch/13/config "Card 13" 1 RD 13
+/ch/13/mix/on ON
+/ch/13/mix/fader 0
+/ch/14/config "Card 14" 1 RD 14
+/ch/14/mix/on ON
+/ch/14/mix/fader 0
+/ch/15/config "Card 15" 1 RD 15
+/ch/15/mix/on ON
+/ch/15/mix/fader 0
+/ch/16/config "Card 16" 1 RD 16
+/ch/16/mix/on ON
+/ch/16/mix/fader 0
+/ch/17/config "Card 17" 1 RD 17
+/ch/17/mix/on ON
+/ch/17/mix/fader 0
+/ch/18/config "Card 18" 1 RD 18
+/ch/18/mix/on ON
+/ch/18/mix/fader 0
+/ch/19/config "Card 19" 1 RD 19
+/ch/19/mix/on ON
+/ch/19/mix/fader 0
+/ch/20/config "Card 20" 1 RD 20
+/ch/20/mix/on ON
+/ch/20/mix/fader 0
+/ch/21/config "Card 21" 1 RD 21
+/ch/21/mix/on ON
+/ch/21/mix/fader 0
+/ch/22/config "Card 22" 1 RD 22
+/ch/22/mix/on ON
+/ch/22/mix/fader 0
+/ch/23/config "Card 23" 1 RD 23
+/ch/23/mix/on ON
+/ch/23/mix/fader 0
+/ch/24/config "Card 24" 1 RD 24
+/ch/24/mix/on ON
+/ch/24/mix/fader 0
+/ch/25/config "Card 25" 1 RD 25
+/ch/25/mix/on ON
+/ch/25/mix/fader 0
+/ch/26/config "Card 26" 1 RD 26
+/ch/26/mix/on ON
+/ch/26/mix/fader 0
+/ch/27/config "Card 27" 1 RD 27
+/ch/27/mix/on ON
+/ch/27/mix/fader 0
+/ch/28/config "Card 28" 1 RD 28
+/ch/28/mix/on ON
+/ch/28/mix/fader 0
+/ch/29/config "Card 29" 1 RD 29
+/ch/29/mix/on ON
+/ch/29/mix/fader 0
+/ch/30/config "Card 30" 1 RD 30
+/ch/30/mix/on ON
+/ch/30/mix/fader 0
+/ch/31/config "Card 31" 1 RD 31
+/ch/31/mix/on ON
+/ch/31/mix/fader 0
+/ch/32/config "Card 32" 1 RD 32
+/ch/32/mix/on ON
+/ch/32/mix/fader 0
+/outputs/main/01 26 PRE OFF
+/outputs/main/02 27 PRE OFF
+/outputs/main/03 28 PRE OFF
+/outputs/main/04 29 PRE OFF
+/outputs/main/05 30 PRE OFF
+/outputs/main/06 31 PRE OFF
+/outputs/main/07 32 PRE OFF
+/outputs/main/08 33 PRE OFF
+/outputs/main/09 34 PRE OFF
+/outputs/main/10 35 PRE OFF
+/outputs/main/11 36 PRE OFF
+/outputs/main/12 37 PRE OFF
+/outputs/main/13 38 PRE OFF
+/outputs/main/14 39 PRE OFF
+/outputs/main/15 40 PRE OFF
+/outputs/main/16 41 PRE OFF
+/outputs/p16/01 42 PRE OFF
+/outputs/p16/02 43 PRE OFF
+/outputs/p16/03 44 PRE OFF
+/outputs/p16/04 45 PRE OFF
+/outputs/p16/05 46 PRE OFF
+/outputs/p16/06 47 PRE OFF
+/outputs/p16/07 48 PRE OFF
+/outputs/p16/08 49 PRE OFF
+/outputs/p16/09 50 PRE OFF
+/outputs/p16/10 51 PRE OFF
+/outputs/p16/11 52 PRE OFF
+/outputs/p16/12 53 PRE OFF
+/outputs/p16/13 54 PRE OFF
+/outputs/p16/14 55 PRE OFF
+/outputs/p16/15 56 PRE OFF
+/outputs/p16/16 57 PRE OFF

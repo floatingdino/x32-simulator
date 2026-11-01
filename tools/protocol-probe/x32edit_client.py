@@ -10,6 +10,8 @@ Checks:
   hidden/prefs blob carries 15 values, hidden/solo 80 values
   meters/0,16,5,2,6 blobs have the documented float counts
   --sync N: sends N '/node ,s <path>' requests stop-and-wait (like Mixer -> PC sync) and checks each reply prefix
+  --nodes FILE: full Mixer -> PC sync of every node path in FILE (one per line, no leading '/'), stop-and-wait with
+    X32-Edit's 500 ms re-send; --dump FILE writes each reply text (one per line) for the caller to compare
 """
 import argparse
 import os
@@ -40,6 +42,8 @@ def main():
     p.add_argument("--port", type=int, default=10023)
     p.add_argument("--seconds", type=float, default=6)
     p.add_argument("--sync", type=int, default=len(SYNC_NODES))
+    p.add_argument("--nodes", help="file of node paths for a full Mixer -> PC sync (replaces the built-in list)")
+    p.add_argument("--dump", help="write the /node reply texts here")
     a = p.parse_args()
     dst = (a.host, a.port)
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -77,14 +81,32 @@ def main():
         ab = (3, 0) if i == 5 else (0, 0)
         s.sendto(osc_msg("/batchsubscribe", "ssiii", f"meters/{i}", f"/meters/{i}", ab[0], ab[1], 1), dst)
 
-    # Mixer -> PC sync: stop-and-wait /node
-    for path in SYNC_NODES[:a.sync]:
-        s.sendto(osc_msg("/node", "s", path), dst)
-        m = rx_until(lambda m, p=path: m[0] == "node" and m[2][0].startswith("/" + p), 1.0)
+    # Mixer -> PC sync: stop-and-wait /node; X32-Edit re-sends the same request every 500 ms until a reply whose text
+    # starts with "/<path>" arrives (protocol.md 5.3)
+    if a.nodes:
+        with open(a.nodes) as f:
+            nodes = [l.strip() for l in f if l.strip()]
+    else:
+        nodes = SYNC_NODES[:a.sync]
+    replies, retries, t0 = [], 0, time.time()
+    for path in nodes:
+        m = None
+        for attempt in range(6):
+            s.sendto(osc_msg("/node", "s", path), dst)
+            m = rx_until(lambda m, p=path: m[0] == "node" and m[1] == "s" and m[2][0].startswith("/" + p), 0.5)
+            if m:
+                break
+            retries += 1
         if not m:
-            fails.append(f"/node {path}: no matching reply ({m})")
-        else:
+            fails.append(f"/node {path}: no matching reply after 6 tries")
+            continue
+        replies.append(m[2][0])
+        if not a.nodes:
             print(f"node {m[2][0].rstrip()[:100]}")
+    print(f"sync: {len(replies)}/{len(nodes)} nodes answered, {retries} re-sends, {time.time() - t0:.2f} s")
+    if a.dump:
+        with open(a.dump, "w") as f:
+            f.writelines(r if r.endswith("\n") else r + "\n" for r in replies)
 
     seen = {}
     end = time.time() + a.seconds
