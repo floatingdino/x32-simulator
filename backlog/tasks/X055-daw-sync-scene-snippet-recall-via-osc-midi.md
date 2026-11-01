@@ -2,10 +2,10 @@
 id: X055
 title: DAW sync: scene/snippet recall via OSC/MIDI
 stage: S5
-status: todo
-owner: -
+status: in_progress
+owner: agent-X055
 depends: [X015]
-branch: -
+branch: task/X055
 ---
 
 ## Goal
@@ -20,3 +20,6 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 
 ## Log
 - 2026-11-01 coordinator: created.
+- 2026-11-01 agent-X055: started in worktree .claude/worktrees/x055 (branch task/X055). Plan: research X32 MIDI
+  implementation (docs/research/midi.md), apps/x32-sim/src/midi.rs (parser, /-prefs/remote/ioenable gating, mapping
+  to the X015 library recall + CC fader/mute/pan), CoreMIDI virtual destination on macOS, docs/user/daw-sync.md.
