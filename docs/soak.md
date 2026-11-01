@@ -145,6 +145,24 @@ warm-up and not counted; X067 fixed them (quiet attach, heartbeat only once the 
 epoch): runs now show 0 from the first sample. Worst-case scene
 cycles p50 ~74-82 µs, Rivers ~45 µs (adaptive workers drop to 1), in line with docs/perf.md.
 
+### 20-minute run with the host bridge and IO restarts (X067, 2026-11-02): **PASS**
+
+`SOAK_LABEL=2026-11-02-20min-bridge tools/soak/soak.sh 20`. Raw data:
+`docs/soak/2026-11-02-20min-bridge.csv`, `docs/soak/2026-11-02-20min-bridge-summary.md`. As above plus
+the bridge (`cr`, card out 31/32 on two simulated devices, 256 frames, +40 ppm) and a driver IO
+restart every 4 min alternating 512 / 64 frames; 120 s warm-up.
+
+| metric | result |
+|---|---|
+| engine cycles | 898,509 of 1333 µs: p50 74 / p99 98 (7.4 %) / p99.9 106 / max 213 µs; 0 over the period |
+| xruns | 0 driver underruns, 0 daemon overruns, 0 loopback cycles, **from the first sample** (start-up underruns fixed) and across 5 IO restarts |
+| host bridge | both bridges Running in all 116 settled samples; 0 underruns, 0 clock skews, 0 resyncs; drift estimate -40.1 ppm (device +40 ppm, expected -40.0); largest correction 50.3 ppm; latency 16.9-17.1 ms at both driver buffer sizes |
+| memory | RSS 60.5 -> 58.2 MB (-3.9 %), max 65.8 MB |
+| fds / threads | floor 6 -> 6 (max 11) / 23 -> 23 (max 26; the 2 simulated device threads) |
+| margin | 128 frames beyond one IO buffer throughout, at 512 and at 64 |
+| OSC / meters | 1,203 probes p99 0.33 ms, 0 lost; meter gap max 119 ms |
+| load | 60,500 OSC sets, 4 scene loads, 27 A/B toggles, 121 FX switches, 2 recordings, 0 control errors |
+
 ### Full 8 h run (2026-11-01 23:07 - 2026-11-02 07:08): **PASS**
 
 `SOAK_LABEL=2026-11-01-8h tools/soak/soak.sh 480 --quiet`. Raw data: `docs/soak/2026-11-01-8h.csv`
