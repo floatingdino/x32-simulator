@@ -3,9 +3,9 @@
 
 use crate::strip::tap;
 use crate::topology::{
-    Source, StripRef, Topology, AUX_INS, BUSES, CARD_CHANNELS, CHANNELS, EXT_AUX_IN, EXT_BUS_FEEDBACK,
-    EXT_CARD_IN, EXT_FX_RETURN, LOCAL_OUTS, NUM_OUTPUTS, OUT_AES, OUT_AES50A, OUT_AES50B, OUT_AUX,
-    OUT_CARD, OUT_LOCAL, OUT_P16, OUT_REC,
+    Source, StripRef, Topology, AUX_INS, BUSES, CARD_CHANNELS, CHANNELS, EXT_AUX_IN,
+    EXT_BUS_FEEDBACK, EXT_CARD_IN, EXT_FX_RETURN, LOCAL_OUTS, NUM_OUTPUTS, OUT_AES, OUT_AES50A,
+    OUT_AES50B, OUT_AUX, OUT_CARD, OUT_LOCAL, OUT_P16, OUT_REC,
 };
 
 use super::addr::{
@@ -187,7 +187,10 @@ pub struct Route {
 
 impl Route {
     /// Silence.
-    pub const OFF: Route = Route { src: NONE, gain: 0.0 };
+    pub const OFF: Route = Route {
+        src: NONE,
+        gain: 0.0,
+    };
 }
 
 /// The resolved routing the RT nodes run: per input strip the external it reads, per physical
@@ -274,7 +277,10 @@ impl RoutingTable {
 
     /// External read by input strip `i`, if any.
     pub fn input(&self, i: usize) -> Option<usize> {
-        self.inputs.get(i).filter(|&&x| x != NONE).map(|&x| x as usize)
+        self.inputs
+            .get(i)
+            .filter(|&&x| x != NONE)
+            .map(|&x| x as usize)
     }
 }
 
@@ -332,3 +338,37 @@ impl Resolver<'_> {
 
 /// `LOCAL_AUX_INS` is part of the external layout contract (aux externals 0..6 = jacks).
 const _: () = assert!(LOCAL_AUX_INS + 2 == AUX_INS && BUSES == 16);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::topology::{self, Placeholders, EXT_AES50A_IN, EXT_LOCAL_IN};
+
+    #[test]
+    fn default_config_is_silent_and_sources_resolve() {
+        let (_, topo) = topology::build(16, 48_000.0, &mut Placeholders).unwrap();
+        // all-zero store: every source OFF, every /outputs src OFF
+        let t = RoutingTable::resolve(&RoutingConfig::default(), &topo);
+        assert!(t.inputs.iter().all(|&x| x == NONE));
+        // card / AES50 blocks at index 0 = AN1-8: local inputs patched straight through
+        assert_eq!(
+            t.outputs[OUT_CARD + 3].src,
+            topo.output_source(Source::input(Phys::Local(3))).unwrap()
+        );
+        assert!(t.outputs[OUT_AUX..OUT_P16].iter().all(|r| r.src == NONE));
+
+        let mut c = RoutingConfig::default();
+        c.ch_source[0] = 1; // In01 <- AN1-8
+        c.ch_source[1] = 40; // USB R
+        c.aux_source[0] = 33; // Aux 1 <- aux block
+        c.rec.blocks[0] = 4; // A1-8
+        c.rec.aux = 1 + 2; // AN1-6
+        assert_eq!(c.strip_input(0), Some(EXT_AES50A_IN));
+        assert_eq!(c.strip_input(1), Some(Phys::Usb(1).external()));
+        assert_eq!(c.strip_input(CHANNELS), Some(EXT_LOCAL_IN));
+        c.rec.blocks[0] = 20; // UIN1-8, user in 1 = 0 (OFF)
+        assert_eq!(c.strip_input(0), None);
+        c.user_in[0] = 129; // card 1
+        assert_eq!(c.strip_input(0), Some(EXT_CARD_IN));
+    }
+}

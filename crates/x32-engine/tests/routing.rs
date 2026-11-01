@@ -63,7 +63,9 @@ fn rivers_expected_inputs(play: bool) -> Vec<Phys> {
             Phys::Aes50B(k)
         }
     };
-    let mut v: Vec<Phys> = (0..32u8).map(|k| ch(if k == 23 { 27 } else { k })).collect();
+    let mut v: Vec<Phys> = (0..32u8)
+        .map(|k| ch(if k == 23 { 27 } else { k }))
+        .collect();
     v.extend((0..6).map(Phys::AuxIn));
     v.extend([Phys::Usb(0), Phys::Usb(1)]);
     v
@@ -97,7 +99,12 @@ fn rivers_channel_sources_table() {
         let t = c.topology().clone();
         for k in 0..32 {
             let want = if k == 23 { 28.0 } else { k as f32 + 1.0 };
-            assert_eq!(c.port(Port::node(t.inputs[k], tap::IN))[0], want, "ch{}", k + 1);
+            assert_eq!(
+                c.port(Port::node(t.inputs[k], tap::IN))[0],
+                want,
+                "ch{}",
+                k + 1
+            );
         }
     }
     // REC: channels hear AES50-B (silence unless a test signal is injected).
@@ -138,16 +145,21 @@ fn rivers_outputs_table() {
         _ => StripRef::Mtx((v - 20) as u8),
     };
     let out_main = |k: usize| post(strip_of(main_src[k]));
-    let aux_src = [StripRef::Mtx(4), StripRef::Mtx(5), StripRef::Bus(12), StripRef::Bus(13)];
-    for k in 0..4 {
-        assert_eq!(o(OUT_LOCAL + k), post(aux_src[k]), "XLR {}", k + 1);
+    let aux_src = [
+        StripRef::Mtx(4),
+        StripRef::Mtx(5),
+        StripRef::Bus(12),
+        StripRef::Bus(13),
+    ];
+    for (k, &a) in aux_src.iter().enumerate() {
+        assert_eq!(o(OUT_LOCAL + k), post(a), "XLR {}", k + 1);
         assert_eq!(o(OUT_LOCAL + 4 + k), out_main(12 + k), "XLR {}", k + 5);
         assert_eq!(o(OUT_LOCAL + 8 + k), out_main(8 + k), "XLR {}", k + 9);
         assert_eq!(o(OUT_LOCAL + 12 + k), out_main(12 + k), "XLR {}", k + 13);
     }
     // aux out 1-6: /outputs/aux src 24 25 16 17 0 0
-    for k in 0..4 {
-        assert_eq!(o(OUT_AUX + k), post(aux_src[k]));
+    for (k, &a) in aux_src.iter().enumerate() {
+        assert_eq!(o(OUT_AUX + k), post(a));
     }
     assert_eq!(o(OUT_AUX + 4), None);
     // AES50-A: OUT9-16 OUT1-8 OUT1-8 OUT9-16 P161-8 P169-16
@@ -168,9 +180,19 @@ fn rivers_outputs_table() {
     let p16_ch = [25, 26, 27, 28, 1, 2, 7, 8, 9, 17, 11, 10, 15, 24, 23, 29];
     for (k, &ch) in p16_ch.iter().enumerate() {
         let (s, g) = o(OUT_P16 + k).unwrap();
-        assert_eq!(s, Source::tap(StripRef::Ch(ch - 1), tap::PRE), "P16 {}", k + 1);
+        assert_eq!(
+            s,
+            Source::tap(StripRef::Ch(ch - 1), tap::PRE),
+            "P16 {}",
+            k + 1
+        );
         let audible = ch == 23 || ch == 24;
-        assert_eq!(g, if audible { 1.0 } else { 0.0 }, "P16 {} (ch {ch})", k + 1);
+        assert_eq!(
+            g,
+            if audible { 1.0 } else { 0.0 },
+            "P16 {} (ch {ch})",
+            k + 1
+        );
     }
     // AES/EBU: main L/R POST; USB recorder: main L/R <-EQ
     for ch in 0..2u8 {
@@ -233,7 +255,9 @@ fn output_taps_mute_follow_invert_and_user_out() {
     let t = c.topology().clone();
     let tx = c.param_sender();
     tx.set(t.inputs[0], block::MIX, param::FADER, 0.5).unwrap();
-    let pos = ["IN/LC", "IN/LC+M", "<-EQ", "<-EQ+M", "EQ->", "EQ->+M", "PRE", "PRE+M", "POST"];
+    let pos = [
+        "IN/LC", "IN/LC+M", "<-EQ", "<-EQ+M", "EQ->", "EQ->+M", "PRE", "PRE+M", "POST",
+    ];
     // card 1 = 1.0: IN 1, <-EQ 2 (gate x2), EQ-> 6 (eq x3), PRE 30 (dyn x5), POST 15 (fader)
     let want = [1.0, 1.0, 2.0, 2.0, 6.0, 6.0, 30.0, 30.0, 15.0];
     let run = |c: &mut Console| {
@@ -265,7 +289,10 @@ fn output_taps_mute_follow_invert_and_user_out() {
     assert!(rc.refresh(&st));
     run(&mut c);
     let ramp = c.port(Port::node(t.output, OUT_CARD as u32 + 2)).to_vec();
-    assert!(ramp[0] < 0.0 && ramp[0] > -30.0 && ramp[63] == 0.0, "{ramp:?}");
+    assert!(
+        ramp[0] < 0.0 && ramp[0] > -30.0 && ramp[63] == 0.0,
+        "{ramp:?}"
+    );
     assert!(ramp.windows(2).all(|w| w[1] >= w[0]));
     let o = run(&mut c);
     assert_eq!(o[1..3], [30.0, 0.0]);
@@ -302,10 +329,7 @@ fn output_taps_mute_follow_invert_and_user_out() {
     let main_l_pre = c.port(Port::node(t.main, tap::stereo(tap::PRE, 0)))[63];
     assert_eq!(main_l_pre, 450.0);
     assert_eq!(o[24], main_l_pre);
-    assert_eq!(
-        c.port(Port::node(t.output, OUT_P16 as u32))[63],
-        main_l_pre
-    );
+    assert_eq!(c.port(Port::node(t.output, OUT_P16 as u32))[63], main_l_pre);
     // talkback: /config/talk source EXT -> talkback external 1
     set(&st, "/outputs/p16/02 76 POST OFF");
     set(&st, "/config/talk ON EXT");
@@ -343,7 +367,10 @@ fn bus_and_fx_return_sources_are_one_block_late() {
     let mut ch2 = Vec::new();
     let mut ch3 = Vec::new();
     for cy in 0..4 {
-        c.cycle(|ch, b| b.fill(if ch == 0 { cy as f32 } else { 0.0 }), |_, _| {});
+        c.cycle(
+            |ch, b| b.fill(if ch == 0 { cy as f32 } else { 0.0 }),
+            |_, _| {},
+        );
         ch2.push(c.port(Port::node(t.inputs[1], tap::IN))[0]);
         ch3.push(c.port(Port::node(t.inputs[2], tap::IN))[0]);
     }

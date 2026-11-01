@@ -192,9 +192,7 @@ impl Source {
     pub fn input(p: Phys) -> Self {
         match p {
             Phys::Card(k) => Source::CardIn(k),
-            Phys::AuxIn(_) | Phys::Usb(_) => {
-                Source::AuxIn((p.external() - EXT_AUX_IN) as u8)
-            }
+            Phys::AuxIn(_) | Phys::Usb(_) => Source::AuxIn((p.external() - EXT_AUX_IN) as u8),
             p => Source::Input(p),
         }
     }
@@ -596,14 +594,8 @@ mod tests {
         assert_eq!(g.level_of(t.fx[7]), 0); // insert-only: no inputs
         assert_eq!(g.level_of(t.matrices[0]), 4);
         assert_eq!(g.level_of(t.output), 5);
-        assert_eq!(
-            g.inputs_of(t.inputs[0]),
-            &[Port::node(t.input_router, 0)]
-        );
-        assert_eq!(
-            g.inputs_of(t.inputs[39]),
-            &[Port::node(t.input_router, 39)]
-        );
+        assert_eq!(g.inputs_of(t.inputs[0]), &[Port::node(t.input_router, 0)]);
+        assert_eq!(g.inputs_of(t.inputs[39]), &[Port::node(t.input_router, 39)]);
         assert_eq!(g.inputs_of(t.input_router).len(), NUM_EXTERNAL);
         let i = t.output_source(Source::input(Phys::Aes50B(47))).unwrap();
         assert_eq!(

@@ -157,7 +157,13 @@ pub fn aux_block(e: u8) -> [Sig; LOCAL_AUX_INS] {
     let g = (e - 1) / 3;
     let n = 2 * ((e - 1) % 3 + 1);
     let first = input_block([0, 4, 10, 16, 20][g as usize]);
-    std::array::from_fn(|k| if (k as u8) < n { first[k] } else { local(k as u8) })
+    std::array::from_fn(|k| {
+        if (k as u8) < n {
+            first[k]
+        } else {
+            local(k as u8)
+        }
+    })
 }
 
 /// A `/config/userrout/in` value (0..168) [I]: `OFF, local 1-32, AES50-A 1-48, AES50-B 1-48,

@@ -16,8 +16,8 @@ use crate::routing::{RoutingSender, RoutingTable};
 use crate::sched::{Engine, EngineConfig};
 use crate::stats::StatsHandle;
 use crate::topology::{
-    self, BlockFactory, Placeholders, Topology, BUSES, CARD_CHANNELS, EXT_AUX_IN,
-    EXT_BUS_FEEDBACK, EXT_CARD_IN, EXT_FX_RETURN, FX_WITH_RETURNS, OUT_CARD,
+    self, BlockFactory, Placeholders, Topology, BUSES, CARD_CHANNELS, EXT_AUX_IN, EXT_BUS_FEEDBACK,
+    EXT_CARD_IN, EXT_FX_RETURN, FX_WITH_RETURNS, OUT_CARD,
 };
 
 /// Console build options.

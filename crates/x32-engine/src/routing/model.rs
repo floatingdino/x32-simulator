@@ -104,7 +104,12 @@ impl Ids {
         v.extend(self.card.iter().chain(&self.local_out));
         v.extend(self.user_in.iter().chain(&self.user_out));
         v.extend(self.ch_source.iter().chain(&self.aux_source));
-        for o in [&self.out_main[..], &self.out_aux, &self.out_p16, &self.out_aes] {
+        for o in [
+            &self.out_main[..],
+            &self.out_aux,
+            &self.out_p16,
+            &self.out_aes,
+        ] {
             v.extend(o.iter().flatten());
         }
         v.extend(self.out_rec.iter().flatten());

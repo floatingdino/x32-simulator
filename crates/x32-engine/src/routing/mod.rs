@@ -35,7 +35,7 @@ pub mod table;
 
 pub use model::RoutingControl;
 pub use nodes::{InputRouter, OutputRouter};
-pub use table::{RoutingConfig, RoutingTable, Route, ROUTED_INPUTS};
+pub use table::{Route, RoutingConfig, RoutingTable, ROUTED_INPUTS};
 
 use crate::swap::{TableReader, TableSender};
 
