@@ -249,7 +249,9 @@ impl std::fmt::Debug for FxRack {
         f.debug_struct("FxRack")
             .field(
                 "types",
-                &(0..FX_SLOTS).map(|k| self.current_type(k)).collect::<Vec<_>>(),
+                &(0..FX_SLOTS)
+                    .map(|k| self.current_type(k))
+                    .collect::<Vec<_>>(),
             )
             .finish()
     }
@@ -461,7 +463,9 @@ impl FxRack {
                 let map = Registry::half_map(t);
                 // SAFETY: as above; the two half cells are distinct.
                 let (a, b) = unsafe { (&mut *s.half[0].get(), &mut *s.half[1].get()) };
-                if let (Some(a), Some(b)) = (a.models[t as usize].as_mut(), b.models[t as usize].as_mut()) {
+                if let (Some(a), Some(b)) =
+                    (a.models[t as usize].as_mut(), b.models[t as usize].as_mut())
+                {
                     map.load_defaults(spec, &mut **a, &mut **b);
                 }
                 ctl.dirty_half[0] |= bit;
@@ -495,7 +499,9 @@ impl FxRack {
             Topology::Dual => {
                 // SAFETY: as above; distinct cells.
                 let (a, b) = unsafe { (&mut *s.half[0].get(), &mut *s.half[1].get()) };
-                if let (Some(a), Some(b)) = (a.models[t as usize].as_mut(), b.models[t as usize].as_mut()) {
+                if let (Some(a), Some(b)) =
+                    (a.models[t as usize].as_mut(), b.models[t as usize].as_mut())
+                {
                     Registry::half_map(t).set(&mut **a, &mut **b, pos, v);
                     ctl.dirty_half[0] |= bit;
                     ctl.dirty_half[1] |= bit;
@@ -709,7 +715,9 @@ impl FxRack {
                 [Path::None; 2]
             } else {
                 match Registry::topology(t) {
-                    Topology::Dual => [0, 1].map(|h| if owned(h) { Path::Half } else { Path::None }),
+                    Topology::Dual => {
+                        [0, 1].map(|h| if owned(h) { Path::Half } else { Path::None })
+                    }
                     Topology::Stereo if owned(0) && owned(1) && o[0] != o[1] => [Path::Deferred; 2],
                     Topology::Stereo => {
                         [0, 1].map(|h| if owned(h) { Path::Stereo } else { Path::None })
@@ -912,7 +920,14 @@ impl FxRack {
 
     /// A stereo type inline: both channels (main LR) or one (a mono owner; the other side gets
     /// silence and its output is dropped).
-    fn run_stereo(&self, k: usize, t: u16, target: bool, l: Option<&mut [f32]>, r: Option<&mut [f32]>) {
+    fn run_stereo(
+        &self,
+        k: usize,
+        t: u16,
+        target: bool,
+        l: Option<&mut [f32]>,
+        r: Option<&mut [f32]>,
+    ) {
         let s = self.shared.slot(k);
         // SAFETY: the planned stereo owner is the sole accessor of the stereo cell and of the
         // half cells it owns this cycle (one owner for every claimed half on this path).
@@ -934,7 +949,11 @@ impl FxRack {
         if !any {
             return;
         }
-        let n = l.as_deref().or(r.as_deref()).map_or(0, |x| x.len()).min(st.other.len());
+        let n = l
+            .as_deref()
+            .or(r.as_deref())
+            .map_or(0, |x| x.len())
+            .min(st.other.len());
         let rta = self.rta(k);
         let (l, r) = match (l, r) {
             (Some(l), Some(r)) => (l, r),
@@ -1096,7 +1115,10 @@ impl FxRack {
         if s.mode.load(Relaxed) == SlotMode::Insert as u8 {
             // SAFETY: driver thread between cycles.
             let [a, b] = unsafe { [&mut *s.half[0].get(), &mut *s.half[1].get()] };
-            words.send(std::mem::take(&mut a.send_pk), std::mem::take(&mut b.send_pk));
+            words.send(
+                std::mem::take(&mut a.send_pk),
+                std::mem::take(&mut b.send_pk),
+            );
             words.ret(std::mem::take(&mut a.ret_pk), std::mem::take(&mut b.ret_pk));
         }
     }
@@ -1234,10 +1256,17 @@ impl InsertRack for FxInsert {
         }
     }
 
-    fn process_insert(&mut self, on: bool, sel: u16, _ctx: &ProcessCtx, audio: &mut StripAudio<'_>) {
+    fn process_insert(
+        &mut self,
+        on: bool,
+        sel: u16,
+        _ctx: &ProcessCtx,
+        audio: &mut StripAudio<'_>,
+    ) {
         if let Some((k, h)) = self.half_of(sel) {
             if self.claim.is_some_and(|(c, _)| c == k) {
-                self.rack.process_insert(self.id, self.stereo, on, k, h, audio);
+                self.rack
+                    .process_insert(self.id, self.stereo, on, k, h, audio);
             }
         }
     }

@@ -159,16 +159,33 @@ pub fn param_round_trip_model(spec: &TypeSpec, make: &dyn Fn() -> Box<dyn FxMode
     let mut m = make();
     for (k, p) in spec.params.iter().enumerate() {
         let pos = k as u16;
-        assert_eq!(m.param(pos), Some(p.default), "{} #{k} {}: default", spec.token, p.name);
+        assert_eq!(
+            m.param(pos),
+            Some(p.default),
+            "{} #{k} {}: default",
+            spec.token,
+            p.name
+        );
         for v in p.values(ROUND_TRIP_STEPS) {
             m.set_param(pos, v);
             m.commit();
-            assert_eq!(m.param(pos), Some(v), "{} #{k} {}: round trip", spec.token, p.name);
+            assert_eq!(
+                m.param(pos),
+                Some(v),
+                "{} #{k} {}: round trip",
+                spec.token,
+                p.name
+            );
         }
         m.set_param(pos, p.default);
     }
     m.commit();
-    assert_eq!(m.param(spec.len() as u16), None, "{}: unused position", spec.token);
+    assert_eq!(
+        m.param(spec.len() as u16),
+        None,
+        "{}: unused position",
+        spec.token
+    );
 }
 
 fn subnormal_free(spec: &TypeSpec, y: &[f32], what: &str) {
@@ -316,9 +333,17 @@ pub fn dual_independence_model(spec: &TypeSpec, make: &dyn Fn() -> Box<dyn FxMod
     let (_, r_only) = run(false, true, None);
     assert_eq!(r_both, r_only, "{}: A's input reaches B", spec.token);
     let (l_b_extreme, _) = run(true, true, Some(true));
-    assert_eq!(l_both, l_b_extreme, "{}: B's parameters reach A", spec.token);
+    assert_eq!(
+        l_both, l_b_extreme,
+        "{}: B's parameters reach A",
+        spec.token
+    );
     let (_, r_a_extreme) = run(true, true, Some(false));
-    assert_eq!(r_both, r_a_extreme, "{}: A's parameters reach B", spec.token);
+    assert_eq!(
+        r_both, r_a_extreme,
+        "{}: A's parameters reach B",
+        spec.token
+    );
 }
 
 /// (e) No heap allocation in any RT entry point of the model, nor in a rack type switch to and
@@ -332,9 +357,23 @@ pub fn no_alloc(t: u16) {
     let sel = 1 + 2 * slot as u16;
     let plan = [(0, other), (20, t), (60, other)];
     let n = count_allocs(|| {
-        drive(&rack, &mut ins, slot, sel, &plan, busy_value, 100, |_| 0.25, |_| {});
+        drive(
+            &rack,
+            &mut ins,
+            slot,
+            sel,
+            &plan,
+            busy_value,
+            100,
+            |_| 0.25,
+            |_| {},
+        );
     });
-    assert_eq!(n, 0, "{}: {n} allocations in a rack type switch", spec.token);
+    assert_eq!(
+        n, 0,
+        "{}: {n} allocations in a rack type switch",
+        spec.token
+    );
 }
 
 /// The model part of [`no_alloc`] on an instance from `make`.
@@ -349,10 +388,15 @@ pub fn no_alloc_model(spec: &TypeSpec, make: &dyn Fn() -> Box<dyn FxModel>) {
             }
             for (k, p) in spec.params.iter().enumerate() {
                 let (a, b) = p.range();
-                m.set_param(k as u16, p.value(a + (b - a) * (blk % 3) as i32 / 2));
+                m.set_param(k as u16, p.value(a + (b - a) * (blk % 3) / 2));
             }
             m.commit();
-            let _ = (m.param(0), m.latency(), m.max_latency(), m.gain_reduction_db());
+            let _ = (
+                m.param(0),
+                m.latency(),
+                m.max_latency(),
+                m.gain_reduction_db(),
+            );
             let mut w = [0.0f32; super::METER_WORDS];
             m.meter_words(&mut w);
             rng.fill(&mut l, 0.5);
@@ -484,9 +528,17 @@ pub fn click_free_switch(t: u16) {
     let mut y = Vec::new();
     // other until block 40, t at 40, other again at 160
     let plan = [(0, other), (40, t), (160, other)];
-    drive(&rack, &mut ins, slot, sel, &plan, busy_value, 280, sig, |b| {
-        y.extend_from_slice(b)
-    });
+    drive(
+        &rack,
+        &mut ins,
+        slot,
+        sel,
+        &plan,
+        busy_value,
+        280,
+        sig,
+        |b| y.extend_from_slice(b),
+    );
     let fade = (MIN_FADE_S * FS) as usize;
     // fade out, one service block, fade in (+ margin)
     let window = 2 * (super::rack::XFADE_S * FS) as usize + 4 * BLOCK;
@@ -511,11 +563,16 @@ pub fn click_excess(y: &[f32], at: usize, steady: usize, fade: usize, window: us
             .map(|i| (y[i] - y[i - 1]).abs())
             .fold(0.0f32, f32::max)
     };
-    let peak = |a: usize, b: usize| y[a..b.min(y.len())].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    let peak = |a: usize, b: usize| {
+        y[a..b.min(y.len())]
+            .iter()
+            .fold(0.0f32, |m, v| m.max(v.abs()))
+    };
     let end = at + window;
     let (b0, b1) = (at.saturating_sub(steady), at);
     let (a0, a1) = (end, end + steady);
-    let bound = step(b0, b1).max(step(a0, a1)) + (peak(b0, b1) + peak(a0, a1)) / fade as f32 + CLICK;
+    let bound =
+        step(b0, b1).max(step(a0, a1)) + (peak(b0, b1) + peak(a0, a1)) / fade as f32 + CLICK;
     step(at, end) - bound
 }
 
@@ -596,7 +653,11 @@ mod tests {
             self.0.load_defaults();
         }
         fn set_param(&mut self, pos: u16, v: f32) {
-            let v = if self.1 == Bug::Quantise { v.round() } else { v };
+            let v = if self.1 == Bug::Quantise {
+                v.round()
+            } else {
+                v
+            };
             self.0.set(pos, v);
         }
         fn param(&self, pos: u16) -> Option<f32> {
@@ -637,13 +698,23 @@ mod tests {
     fn checks_catch_broken_models() {
         let s = spec();
         param_round_trip_model(s, &make(Bug::None));
-        assert!(fails(|| param_round_trip_model(spec(), &make(Bug::Quantise))));
+        assert!(fails(|| param_round_trip_model(
+            spec(),
+            &make(Bug::Quantise)
+        )));
         silence_and_fuzz_model(s, &make(Bug::None));
         assert!(fails(|| silence_and_fuzz_model(spec(), &make(Bug::Dc))));
         dry_at_neutral_model(s, &make(Bug::None), &[]);
-        assert!(fails(|| dry_at_neutral_model(spec(), &make(Bug::Gain), &[])));
+        assert!(fails(|| dry_at_neutral_model(
+            spec(),
+            &make(Bug::Gain),
+            &[]
+        )));
         dual_independence_model(s, &make(Bug::None));
-        assert!(fails(|| dual_independence_model(spec(), &make(Bug::Crosstalk))));
+        assert!(fails(|| dual_independence_model(
+            spec(),
+            &make(Bug::Crosstalk)
+        )));
         // allocation counting needs the counting allocator (installed in tests/fx_harness.rs)
         assert!(cpu_us_per_block_model(&make(Bug::Alloc), 10) >= 0.0);
     }
@@ -651,7 +722,8 @@ mod tests {
     #[test]
     fn click_metric_flags_steps_not_fades() {
         let fade = 240;
-        let sine = |i: usize| 0.25 * (2.0 * std::f32::consts::PI * 100.0 * i as f32 / 48_000.0).sin();
+        let sine =
+            |i: usize| 0.25 * (2.0 * std::f32::consts::PI * 100.0 * i as f32 / 48_000.0).sin();
         let n = 20_000;
         let at = 8_000;
         // a linear crossfade between the sine and half of it: no click

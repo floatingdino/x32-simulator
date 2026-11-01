@@ -102,17 +102,31 @@ fn send_return_runs_the_slot_on_its_bus_source() {
     ] {
         r.line(l);
     }
-    r.run(30, |ch, cy| if ch == 0 { 0.1 + cy as f32 * 1e-3 } else { 0.0 });
+    r.run(
+        30,
+        |ch, cy| if ch == 0 { 0.1 + cy as f32 * 1e-3 } else { 0.0 },
+    );
     assert_eq!(r.rack.mode(0), SlotMode::Send);
     assert_eq!(r.rack.current_type(0), Some(number("GEQ")));
+    // the rack's service runs in the FX 5-8 nodes: they must stay at level 0
+    let g = r.c.engine().graph();
+    for k in 4..8 {
+        assert_eq!(g.level_of(r.c.topology().fx[k]), 0, "FX {} level", k + 1);
+    }
     let bus = r.last(StripRef::Bus(0), tap::POST);
     assert!(bus > 0.1, "bus 1 carries ch 1: {bus}");
     let fx = *r.fx_out(0, 0).last().unwrap();
-    assert!((fx / bus - db(6.0)).abs() < 1e-4, "FX 1 = bus x +6 dB: {fx} / {bus}");
+    assert!(
+        (fx / bus - db(6.0)).abs() < 1e-4,
+        "FX 1 = bus x +6 dB: {fx} / {bus}"
+    );
     assert_eq!(r.fx_out(0, 0), r.fx_out(0, 1));
     // the return strip sees this block's FX output in the next one
     let prev = fx;
-    r.run(1, |ch, cy| if ch == 0 { 0.1 + cy as f32 * 1e-3 } else { 0.0 });
+    r.run(
+        1,
+        |ch, cy| if ch == 0 { 0.1 + cy as f32 * 1e-3 } else { 0.0 },
+    );
     assert_eq!(r.last(StripRef::FxRtn(0), tap::IN), prev);
     assert_eq!(r.last(StripRef::FxRtn(1), tap::IN), prev);
     // source INS: silence in, silence out (the GEQ passes it)
@@ -145,7 +159,11 @@ fn dual_halves_insert_on_two_strips_independently() {
         let s = StripRef::Ch(ch);
         let (i, o) = (r.last(s, tap::POST_EQ), r.last(s, tap::PRE));
         assert!(i > 0.0);
-        assert!((o / i - db(g)).abs() < 1e-5, "ch {} half: {o} / {i}", ch + 1);
+        assert!(
+            (o / i - db(g)).abs() < 1e-5,
+            "ch {} half: {o} / {i}",
+            ch + 1
+        );
     }
     // the insert-only FX node outputs silence; inserts add the model latency only
     assert!(r.fx_out(4, 0).iter().all(|&v| v == 0.0));
@@ -166,10 +184,17 @@ fn dual_halves_insert_on_two_strips_independently() {
 #[test]
 fn stereo_type_on_one_mono_strip_runs_inline() {
     let mut r = rig();
-    for l in ["/fx/6 GEQ", "/fx/6/par/32 6.0", "/ch/05/insert ON POST FX6L"] {
+    for l in [
+        "/fx/6 GEQ",
+        "/fx/6/par/32 6.0",
+        "/ch/05/insert ON POST FX6L",
+    ] {
         r.line(l);
     }
-    r.run(20, |ch, cy| if ch == 4 { 0.1 + cy as f32 * 1e-3 } else { 0.0 });
+    r.run(
+        20,
+        |ch, cy| if ch == 4 { 0.1 + cy as f32 * 1e-3 } else { 0.0 },
+    );
     assert_eq!(r.rack.path(5, 0), Path::Stereo);
     assert_eq!(r.rack.path(5, 1), Path::None);
     let s = StripRef::Ch(4);
@@ -239,7 +264,11 @@ fn main_lr_owns_both_halves() {
     assert_eq!(r.rack.owner(7, 0), Some(StripRef::Main));
     assert_eq!(r.rack.owner(7, 1), Some(StripRef::Main));
     let main = r.c.topology().main;
-    let p = |t, c| *r.c.port(Port::node(main, tap::stereo(t, c))).last().unwrap();
+    let p = |t, c| {
+        *r.c.port(Port::node(main, tap::stereo(t, c)))
+            .last()
+            .unwrap()
+    };
     for (c, g) in [(0, -6.0), (1, 6.0)] {
         let (i, o) = (p(tap::POST_EQ, c), p(tap::PRE, c));
         assert!(i.abs() > 1e-3, "main {c} carries signal");
@@ -262,7 +291,11 @@ fn doubly_claimed_half_goes_to_the_lowest_insert() {
     assert_eq!(r.rack.owner(4, 0), Some(StripRef::Ch(8)));
     let (a, b) = (StripRef::Ch(8), StripRef::Ch(9));
     assert!((r.last(a, tap::PRE) / r.last(a, tap::POST_EQ) - db(6.0)).abs() < 1e-5);
-    assert_eq!(r.last(b, tap::PRE), r.last(b, tap::POST_EQ), "ch 10 passes dry");
+    assert_eq!(
+        r.last(b, tap::PRE),
+        r.last(b, tap::POST_EQ),
+        "ch 10 passes dry"
+    );
     // the owner lets go: ch 10 takes over (fading in)
     r.line("/ch/09/insert ON POST OFF");
     r.run(20, |ch, _| if ch == 8 || ch == 9 { 0.3 } else { 0.0 });
@@ -297,7 +330,10 @@ fn insert_wins_over_send_source_and_slots_5_8_reject_send_types() {
         r.rack.select(4, s.number);
     }
     assert_eq!(r.rack.rejected(4), 2);
-    assert_eq!(TypeSpec::all().iter().filter(|s| s.allowed_in(8)).count(), 34);
+    assert_eq!(
+        TypeSpec::all().iter().filter(|s| s.allowed_in(8)).count(),
+        34
+    );
 }
 
 #[test]
@@ -338,8 +374,13 @@ fn type_switch_on_a_running_insert_is_step_free() {
     }
     // the switch completed (the +12 dB level is back)
     let s = StripRef::Ch(0);
-    let g = r.tap(s, tap::PRE).iter().fold(0.0f32, |m, v| m.max(v.abs()))
-        / r.tap(s, tap::POST_EQ).iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    let g = r
+        .tap(s, tap::PRE)
+        .iter()
+        .fold(0.0f32, |m, v| m.max(v.abs()))
+        / r.tap(s, tap::POST_EQ)
+            .iter()
+            .fold(0.0f32, |m, v| m.max(v.abs()));
     assert!((g - db(12.0)).abs() < 0.05, "{g}");
 }
 

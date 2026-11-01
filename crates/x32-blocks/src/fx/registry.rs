@@ -181,7 +181,10 @@ mod tests {
                 }
             };
             assert_eq!(got, want, "{}: topology", e.token);
-            let dup = Registry::entries().iter().filter(|x| x.token == e.token).count();
+            let dup = Registry::entries()
+                .iter()
+                .filter(|x| x.token == e.token)
+                .count();
             assert_eq!(dup, 1, "{} registered once", e.token);
         }
         for d in DUAL_TYPES {

@@ -50,9 +50,30 @@ fn fx_rack_cycles_do_not_allocate() {
     }
     // the bursts: (type lines, insert lines) applied on the control side between cycles
     let types = [
-        ["/fx/1 GEQ", "/fx/2 GEQ2", "/fx/5 GEQ2", "/fx/6 GEQ", "/fx/7 LIM", "/fx/8 GEQ"],
-        ["/fx/1 HALL", "/fx/2 GEQ", "/fx/5 GEQ", "/fx/6 GEQ2", "/fx/7 GEQ", "/fx/8 FAC1M"],
-        ["/fx/1 GEQ2", "/fx/2 DLY", "/fx/5 DES2", "/fx/6 LIM", "/fx/7 GEQ2", "/fx/8 GEQ2"],
+        [
+            "/fx/1 GEQ",
+            "/fx/2 GEQ2",
+            "/fx/5 GEQ2",
+            "/fx/6 GEQ",
+            "/fx/7 LIM",
+            "/fx/8 GEQ",
+        ],
+        [
+            "/fx/1 HALL",
+            "/fx/2 GEQ",
+            "/fx/5 GEQ",
+            "/fx/6 GEQ2",
+            "/fx/7 GEQ",
+            "/fx/8 FAC1M",
+        ],
+        [
+            "/fx/1 GEQ2",
+            "/fx/2 DLY",
+            "/fx/5 DES2",
+            "/fx/6 LIM",
+            "/fx/7 GEQ2",
+            "/fx/8 GEQ2",
+        ],
     ];
     let inserts = [
         [
@@ -98,15 +119,25 @@ fn fx_rack_cycles_do_not_allocate() {
         }
         if cy % 200 == 0 {
             // cycle through the GEQ RTA sources (halves and stereo, PRE / POST)
-            let s = [src::GEQ + 8, src::GEQ + 9, src::GEQ_STEREO + 5, src::GEQ_STEREO]
-                [(sel % 4) as usize];
+            let s = [
+                src::GEQ + 8,
+                src::GEQ + 9,
+                src::GEQ_STEREO + 5,
+                src::GEQ_STEREO,
+            ][(sel % 4) as usize];
             bank.rta().request(RtaSel::new(s, sel % 2 == 1));
             sel += 1;
         }
         src_l = -src_l;
         n_allocs += count_allocs(|| {
             c.cycle(
-                |ch, b| b.fill(if ch < 8 { src_l * (ch + 1) as f32 * 0.1 } else { 0.0 }),
+                |ch, b| {
+                    b.fill(if ch < 8 {
+                        src_l * (ch + 1) as f32 * 0.1
+                    } else {
+                        0.0
+                    })
+                },
                 |_, _| {},
             );
         });

@@ -1060,7 +1060,11 @@ mod tests {
         );
         assert_eq!(sel(73), [None, None]);
         assert_eq!(sel(74 + 3), [None, None], "GEQ input: pushed by its rack");
-        assert_eq!(sel(98 + 74 + 3), [None, None], "GEQ output: pushed by its rack");
+        assert_eq!(
+            sel(98 + 74 + 3),
+            [None, None],
+            "GEQ output: pushed by its rack"
+        );
         assert_eq!(sel(98 + 90 + 2), [None, None]);
     }
 

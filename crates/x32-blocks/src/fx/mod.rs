@@ -34,8 +34,7 @@ pub use wrap::{Dual, HalfMap, MidSide, Route};
 
 /// Words an FX model may write per slot: [`x32_engine::meters::FX10_WORDS`] words of
 /// `/meters/10` followed by [`x32_engine::meters::FX14_WORDS`] of `/meters/14`.
-pub const METER_WORDS: usize =
-    x32_engine::meters::FX10_WORDS + x32_engine::meters::FX14_WORDS;
+pub const METER_WORDS: usize = x32_engine::meters::FX10_WORDS + x32_engine::meters::FX14_WORDS;
 
 /// Chunk size of the default [`FxModel::process_mono`].
 const MONO_CHUNK: usize = 64;

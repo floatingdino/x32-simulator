@@ -100,7 +100,12 @@ pub struct Dual {
 
 impl Dual {
     /// Halves `a` and `b` of type `spec`, positions routed by `map`. Loads the type defaults.
-    pub fn new(spec: &'static TypeSpec, a: Box<dyn FxModel>, b: Box<dyn FxModel>, map: HalfMap) -> Self {
+    pub fn new(
+        spec: &'static TypeSpec,
+        a: Box<dyn FxModel>,
+        b: Box<dyn FxModel>,
+        map: HalfMap,
+    ) -> Self {
         let mut d = Self {
             halves: [a, b],
             map,
@@ -143,7 +148,9 @@ impl FxModel for Dual {
         self.halves[0].latency().max(self.halves[1].latency())
     }
     fn max_latency(&self) -> usize {
-        self.halves[0].max_latency().max(self.halves[1].max_latency())
+        self.halves[0]
+            .max_latency()
+            .max(self.halves[1].max_latency())
     }
     fn gain_reduction_db(&self) -> f32 {
         self.halves[0]
@@ -201,7 +208,12 @@ pub struct MidSide {
 
 impl MidSide {
     /// Mid processor `m`, side processor `s`, positions routed by `map`. Loads the type defaults.
-    pub fn new(spec: &'static TypeSpec, m: Box<dyn FxModel>, s: Box<dyn FxModel>, map: HalfMap) -> Self {
+    pub fn new(
+        spec: &'static TypeSpec,
+        m: Box<dyn FxModel>,
+        s: Box<dyn FxModel>,
+        map: HalfMap,
+    ) -> Self {
         let mut w = Self {
             halves: [m, s],
             map,
@@ -250,7 +262,9 @@ impl FxModel for MidSide {
         self.halves[0].latency().max(self.halves[1].latency())
     }
     fn max_latency(&self) -> usize {
-        self.halves[0].max_latency().max(self.halves[1].max_latency())
+        self.halves[0]
+            .max_latency()
+            .max(self.halves[1].max_latency())
     }
     fn gain_reduction_db(&self) -> f32 {
         self.halves[0]

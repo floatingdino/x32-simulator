@@ -85,8 +85,8 @@ impl Band {
     fn set_target(&mut self, t: [f64; 5], ramp: bool) {
         self.target = t;
         if ramp {
-            for k in 0..5 {
-                self.step[k] = (t[k] - self.cur[k]) / RAMP as f64;
+            for ((st, &tk), &ck) in self.step.iter_mut().zip(&t).zip(&self.cur) {
+                *st = (tk - ck) / RAMP as f64;
             }
             self.left = RAMP;
         } else {
@@ -110,8 +110,8 @@ impl Band {
                 if left == 0 {
                     c = self.target;
                 } else {
-                    for k in 0..5 {
-                        c[k] += self.step[k];
+                    for (ck, sk) in c.iter_mut().zip(&self.step) {
+                        *ck += sk;
                     }
                 }
             }
@@ -188,7 +188,11 @@ impl Geq {
         for i in 0..BANDS {
             if dirty & (1 << i) != 0 {
                 let g = self.params.get(i as u16) as f64;
-                let t = if g == 0.0 { IDENT } else { arr(band(self.fs, i, g)) };
+                let t = if g == 0.0 {
+                    IDENT
+                } else {
+                    arr(band(self.fs, i, g))
+                };
                 if t != self.bands[i].target || !ramp {
                     self.bands[i].set_target(t, ramp);
                 }
@@ -196,7 +200,11 @@ impl Geq {
         }
         if dirty & (1 << LEVEL) != 0 {
             let t = x32_dsp::gain::db_to_lin(self.params.get(LEVEL));
-            let t = if self.params.get(LEVEL) == 0.0 { 1.0 } else { t };
+            let t = if self.params.get(LEVEL) == 0.0 {
+                1.0
+            } else {
+                t
+            };
             self.level_target = t;
             if ramp {
                 self.level_step = (t - self.level) / RAMP as f32;
@@ -287,7 +295,9 @@ mod tests {
         let (mut peak_in, mut peak_out) = (0.0f64, 0.0f64);
         for blk in 0..400 {
             let mut l: Vec<f32> = (0..n)
-                .map(|i| (2.0 * std::f64::consts::PI * f * (blk * n + i) as f64 / fs).sin() as f32 * 0.1)
+                .map(|i| {
+                    (2.0 * std::f64::consts::PI * f * (blk * n + i) as f64 / fs).sin() as f32 * 0.1
+                })
                 .collect();
             let mut r = l.clone();
             let pin = l.iter().fold(0.0f32, |a, &x| a.max(x.abs())) as f64;
