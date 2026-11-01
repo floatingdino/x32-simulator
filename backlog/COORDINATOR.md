@@ -3,11 +3,14 @@
 | Task | Agent | Branch/worktree | Started | State |
 |---|---|---|---|---|
 | X001 | agent-X001 | task/X001 .claude/worktrees/x001 | 2026-11-01 | done (merged) |
-| X002 | agent-X002 | task/X002 .claude/worktrees/x002 | 2026-11-01 | in_progress |
-| X003 | agent-X003 | task/X003 .claude/worktrees/x003 | 2026-11-01 | in_progress |
-| X004 | agent-X004 | task/X004 .claude/worktrees/x004 | 2026-11-01 | in_progress |
+| X002 | agent-X002 | task/X002 .claude/worktrees/x002 | 2026-11-01 | done (merged) |
+| X003 | agent-X003 | task/X003 .claude/worktrees/x003 | 2026-11-01 | done (merged) |
+| X004 | agent-X004 | task/X004 .claude/worktrees/x004 | 2026-11-01 | done (merged) |
 | X005 | agent-X005 | task/X005 .claude/worktrees/x005 | 2026-11-01 | done (merged) |
 | X006 | agent-X006 | task/X006 .claude/worktrees/x006 | 2026-11-01 | done (merged) |
 | X020 | agent-X020 | task/X020 .claude/worktrees/x020 | 2026-11-01 | done (merged; awaiting human install) |
 | X021 | agent-X021 | task/X021 .claude/worktrees/x021 | 2026-11-01 | in_progress |
 | X007 | agent-X007 | task/X007 .claude/worktrees/x007 | 2026-11-01 | in_progress |
+| X010 | agent-X010 | task/X010 .claude/worktrees/x010 | 2026-11-01 | in_progress |
+| X016 | agent-X016 | task/X016 .claude/worktrees/x016 | 2026-11-01 | in_progress |
+| X030 | agent-X030 | task/X030 .claude/worktrees/x030 | 2026-11-01 | in_progress |

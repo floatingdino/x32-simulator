@@ -22,3 +22,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 ## Log
 - 2026-11-01 coordinator: created.
 - 2026-11-01 coordinator (from X006 docs/research/wing-reuse.md): fork wing-model queue.rs as-is and the fader law in value.rs (identical 4-segment 1024-step law); adapt store.rs.
+- 2026-11-01 coordinator (from X003): generate code from data/schema/x32.json; use tools/schema-extract/x32fmt.py as the test oracle (383,259/383,259 steps match X32-Edit); power-on defaults are not yet extracted (X016).

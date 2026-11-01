@@ -8,3 +8,4 @@ Agents never run sudo. Items here unblock tasks.
 | 2 | Quit REAPER/audio apps, then in /Users/sam/code/x32-simulator: `driver/build.sh && sudo driver/install.sh`, then `driver/verify.sh` (terminal needs Microphone permission) and paste the result. Coexists with Wing Simulator. | X024 | open (ready now) |
 | 3 | (later, X014) Point X32-Edit at 127.0.0.1 and run the docs/milestones/v0.1.md checklist | X014 | pending |
 | 4 | (optional, needs a real X32) Export factory libraries, save an initialised scene per model, reset EQs; drop files in fixtures/console-exports/ (firmware is encrypted, see docs/research/firmware.md) | X015 defaults, fidelity | open |
+| 5 | ~5 min: follow docs/research/protocol.md §10.2 — run `python3 tools/protocol-probe/fake_x32.py`, connect X32-Edit to 127.0.0.1, do a Mixer->PC sync, quit; commit/paste the log. (Agents won't drive your desktop GUI.) | X012/X014 fidelity | open |

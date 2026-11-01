@@ -22,3 +22,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 
 ## Log
 - 2026-11-01 coordinator: created.
+- 2026-11-01 coordinator (from X002): implement docs/research/protocol.md checklist: report fw 4.06 (X32-Edit rejects <4.05); answer EVERY /node (X32-Edit resends every 500 ms); /formatsubscribe hidden/states must be a 204-byte blob at least every 10 s or X32-Edit shows Lost connection; subscription reply addresses have no leading slash; /showdump; use tools/protocol-probe/x32edit_client.py as integration test.

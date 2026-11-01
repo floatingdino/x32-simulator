@@ -4,7 +4,7 @@ title: Shows, scenes, snippets, cues, libraries + persistence
 stage: S1
 status: todo
 owner: -
-depends: [X011, X012]
+depends: [X011, X012, X016]
 branch: -
 ---
 
