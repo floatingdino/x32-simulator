@@ -24,7 +24,7 @@
 //! - [`oversample`]: 2x/4x polyphase half-band FIR up/down samplers with documented latency.
 //! - [`denormal`]: FTZ/DAZ setup and fallbacks.
 //!
-//! X30 additions (generic pieces previously buried in wing-simulator `wing-blocks` models / `wing-render`, see
+//! X030 additions (generic pieces previously buried in wing-simulator `wing-blocks` models / `wing-render`, see
 //! `docs/research/dsp-primitives.md` for which task uses what):
 //! - [`design`]: Orfanidis decramped peaking EQ, Massberg analog-matched low-passes, Bessel cuts (3
 //!   normalisations), first-order shelf/tilt, LR4/LR8 crossovers and N-band splitters (flat sum).
