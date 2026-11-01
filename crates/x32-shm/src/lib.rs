@@ -302,6 +302,68 @@ mod tests {
         assert!(link.in_current_epoch());
     }
 
+    /// X068: a daemon joining a running driver epoch starts at the driver's read position, so
+    /// the driver's first read of daemon data (and every one after it) is this daemon's fresh
+    /// output, bit-exact, with no underrun. It used to start at `w - 512`: at a 512-frame
+    /// buffer the next read (one buffer + the input delay before `w`) got stale ring content
+    /// (here zeros), not counted as an underrun.
+    #[test]
+    fn mid_epoch_join_first_read_is_fresh_output() {
+        for buf in [64usize, 128, 512, 1024] {
+            let name = TmpName::new();
+            let drv = DriverSim::new(Segment::open(&name.0, &create()).unwrap(), 48_000);
+            drv.set_running(true);
+            let delay = drv.segment().header().input_delay_frames as i64;
+            let n = buf as i64;
+            let mut io = vec![0.0f32; buf * CHANNELS];
+            // one HAL cycle at `now`: ReadInput(now - buf), WriteMix(now + buf); returns
+            // whether the read was this daemon's output for every frame (bit-exact)
+            let mut cycle = |k: i64| -> bool {
+                let now = k * n;
+                let ti = now - n;
+                drv.read_input(ti, &mut io, buf, CHANNELS);
+                let fresh = (0..buf).all(|f| {
+                    let src = ti + f as i64 - delay;
+                    (0..CHANNELS).all(|c| io[f * CHANNELS + c] == GAIN * sig(c, src))
+                });
+                let to = now + n;
+                for f in 0..buf {
+                    for c in 0..CHANNELS {
+                        io[f * CHANNELS + c] = sig(c, to + f as i64);
+                    }
+                }
+                drv.write_output(to, &io, buf, CHANNELS);
+                fresh
+            };
+            for k in 0..40 {
+                cycle(k);
+            }
+            let mut link =
+                DaemonLink::attach_quiet(&name.0, &OpenOptions::default(), WakeMode::Auto).unwrap();
+            let mut first_read = None;
+            for k in 40..80 {
+                if link.in_current_epoch() {
+                    link.heartbeat();
+                }
+                if daemon_process(&mut link, GAIN) > 0 {
+                    link.heartbeat();
+                }
+                let alive = drv.daemon_alive();
+                let fresh = cycle(k);
+                if alive {
+                    first_read.get_or_insert(k);
+                    assert!(
+                        fresh,
+                        "buf {buf}: read at cycle {k} is not the daemon's output"
+                    );
+                }
+            }
+            assert_eq!(first_read, Some(40), "buf {buf}");
+            let st = link.stats();
+            assert_eq!((st.underruns, st.overruns), (0, 0), "buf {buf}");
+        }
+    }
+
     #[test]
     fn record_only_clocks_from_input_time() {
         let name = TmpName::new();
