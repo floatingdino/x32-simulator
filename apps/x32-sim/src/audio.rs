@@ -1305,8 +1305,12 @@ mod tests {
             let t0 = Instant::now();
             while !st.load(Relaxed) {
                 drv.read_input((k - 1) * 256, &mut back, 256, CHANNELS);
-                let p = back.iter().fold(0.0f32, |m, x| m.max(x.abs()));
-                cop.fetch_max(p.to_bits(), Relaxed);
+                // a stalled daemon (loaded machine) makes the driver loop the DAW back itself:
+                // only blocks the daemon served say what the card outs carry (X064)
+                if drv.segment().header().loopback_active.load(Relaxed) == 0 {
+                    let p = back.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+                    cop.fetch_max(p.to_bits(), Relaxed);
+                }
                 for f in 0..256 {
                     let t = ((k + 1) * 256 + f as i64) as f32 / 48_000.0;
                     let x = (std::f32::consts::TAU * 1000.0 * t).sin();
