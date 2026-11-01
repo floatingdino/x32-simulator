@@ -25,3 +25,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 coordinator (from X012): show status.json osc.addr and osc.xremote_clients.
 - 2026-11-01 coordinator (from X053): integrate x32-diff (apps/x32-diff lib) into the menu app; follow-ups: strip filter, markdown output, attribute /config/routing changes to channels.
 - 2026-11-01 coordinator (from X025): menu toggle for virtual soundcheck (control 'soundcheck [on|off]', status.json virtual_soundcheck + routing block); persist the setting across restarts.
+- 2026-11-01 coordinator (from X015/X025): persist virtual soundcheck setting in state dir with a three-way flag; show name/position in status.json.

@@ -2,7 +2,7 @@
 id: X015
 title: Shows, scenes, snippets, cues, libraries + persistence
 stage: S1
-status: review
+status: done
 owner: agent-X015
 depends: [X011, X012, X016]
 branch: task/X015
@@ -82,3 +82,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   a temp state dir with `fresh`/no autosave. `make check` passes. Soundcheck is not persisted: it is ConsoleHost
   state, not a store parameter, and `--virtual-soundcheck` defaults on without an "unset" state; proposed follow-up
   (persist it in the state dir and make the flag tri-state). Status stays review.
+- 2026-11-01 coordinator: merged after second re-merge (make check passes).
