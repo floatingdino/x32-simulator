@@ -118,6 +118,118 @@ impl AllpassReader {
     }
 }
 
+/// Read access to a delay line (integer and 3rd-order Lagrange reads, `d = 0` = newest sample), so
+/// readers such as [`crate::pitch`] work on an owned [`DelayLine`] and on a [`RingView`] of borrowed
+/// memory (a model whose lines live in a shared per-slot arena, X041f) alike.
+pub trait LineRead {
+    fn read_int(&self, d: usize) -> f32;
+    fn read_lagrange3(&self, d: f32) -> f32;
+}
+
+impl LineRead for DelayLine {
+    #[inline]
+    fn read_int(&self, d: usize) -> f32 {
+        DelayLine::read_int(self, d)
+    }
+    #[inline]
+    fn read_lagrange3(&self, d: f32) -> f32 {
+        DelayLine::read_lagrange3(self, d)
+    }
+}
+
+/// Write cursor of a power-of-two ring on caller-owned memory (the memory itself is passed to each
+/// call: e.g. a slice of an arena). Same read semantics as [`DelayLine`].
+#[derive(Clone, Copy, Debug)]
+pub struct Ring {
+    mask: usize,
+    write: usize,
+    max_delay: usize,
+}
+
+impl Ring {
+    /// Samples of memory a ring for delays up to `max_delay` needs (a power of two).
+    pub fn mem_len(max_delay: usize) -> usize {
+        (max_delay + 4).next_power_of_two()
+    }
+
+    /// A ring for delays up to `max_delay` on [`Ring::mem_len`] samples.
+    pub fn new(max_delay: usize) -> Self {
+        Self {
+            mask: Self::mem_len(max_delay) - 1,
+            write: 0,
+            max_delay,
+        }
+    }
+
+    pub fn max_delay(&self) -> usize {
+        self.max_delay
+    }
+
+    /// Write one sample into `buf` (at least [`Ring::mem_len`] long).
+    #[inline]
+    pub fn push(&mut self, buf: &mut [f32], x: f32) {
+        self.write = (self.write + 1) & self.mask;
+        buf[self.write] = x;
+    }
+
+    /// Reader over `buf` at the current write position.
+    #[inline]
+    pub fn view<'a>(&self, buf: &'a [f32]) -> RingView<'a> {
+        RingView {
+            buf: &buf[..=self.mask],
+            mask: self.mask,
+            write: self.write,
+            max_delay: self.max_delay,
+        }
+    }
+}
+
+/// Read-only view of a [`Ring`] on its memory.
+#[derive(Clone, Copy, Debug)]
+pub struct RingView<'a> {
+    buf: &'a [f32],
+    mask: usize,
+    write: usize,
+    max_delay: usize,
+}
+
+impl RingView<'_> {
+    #[inline(always)]
+    fn at(&self, d: usize) -> f32 {
+        self.buf[self.write.wrapping_sub(d) & self.mask]
+    }
+}
+
+impl LineRead for RingView<'_> {
+    #[inline]
+    fn read_int(&self, d: usize) -> f32 {
+        self.at(d.min(self.max_delay))
+    }
+
+    #[inline]
+    fn read_lagrange3(&self, d: f32) -> f32 {
+        let d = d.clamp(1.0, self.max_delay as f32);
+        let i = d as usize;
+        lagrange3(
+            self.at(i - 1),
+            self.at(i),
+            self.at(i + 1),
+            self.at(i + 2),
+            d - i as f32,
+        )
+    }
+}
+
+/// 3rd-order Lagrange through samples at delays `i-1, i, i+1, i+2`, evaluated at `i + f`.
+#[inline(always)]
+pub fn lagrange3(ym1: f32, y0: f32, y1: f32, y2: f32, f: f32) -> f32 {
+    let fm1 = f + 1.0;
+    let f1 = f - 1.0;
+    let f2 = f - 2.0;
+    -ym1 * f * f1 * f2 * (1.0 / 6.0) + y0 * fm1 * f1 * f2 * 0.5 - y1 * fm1 * f * f2 * 0.5
+        + y2 * fm1 * f * f1 * (1.0 / 6.0)
+}
+
 /// Interpolation used by [`CrossfadeTap::read`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Interp {
@@ -241,6 +353,25 @@ impl<const N: usize> FixedDelay<N> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ring_on_borrowed_memory_reads_like_delay_line() {
+        let mut dl = DelayLine::new(100);
+        let mut ring = Ring::new(100);
+        let mut mem = vec![0.0f32; Ring::mem_len(100)];
+        for n in 0..1000 {
+            let x = (n as f32 * 0.037).sin() + 0.1 * (n % 7) as f32;
+            dl.push(x);
+            ring.push(&mut mem, x);
+            let v = ring.view(&mem);
+            for d in [0usize, 1, 17, 99, 100, 150] {
+                assert_eq!(LineRead::read_int(&v, d), dl.read_int(d));
+            }
+            for d in [1.0f32, 2.25, 37.5, 99.9] {
+                assert_eq!(LineRead::read_lagrange3(&v, d), dl.read_lagrange3(d));
+            }
+        }
+    }
 
     fn run(w: f64, d: f32, read: impl Fn(&DelayLine, &mut AllpassReader) -> f32) -> f64 {
         let mut dl = DelayLine::new(64);

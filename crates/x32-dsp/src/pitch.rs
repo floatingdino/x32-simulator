@@ -14,9 +14,10 @@
 //!
 //! Usage per sample: `line.push(x)`, then [`GrainVoice::tick`] (which calls [`grain_step`] and reads).
 //! Wet latency is between `lo` and `lo + win` (window position depends on the shift direction).
-//! RT-safe: the only allocation is the caller's [`DelayLine`].
+//! RT-safe: the only allocation is the caller's line: a [`crate::delay::DelayLine`], or any [`LineRead`] such as a
+//! [`crate::delay::RingView`] on arena memory (X041f: the PIT / PIT2 lines live in the FX slot arena).
 
-use crate::delay::DelayLine;
+use crate::delay::LineRead;
 use core::f64::consts::PI;
 
 /// Pitch ratio for semitones + cents (both rounded to integers, as console parameters are).
@@ -123,7 +124,7 @@ impl Shifter {
 
     /// Read the (cross-faded) output from `line` (3rd-order Lagrange).
     #[inline]
-    pub fn read(&self, line: &DelayLine) -> f32 {
+    pub fn read<L: LineRead + ?Sized>(&self, line: &L) -> f32 {
         let [(da, ga), (db, gb)] = self.taps();
         let mut y = ga * line.read_lagrange3(da);
         if gb > 0.0 {
@@ -146,7 +147,14 @@ impl Shifter {
 
 /// Correlation of the `seg` samples behind delay `base` with those behind `base + dir * j`
 /// (energy-normalised by the candidate), sampling every `step`-th sample.
-fn corr_score(line: &DelayLine, base: usize, dir: f64, j: usize, seg: usize, step: usize) -> f32 {
+fn corr_score<L: LineRead + ?Sized>(
+    line: &L,
+    base: usize,
+    dir: f64,
+    j: usize,
+    seg: usize,
+    step: usize,
+) -> f32 {
     let (mut ab, mut bb) = (0.0f32, 1e-20f32);
     let mut n = 0;
     while n < seg {
@@ -168,7 +176,14 @@ fn corr_score(line: &DelayLine, base: usize, dir: f64, j: usize, seg: usize, ste
 /// (`dir > 0`) or smaller (`dir < 0`) delays: maximum normalised cross-correlation, coarse (every 2nd lag,
 /// every 4th sample) then full resolution around the coarse peak, then a parabolic peak fit. Ties prefer
 /// the largest jump (fewest splices). RT-safe.
-pub fn search_jump(line: &DelayLine, d: f64, dir: f64, jmin: f64, jmax: f64, seg: usize) -> f64 {
+pub fn search_jump<L: LineRead + ?Sized>(
+    line: &L,
+    d: f64,
+    dir: f64,
+    jmin: f64,
+    jmax: f64,
+    seg: usize,
+) -> f64 {
     let jmin = jmin.max(1.0);
     if jmax <= jmin + 2.0 {
         return jmax.max(1.0);
@@ -213,7 +228,13 @@ pub fn search_jump(line: &DelayLine, d: f64, dir: f64, jmin: f64, jmax: f64, seg
 
 /// Splice policy: keep the active head inside `[lo, lo + win]`. Call once per sample after pushing the input
 /// and before reading.
-pub fn grain_step(sh: &mut Shifter, cfg: &ShiftCfg, line: &DelayLine, ratio: f64, lo: f64) {
+pub fn grain_step<L: LineRead + ?Sized>(
+    sh: &mut Shifter,
+    cfg: &ShiftCfg,
+    line: &L,
+    ratio: f64,
+    lo: f64,
+) {
     if sh.fading() {
         return;
     }
@@ -256,7 +277,7 @@ pub fn start_delay(cfg: &ShiftCfg, ratio: f64, lo: f64) -> f64 {
 /// Minimum base delay (Lagrange reads need `d >= 1`; one sample of headroom for the head motion).
 pub const DMIN: f64 = 2.0;
 
-/// One shifter voice: [`Shifter`] + splice policy, reading a caller-owned [`DelayLine`] (several voices may
+/// One shifter voice: [`Shifter`] + splice policy, reading a caller-owned [`crate::delay::DelayLine`] / [`LineRead`] (several voices may
 /// share one line).
 #[derive(Clone, Copy, Debug)]
 pub struct GrainVoice {
@@ -289,7 +310,7 @@ impl GrainVoice {
 
     /// Process one sample: the caller has already pushed this sample's input into `line`.
     #[inline]
-    pub fn tick(&mut self, line: &DelayLine, ratio: f64, lo: f64) -> f32 {
+    pub fn tick<L: LineRead + ?Sized>(&mut self, line: &L, ratio: f64, lo: f64) -> f32 {
         let lo = lo.max(DMIN);
         grain_step(&mut self.sh, &self.cfg, line, ratio, lo);
         let y = self.sh.read(line);
@@ -301,6 +322,7 @@ impl GrainVoice {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::delay::DelayLine;
 
     /// Frequency by least-squares phase slope of the analytic-ish signal: count zero crossings with linear
     /// interpolation over a long window.
