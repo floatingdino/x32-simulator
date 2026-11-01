@@ -2,7 +2,7 @@
 id: X03B
 title: Automixer (X/Y groups)
 stage: S3
-status: review
+status: done
 owner: agent-X03B
 depends: [X036]
 branch: task/X03B
@@ -54,3 +54,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   `x32-sim --test milestone_v0_2` (real-time driver passthrough) fails intermittently under machine load
   (load avg ~20 from parallel agents' builds), on main's code too (checked by reverting crates/apps): timing,
   not X03B.
+- 2026-11-01 coordinator: merged (make check passes).
