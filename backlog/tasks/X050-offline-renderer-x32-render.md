@@ -2,7 +2,7 @@
 id: X050
 title: Offline renderer (x32-render)
 stage: S5
-status: review
+status: done
 owner: agent-X050
 depends: [X036, X037, X038]
 branch: task/X050
@@ -72,3 +72,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
     not checked locally: `cargo clippy --target x86_64-pc-windows-msvc` (nothing OS-specific added; CI covers it).
 - 2026-11-01 agent-X050: merged main again (675b88a, X041a GEQs); fmt + clippy clean, workspace tests pass.
 - 2026-11-01 agent-X050: merged main (X03C audit/coverage, X041j, X041h, then X041b at ec1d0fd). Resolved apps/x32-sim/src/audio.rs: `AudioOptions::build_console` stays pub(crate) for X03C's audit.rs / coverage.rs but only delegates to the shared `x32_sim::session::build_console` (strip blocks + FX rack + meters), the single construction used by the daemon, the audit/coverage tests and x32-render; audit.rs imports `x32_sim::console_host`. `make check` passes (incl. the 33 audit tests and the bit-exact live_equivalence test). Status stays review.
+- 2026-11-01 coordinator: merged (make check passes). Follow-ups: --preroll, timeline scene/snippet changes, TEQ solve_blocking for deterministic renders.
