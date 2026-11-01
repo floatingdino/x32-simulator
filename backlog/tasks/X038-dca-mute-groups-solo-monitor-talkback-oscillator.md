@@ -2,10 +2,10 @@
 id: X038
 title: DCA, mute groups, solo/monitor, talkback, oscillator
 stage: S3
-status: todo
-owner: -
+status: in_progress
+owner: agent-X038
 depends: [X036]
-branch: -
+branch: task/X038
 ---
 
 ## Goal
@@ -26,3 +26,11 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 coordinator (from X031-X032): key solo routing: GateBlock::key_signal() exists.
 - 2026-11-01 coordinator (from milestones): milestone checklist listens on local/15-16 because cr is silent until X038 lands.
 - 2026-11-01 coordinator: (from X036) extend mix::MuteState (DCA faders + mute groups already there) — no second mute calc; (from X039) fill out::MON and misc::OSC meter cells; RTA monitor source currently reads main LR post until monitor bus exists; /config/mono/link not modelled.
+- 2026-11-01 agent-X038: started in .claude/worktrees/x038. Plan: new graph nodes `gen` (L0: oscillator + talkback
+  A/B, injected into bus / LR / M/C / matrix send sums as extra send inputs) and `monitor` (after the matrices:
+  solo bus PFL/AFL/key + monitor source -> mono / dim / level / delay -> monitor L/R = `cr` and `phones`); the
+  output router moves one level down and gains `Source::Monitor`. Control: `mix::monitor::MonitorLogic` inside
+  `MixLogic` (new `MixField::Mon(..)` bindings: /-stat/solosw, /config/solo, /-stat/keysolo, /config/talk,
+  /-stat/talk, /config/osc, /-stat/osc), DCA solo from `MuteState` DCA bits; exclusive solo / clearsolo /
+  follow-sel in x32-proto `Service` (store-level, so X32-Edit sees the switches). Key solo: new
+  `StripBlock::key_signal` + input-strip `tap::KEY` output.
