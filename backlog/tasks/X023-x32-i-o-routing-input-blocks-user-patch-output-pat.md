@@ -21,3 +21,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 
 ## Log
 - 2026-11-01 coordinator: created.
+- 2026-11-01 coordinator (from X021, see docs/research/engine.md): use crates/x32-engine/src/swap.rs for routing tables; add +M (mute-following) output tap variants; break 'bus as channel source' back edge one block late like FX returns.

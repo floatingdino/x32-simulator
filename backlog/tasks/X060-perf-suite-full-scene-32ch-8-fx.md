@@ -20,3 +20,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 
 ## Log
 - 2026-11-01 coordinator: created.
+- 2026-11-01 coordinator (from X021, see docs/research/engine.md): choose worker count from measured load: 7 workers have worse paced p99 than 3-5 on light graphs.

@@ -2,7 +2,7 @@
 id: X021
 title: Engine RT host + parallel scheduler (X32 graph skeleton)
 stage: S2
-status: review
+status: done
 owner: agent-X021
 depends: [X001]
 branch: task/X021
@@ -55,3 +55,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   +M tap variants, channel-source back edges via Engine::copy_to_external; X060 choose worker count from measured
   load (7 workers wakes cost more than they save on light graphs); X03A replace params::ParamQueue (keep ParamMsg /
   hooks); X010 may re-home queue.rs into x32-model; status.json/control socket for the daemon (X054).
+- 2026-11-01 coordinator: merged; follow-ups distributed.

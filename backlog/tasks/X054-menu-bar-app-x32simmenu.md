@@ -20,3 +20,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 
 ## Log
 - 2026-11-01 coordinator: created.
+- 2026-11-01 coordinator (from X021, see docs/research/engine.md): daemon has no status.json/control socket yet: fork from wing apps/wing-sim.
