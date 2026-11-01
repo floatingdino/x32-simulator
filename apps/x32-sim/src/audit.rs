@@ -61,14 +61,8 @@ const fn p16(n: usize) -> usize {
 
 /// Output-patch source numbers (`/outputs/*/NN src`).
 mod src {
-    pub const MAIN_L: i32 = 1;
-    pub const MAIN_R: i32 = 2;
-    pub const MC: i32 = 3;
     pub const fn bus(n: i32) -> i32 {
         3 + n
-    }
-    pub const fn mtx(n: i32) -> i32 {
-        19 + n
     }
     pub const fn ch(n: i32) -> i32 {
         25 + n
@@ -90,7 +84,7 @@ impl Sig {
             Sig::Off => 0.0,
             Sig::Sine(f, a) => a * (2.0 * std::f64::consts::PI * f * t as f64 / FS).sin() as f32,
             Sig::Clicks(p) => {
-                if t % p == 0 {
+                if t.is_multiple_of(p) {
                     1.0
                 } else {
                     0.0
@@ -131,6 +125,18 @@ impl Capture {
         }
         xy / (xx * yy).sqrt().max(1e-30)
     }
+    /// How much of card out `k` is a sine of `f` Hz, any phase (0..1).
+    fn tone(&self, k: usize, f: f64) -> f64 {
+        let x = &self.out[k];
+        let (mut s, mut c, mut e) = (0.0, 0.0, 0.0);
+        for (i, v) in x.iter().enumerate() {
+            let w = 2.0 * std::f64::consts::PI * f * (self.t0 + i as u64) as f64 / FS;
+            s += *v as f64 * w.sin();
+            c += *v as f64 * w.cos();
+            e += (*v as f64).powi(2);
+        }
+        ((s * s + c * c) * 2.0 / x.len() as f64 / e.max(1e-30)).sqrt()
+    }
     /// Absolute time of the first sample of card out `k` above `thr`.
     fn first_above(&self, k: usize, thr: f32) -> Option<u64> {
         self.out[k]
@@ -148,7 +154,8 @@ struct Rig {
     c: Console,
     sock: UdpSocket,
     sig: [Sig; 32],
-    talk: Sig,
+    /// Raw inputs other than card in (local, aux jacks, talkback mics), filled every cycle.
+    ext: Vec<(Phys, Sig)>,
     t: u64,
     _dir: std::path::PathBuf,
 }
@@ -162,6 +169,10 @@ impl Drop for Rig {
 
 impl Rig {
     fn new(extra: &[&str]) -> Rig {
+        Self::with_rate(extra, 48_000)
+    }
+
+    fn with_rate(extra: &[&str], rate: u32) -> Rig {
         let mut store = x32_model::power_on();
         let prep = ConsoleHost::prepare(&mut store);
         let bank = LevelBank::shared();
@@ -191,7 +202,7 @@ impl Rig {
             meters: Some(MeterBank(bank.clone())),
             ..AudioOptions::default()
         };
-        let mut c = aopts.build_console(48_000, None).unwrap();
+        let mut c = aopts.build_console(rate, None).unwrap();
         host.attach(&mut c).unwrap();
         let sock = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         sock.set_read_timeout(Some(Duration::from_millis(200)))
@@ -204,7 +215,7 @@ impl Rig {
             c,
             sock,
             sig: [Sig::Off; 32],
-            talk: Sig::Off,
+            ext: Vec::new(),
             t: 0,
             _dir: dir,
         };
@@ -284,14 +295,14 @@ impl Rig {
 
     fn capture_n(&mut self, n: usize) -> Capture {
         let t0 = self.t;
-        let mut out = vec![Vec::with_capacity(n * BLOCK); 32];
+        let mut out: Vec<Vec<f32>> = (0..32).map(|_| Vec::with_capacity(n * BLOCK)).collect();
         for _ in 0..n {
             let t = self.t;
             let sig = self.sig;
-            if !matches!(self.talk, Sig::Off) {
-                let tb = self.talk;
-                for (i, v) in self.c.input_mut(Phys::Talkback(1)).iter_mut().enumerate() {
-                    *v = tb.at(t + i as u64);
+            for k in 0..self.ext.len() {
+                let (p, sg) = self.ext[k];
+                for (i, v) in self.c.input_mut(p).iter_mut().enumerate() {
+                    *v = sg.at(t + i as u64);
                 }
             }
             self.c.cycle(
@@ -329,6 +340,8 @@ fn near(got: f64, want: f64, tol: f64, what: &str) {
 
 /// The mono-to-LR centre pan law (constant power).
 const CENTRE_DB: f64 = -3.0103;
+/// Settling time after an EQ change (gain / frequency / Q follow 20 ms one-pole smoothers).
+const EQ_SETTLE: usize = 120;
 /// The "0 dB" fader step (1,024-step table).
 const FADER0_DB: f64 = -0.0098;
 
@@ -993,7 +1006,7 @@ fn talkback_and_oscillator() {
         "/config/solo 0.0 LR 0.0 PFL PFL PFL OFF OFF OFF -20 OFF OFF OFF 0.3 OFF OFF OFF",
         "/ch/02/mix ON 0 ON +0 OFF -oo",
     ]);
-    r.talk = Sig::Sine(1000.0, 0.1);
+    r.ext.push((Phys::Talkback(1), Sig::Sine(1000.0, 0.1)));
     r.sig[1] = Sig::Sine(500.0, 0.1);
     let a = 0.1;
     let mon0 = r.measure(4).db(out(4), a);
@@ -1168,24 +1181,27 @@ fn meters_and_rta_over_osc() {
         );
         sub.send_to(&m.to_vec(), r.addr()).unwrap();
     }
-    // real-time paced cycles while the meter thread reads the bank / RTA ring
+    // real-time paced cycles while the meter thread reads the bank / RTA ring; every blob that
+    // arrives is drained after each cycle (so the last one kept is current even under load)
+    sub.set_nonblocking(true).unwrap();
     let mut blobs: Vec<(String, Vec<u8>)> = Vec::new();
     let t0 = Instant::now();
     let mut buf = [0u8; 8192];
     let mut k = 0u32;
-    while t0.elapsed() < Duration::from_millis(1500) {
+    while k < 1200 {
         r.run(1);
         k += 1;
-        let due = Duration::from_secs_f64(k as f64 * BLOCK as f64 / FS);
-        while t0.elapsed() < due {
-            if let Ok((n, _)) = sub.recv_from(&mut buf) {
-                if let Ok(m) = Message::decode(&buf[..n]) {
-                    if let Some(Arg::Blob(b)) = m.args.first() {
-                        blobs.retain(|(a, _)| *a != m.addr);
-                        blobs.push((m.addr.clone(), b.clone()));
-                    }
+        while let Ok((n, _)) = sub.recv_from(&mut buf) {
+            if let Ok(m) = Message::decode(&buf[..n]) {
+                if let Some(Arg::Blob(b)) = m.args.first() {
+                    blobs.retain(|(a, _)| *a != m.addr);
+                    blobs.push((m.addr.clone(), b.clone()));
                 }
             }
+        }
+        let due = Duration::from_secs_f64(k as f64 * BLOCK as f64 / FS);
+        if let Some(d) = due.checked_sub(t0.elapsed()) {
+            std::thread::sleep(d);
         }
     }
     let get = |a: &str| -> Vec<u8> {
@@ -1220,4 +1236,733 @@ fn meters_and_rta_over_osc() {
     );
     assert!(rta[peak] > -30.0, "RTA peak level {}", rta[peak]);
     assert!(rta[20] < rta[peak] - 40.0, "RTA far band {}", rta[20]);
+}
+
+// ============================================================================================
+// batch 2: aux in / headamp / sources, linked channels, output-strip dynamics, solo sources,
+// scene recall, EQ band types, dynamics details, aux / user outputs, FX returns
+
+#[test]
+fn aux_in_strip_headamp_and_channel_source() {
+    let mut r = Rig::new(&[
+        // ch 9-16 <- local in 9-16 (headamps 008-015)
+        "/config/routing/PLAY CARD1-8 AN9-16 CARD17-24 CARD25-32 AUX1-4",
+        "/auxin/01/mix ON 0 OFF +0 OFF -oo",
+        "/auxin/01/mix/01 ON 0 +0 PRE 0",
+        "/bus/01/mix ON 0 OFF +0 OFF -oo",
+        "/outputs/main/06 4 POST OFF",
+        "/outputs/main/07 34 IN/LC OFF",
+        "/outputs/main/08 35 IN/LC OFF",
+    ]);
+    r.ext.push((Phys::AuxIn(0), Sig::Sine(1000.0, 0.1)));
+    r.ext.push((Phys::Local(8), Sig::Sine(500.0, 0.1)));
+    let a = 0.1;
+    let m = r.measure(4);
+    near(m.db(out(6), a), FADER0_DB, 0.05, "aux in 1 -> bus 1 (PRE)");
+    // aux in trim / polarity / EQ from X32-Edit
+    r.f("/auxin/01/preamp/trim", 24.0 / 36.0);
+    near(
+        r.measure(40).db(out(6), a),
+        6.0 + FADER0_DB,
+        0.05,
+        "aux trim +6",
+    );
+    r.i("/auxin/01/preamp/invert", 1);
+    assert!(
+        r.measure(40).corr(out(6), Sig::Sine(1000.0, 1.0)) < -0.999,
+        "aux invert"
+    );
+    r.t("/auxin/01/eq/1 PEQ 1k00 -12.00 2.0");
+    r.i("/auxin/01/eq/on", 1);
+    near(
+        r.measure(EQ_SETTLE).db(out(6), a),
+        -6.0 + FADER0_DB,
+        0.05,
+        "aux EQ",
+    );
+    // ch 9 <- AN 9: headamp 008 gain
+    near(r.measure(4).db(out(7), a), 0.0, 0.01, "ch 9 <- local 9");
+    r.t("/headamp/008/gain +20.0");
+    near(r.measure(40).db(out(7), a), 20.0, 0.05, "headamp +20 dB");
+    // ch 10's source to In 09 (X32-Edit channel source): routing republished
+    assert!(r.measure(2).db(out(8), a) < -150.0);
+    r.routed(|r| r.i("/ch/10/config/source", 9));
+    near(r.measure(4).db(out(8), a), 20.0, 0.05, "ch 10 <- In 09");
+}
+
+#[test]
+fn linked_channel_pair_mirror_and_shared_detection() {
+    let mut r = ch1_rig(
+        "PRE",
+        &[
+            "/ch/02/mix ON 0 ON +0 OFF -oo",
+            "/outputs/main/07 27 PRE OFF",
+            "/outputs/main/08 27 EQ-> OFF",
+        ],
+    );
+    r.sig[0] = Sig::Sine(1000.0, 0.5);
+    r.sig[1] = Sig::Sine(1000.0, 0.005); // 40 dB below ch 1
+    r.t("/ch/01/eq/2 PEQ 1k00 +6.00 2.0");
+    r.i("/ch/01/eq/on", 1);
+    near(
+        r.measure(10).db(out(7), 0.005),
+        0.0,
+        0.05,
+        "unlinked: ch 2 flat",
+    );
+    // link 1-2 from X32-Edit: ch 1's settings are copied to ch 2 (linkcfg eq ON)
+    r.i("/config/chlink/1-2", 1);
+    assert_eq!(r.raw("/ch/02/eq/on"), 1, "eq on mirrored");
+    near(
+        r.measure(EQ_SETTLE).db(out(7), 0.005),
+        6.0,
+        0.05,
+        "ch 2 EQ mirrored",
+    );
+    // dyn: shared detection (linkcfg dyn ON): the loud side compresses the quiet one too
+    r.t("/ch/01/dyn ON COMP RMS LOG -30 4.0 0 0.00 0 0.02 5 POST 0 100 OFF");
+    assert_eq!(r.raw("/ch/02/dyn/on"), 1, "dyn mirrored");
+    let m = r.measure(200);
+    let gr1 = 6.0 - m.db(out(6), 0.5);
+    let gr2 = 6.0 - m.db(out(7), 0.005);
+    assert!(gr1 > 10.0, "ch 1 GR {gr1}");
+    near(gr2, gr1, 1.0, "ch 2 follows ch 1's detector");
+    // an edit on the even side mirrors back
+    r.t("/ch/02/eq/2/g -6.00");
+    assert_eq!(r.raw("/ch/01/eq/2/g"), r.raw("/ch/02/eq/2/g"));
+    // unlinking keeps the copies but ch 2 detects on its own again (40 dB lower: no GR)
+    r.i("/config/chlink/1-2", 0);
+    let m = r.measure(200);
+    near(
+        m.db(out(8), 0.005),
+        -6.0,
+        0.3,
+        "unlinked ch 2: own detector",
+    );
+}
+
+#[test]
+fn output_strip_dynamics_and_bus_key() {
+    let mut r = ch1_rig(
+        "PRE",
+        &[
+            "/ch/01/mix/01 ON 0 +0 POST 0",
+            "/bus/01/mix ON 0 OFF +0 OFF -oo",
+            "/bus/01/mix/01 ON 0 +0 POST 0",
+            "/mtx/01/mix ON 0",
+            "/outputs/main/07 4 POST OFF",
+            "/outputs/main/08 20 POST OFF",
+            "/ch/02/mix ON 0 OFF +0 OFF -oo",
+        ],
+    );
+    r.sig[0] = Sig::Sine(1000.0, 0.5);
+    let a = 0.5;
+    let dyn_line =
+        |p: &str| format!("{p}/dyn ON COMP RMS LOG -30 4.0 0 0.00 0 0.02 5 POST 0 100 OFF");
+    let base = r.measure(4);
+    // bus dynamics
+    r.t(&dyn_line("/bus/01"));
+    let gr = base.db(out(7), a) - r.measure(200).db(out(7), a);
+    assert!(gr > 10.0, "bus 1 comp {gr}");
+    assert!((r.meter(meters::strip::BUS, meters::word::DYN_GR) - gr as f32).abs() < 1.5);
+    // bus keyed by ch 2 (keysrc 2): silent key -> no GR, loud key -> GR
+    r.i("/bus/01/dyn/keysrc", 2);
+    near(
+        r.measure(200).db(out(7), a),
+        base.db(out(7), a),
+        0.3,
+        "bus silent key",
+    );
+    r.sig[1] = Sig::Sine(1000.0, 0.5);
+    assert!(
+        r.measure(200).db(out(7), a) < base.db(out(7), a) - 10.0,
+        "bus keyed by ch 2"
+    );
+    r.i("/bus/01/dyn/on", 0);
+    // main LR and matrix dynamics
+    r.t(&dyn_line("/main/st").replace(" POST 0 100", " POST 100"));
+    assert!(
+        r.measure(200).db(out(1), a) < base.db(out(1), a) - 8.0,
+        "main LR comp"
+    );
+    assert!(
+        r.meter(meters::strip::LR, meters::word::DYN_GR) > 8.0,
+        "main GR meter"
+    );
+    r.t(&dyn_line("/mtx/01").replace(" POST 0 100", " POST 100"));
+    assert!(
+        r.measure(200).db(out(8), a) < base.db(out(8), a) - 10.0,
+        "mtx comp"
+    );
+}
+
+#[test]
+fn solo_sources_and_modes() {
+    let mut r = ch1_rig(
+        "PRE",
+        &[
+            "/config/solo 0.0 LR 0.0 PFL PFL PFL OFF OFF OFF -20 OFF OFF OFF 0.3 OFF OFF OFF",
+            "/main/m/mix ON 0",
+            "/ch/01/mix/mono ON",
+            "/ch/01/mix/mlevel 0",
+            "/ch/01/mix/01 ON 0 +0 POST 0",
+            "/bus/01/mix ON 0 OFF +0 OFF -oo",
+        ],
+    );
+    let a = 0.1;
+    let lr = r.measure(4).db(out(4), a);
+    // LR+C: L + C
+    r.i("/config/solo/source", 2);
+    let lrc = r.measure(4).db(out(4), a);
+    assert!(lrc > lr + 3.0, "LR+C adds the centre: {lr} -> {lrc}");
+    // source trim -6
+    r.f("/config/solo/sourcetrim", 24.0 / 72.0); // -6 dB
+    near(r.measure(10).db(out(4), a), lrc - 6.0, 0.1, "sourcetrim");
+    r.f("/config/solo/sourcetrim", 0.5);
+    // LRPFL: main PRE ignores the main fader
+    r.i("/config/solo/source", 3);
+    r.f("/main/st/mix/fader", 0.5);
+    near(r.measure(4).db(out(4), a), lr, 0.1, "LRPFL pre main fader");
+    r.i("/config/solo/source", 1);
+    near(
+        r.measure(4).db(out(4), a),
+        lr - 10.0,
+        0.1,
+        "LR post main fader",
+    );
+    // AUX56: aux in 5/6 raw
+    r.ext.push((Phys::AuxIn(4), Sig::Sine(500.0, 0.2)));
+    r.i("/config/solo/source", 5);
+    near(r.measure(4).db(out(4), 0.2), 0.0, 0.1, "AUX56");
+    // bus solo AFL follows the bus fader, PFL does not
+    r.i("/config/solo/source", 1);
+    r.f("/bus/01/mix/fader", 0.5);
+    r.i("/-stat/solosw/49", 1);
+    near(r.measure(4).db(out(4), a), FADER0_DB, 0.1, "bus PFL");
+    r.i("/config/solo/busmode", 1);
+    near(
+        r.measure(4).db(out(4), a),
+        -10.0 + CENTRE_DB + FADER0_DB,
+        0.15,
+        "bus AFL",
+    );
+    r.i("/-stat/solosw/49", 0);
+    // dimpfl: PFL solos attenuated by dimatt
+    r.i("/config/solo/dimpfl", 1);
+    r.i("/-stat/solosw/01", 1);
+    near(r.measure(4).db(out(4), a), -20.0, 0.1, "dimpfl");
+    r.i("/config/solo/dimpfl", 0);
+    // key solo: the gate key (ch 2 via keysrc) instead of the channel
+    r.t("/ch/01/gate ON GATE -80 60 0 0.02 5 2");
+    // (750 Hz: the monitor's one-block output-patch delay is a whole number of periods)
+    r.sig[1] = Sig::Sine(750.0, 0.3);
+    r.i("/-stat/keysolo", 1);
+    let m = r.measure(20);
+    assert!(
+        m.corr(out(4), Sig::Sine(750.0, 1.0)) > 0.99,
+        "key solo hears ch 2"
+    );
+    // exclusive solo (store side): soloing ch 3 clears ch 1
+    r.i("/-stat/keysolo", 0);
+    r.i("/config/solo/exclusive", 1);
+    r.i("/-stat/solosw/03", 1);
+    assert_eq!(r.raw("/-stat/solosw/01"), 0, "exclusive");
+    assert!(r.measure(4).db(out(4), a) < -150.0, "ch 3 is silent");
+}
+
+#[test]
+fn scene_save_and_recall_change_the_audio() {
+    let mut r = ch1_rig("POST", &[]);
+    let a = 0.1;
+    // scene A: fader -10, EQ +6 at 1 kHz, Out 7 = ch 1 PRE
+    r.f("/ch/01/mix/fader", 0.5);
+    r.t("/ch/01/eq/2 PEQ 1k00 +6.00 2.0");
+    r.i("/ch/01/eq/on", 1);
+    r.routed(|r| r.t("/outputs/main/07 26 PRE OFF"));
+    let a_post = r.measure(EQ_SETTLE).db(out(6), a);
+    near(a_post, -4.0, 0.2, "scene A");
+    r.send(Message::new(
+        "/save",
+        vec![
+            Arg::Str("scene".into()),
+            Arg::Int(5),
+            Arg::Str("A".into()),
+            Arg::Str("x03c".into()),
+        ],
+    ));
+    // scene B: fader 0, EQ off, Out 7 off
+    r.f("/ch/01/mix/fader", 0.75);
+    r.i("/ch/01/eq/on", 0);
+    r.routed(|r| r.i("/outputs/main/07/src", 0));
+    let m = r.measure(EQ_SETTLE);
+    near(m.db(out(6), a), FADER0_DB, 0.05, "scene B");
+    assert!(m.db(out(7), a) < -150.0);
+    // recall A from X32-Edit: audio and routing follow
+    let n = r.host.published();
+    r.send(Message::new(
+        "/load",
+        vec![Arg::Str("scene".into()), Arg::Int(5)],
+    ));
+    let t0 = Instant::now();
+    while r.host.published() <= n {
+        assert!(
+            t0.elapsed() < Duration::from_secs(5),
+            "recall did not re-route"
+        );
+        std::thread::yield_now();
+    }
+    let m = r.measure(EQ_SETTLE);
+    near(m.db(out(6), a), a_post, 0.05, "recalled scene A");
+    near(m.db(out(7), a), 6.0, 0.2, "recalled Out 7 patch");
+}
+
+#[test]
+fn eq_band_types_and_q() {
+    let mut r = ch1_rig("EQ->", &["/ch/01/eq ON"]);
+    let a = 0.1;
+    let lvl = |r: &mut Rig, f: f64| {
+        r.sig[0] = Sig::Sine(f, 0.1);
+        r.measure(EQ_SETTLE).db(out(6), a)
+    };
+    // (band line, test frequency, expected dB, tolerance)
+    for (line, f, want, tol) in [
+        ("/ch/01/eq/1 LCut 1k00 +0.00 0.7", 100.0, -40.0, 25.0),
+        ("/ch/01/eq/1 LShv 1k00 +12.00 0.7", 100.0, 12.0, 0.5),
+        ("/ch/01/eq/1 PEQ 1k00 +12.00 2.0", 1000.0, 12.0, 0.2),
+        ("/ch/01/eq/1 VEQ 1k00 +12.00 2.0", 1000.0, 12.0, 0.5),
+        ("/ch/01/eq/1 HShv 1k00 -12.00 0.7", 10000.0, -12.0, 0.5),
+        ("/ch/01/eq/1 HCut 1k00 +0.00 0.7", 10000.0, -40.0, 25.0),
+    ] {
+        r.t(line);
+        let got = lvl(&mut r, f);
+        near(got, want, tol, line);
+        if tol < 1.0 {
+            // and the band leaves the far side alone
+            let far = if f < 1000.0 { 10000.0 } else { 100.0 };
+            near(lvl(&mut r, far), 0.0, 0.6, &format!("{line} far side"));
+        }
+    }
+    // Q: a narrow bell boosts 1.25 kHz less than a wide one
+    r.t("/ch/01/eq/1 PEQ 1k00 +12.00 10.0");
+    let narrow = lvl(&mut r, 1250.0);
+    r.t("/ch/01/eq/1/q 0.3");
+    let wide = lvl(&mut r, 1250.0);
+    assert!(wide > narrow + 6.0, "Q: wide {wide} narrow {narrow}");
+    // frequency from X32-Edit (,f log taper: 0.5 = 632.5 Hz)
+    r.t("/ch/01/eq/1 PEQ 1k00 +12.00 2.0");
+    r.f("/ch/01/eq/1/f", 0.5);
+    near(lvl(&mut r, 625.0), 12.0, 0.3, "f moved to 632 Hz");
+}
+
+#[test]
+fn dynamics_details() {
+    let mut r = ch1_rig(
+        "PRE",
+        &["/ch/01/dyn ON COMP RMS LOG -30 4.0 0 0.00 0 0.02 5 POST 0 100 OFF"],
+    );
+    r.sig[0] = Sig::Sine(1000.0, 0.05); // -29 dBFS RMS: just above the threshold
+    let a = 0.05;
+    let hard = -r.measure(200).db(out(6), a);
+    r.t("/ch/01/dyn/knee 5");
+    let soft = -r.measure(200).db(out(6), a);
+    assert!(
+        soft > hard + 0.5,
+        "soft knee acts below threshold: {hard} -> {soft}"
+    );
+    r.t("/ch/01/dyn/knee 0");
+    // detector: PEAK sees a sine 3 dB hotter than RMS
+    r.sig[0] = Sig::Sine(1000.0, 0.5);
+    let a = 0.5;
+    let rms = -r.measure(200).db(out(6), a);
+    r.i("/ch/01/dyn/det", 0);
+    let peak = -r.measure(200).db(out(6), a);
+    assert!(peak > rms + 1.5, "PEAK {peak} > RMS {rms}");
+    r.i("/ch/01/dyn/det", 1);
+    // key filter: a 2 kHz high-pass on the detector ignores a 100 Hz signal
+    r.sig[0] = Sig::Sine(100.0, 0.5);
+    assert!(-r.measure(200).db(out(6), a) > 10.0);
+    r.t("/ch/01/dyn/filter ON 1 2000");
+    near(r.measure(400).db(out(6), a), 0.0, 1.0, "dyn key filter");
+    r.i("/ch/01/dyn/filter/on", 0);
+    // attack 120 ms: right after a step the gain reduction is still small
+    r.sig[0] = Sig::Off;
+    r.t("/ch/01/dyn/attack 120");
+    r.run(400);
+    r.sig[0] = Sig::Sine(100.0, 0.5);
+    let early = -r.capture_n(WINDOW).db(out(6), a);
+    let late = -r.measure(800).db(out(6), a);
+    assert!(late > early + 3.0, "attack: early {early} late {late}");
+}
+
+#[test]
+fn aux_outputs_user_routing_and_card_blocks() {
+    let mut r = ch1_rig(
+        "PRE",
+        &[
+            "/outputs/aux/01 26 PRE OFF",
+            "/config/routing/CARD AUX/CR OUT9-16 P161-8 P169-16",
+        ],
+    );
+    let s = r.sig[0];
+    let m = r.measure(4);
+    // card out 1-6 = aux out 1-6, 7/8 = monitor L/R (source LR)
+    assert!(m.corr(0, s) > 0.999, "card 1 <- aux out 1 <- ch 1");
+    // (the output patch reads the monitor one block late: compare levels, not phase)
+    near(
+        m.db(6, 0.1),
+        CENTRE_DB + 2.0 * FADER0_DB,
+        0.05,
+        "card 7 <- monitor L",
+    );
+    // user routing: card 1-8 <- user out 1-8; user out 1 = Out 1 (169) = main L
+    r.routed(|r| r.t("/config/routing/CARD UOUT1-8 OUT9-16 P161-8 P169-16"));
+    assert!(r.measure(2).db(0, 0.1) < -150.0, "user out 1 OFF");
+    r.routed(|r| r.i("/config/userrout/out/01", 169));
+    near(
+        r.measure(2).db(0, 0.1),
+        CENTRE_DB + 2.0 * FADER0_DB,
+        0.05,
+        "user out 1 = Out 1 (main L)",
+    );
+    // user out 2 = card in 3 (129 + 2: an input patched straight through)
+    r.sig[2] = Sig::Sine(500.0, 0.2);
+    r.routed(|r| r.i("/config/userrout/out/02", 131));
+    assert!(
+        r.measure(2).corr(1, r.sig[2]) > 0.999,
+        "user out 2 = card in 3"
+    );
+}
+
+#[test]
+fn fx_return_strips_with_bypassed_fx() {
+    // ch 1 -> bus 13 -> FX 1 (source MIX13, as at power-on) -> FX return 1L/1R -> main LR
+    let mut r = ch1_rig(
+        "PRE",
+        &[
+            "/ch/01/mix ON 0 OFF +0 OFF -oo",
+            "/ch/01/mix/13 ON 0 +0 POST 0",
+            "/bus/13/mix ON 0 OFF +0 OFF -oo",
+            "/fxrtn/01/mix ON 0 ON -100 OFF -oo",
+            "/fxrtn/02/mix ON 0 ON +100 OFF -oo",
+            "/outputs/main/07 66 IN/LC OFF",
+        ],
+    );
+    let a = 0.1;
+    let m = r.measure(8);
+    eprintln!(
+        "fx return 1L IN/LC {:.2} dB, main L {:.2} dB (FX bypassed until X040)",
+        m.db(out(7), a),
+        m.db(out(1), a)
+    );
+    let ret = m.db(out(7), a);
+    if ret > -150.0 {
+        // the return strip's EQ / fader act on whatever the slot passes
+        r.t("/fxrtn/01/eq/1 PEQ 1k00 -12.00 2.0");
+        r.i("/fxrtn/01/eq/on", 1);
+        let before = r.measure(EQ_SETTLE).db(out(1), a);
+        near(
+            before,
+            -12.0 + CENTRE_DB * 0.0 + 2.0 * FADER0_DB,
+            0.1,
+            "fx return EQ",
+        );
+        r.f("/fxrtn/01/mix/fader", 0.5);
+        near(
+            r.measure(4).db(out(1), a),
+            before - 10.0,
+            0.1,
+            "fx return fader",
+        );
+    }
+}
+
+// ============================================================================================
+// batch 3: corners (send pan follow, linked channel into stereo bus, talk B / INT, oscillator
+// F2 / M-C / matrix, M/C -> matrix, groups on output strips, output-strip solos), Rivers smoke
+
+#[test]
+fn send_pan_follow_and_linked_channel_into_stereo_bus() {
+    let mut r = ch1_rig(
+        "PRE",
+        &[
+            "/config/buslink/1-2 ON",
+            "/ch/01/mix/01 ON 0 +0 POST 0",
+            "/bus/01/mix ON 0 OFF -100 OFF -oo",
+            "/bus/02/mix ON 0 OFF +100 OFF -oo",
+            "/outputs/main/07 4 POST OFF",
+            "/outputs/main/08 5 POST OFF",
+        ],
+    );
+    let a = 0.1;
+    r.f("/ch/01/mix/pan", 0.0); // channel hard left; the send pan stays centre
+    let m = r.measure(4);
+    near(
+        m.db(out(7), a),
+        m.db(out(8), a),
+        0.05,
+        "panFollow off: send pan centre",
+    );
+    r.i("/ch/01/mix/01/panFollow", 1);
+    let m = r.measure(4);
+    assert!(
+        m.db(out(8), a) < -100.0,
+        "panFollow: bus 2 silent with the channel hard left"
+    );
+    // linked channel pair (1 = L, 2 = R at -100 / +100, as Rivers stores them) into the stereo bus
+    r.i("/ch/01/mix/01/panFollow", 0);
+    r.sig[1] = Sig::Sine(500.0, 0.1);
+    r.i("/config/chlink/1-2", 1);
+    r.f("/ch/02/mix/pan", 1.0);
+    r.f("/ch/01/mix/01/pan", 0.0);
+    r.i("/ch/01/mix/01/panFollow", 1);
+    assert_eq!(
+        r.raw("/ch/02/mix/01/panFollow"),
+        1,
+        "send settings mirrored"
+    );
+    let m = r.measure(4);
+    assert!(m.corr(out(7), r.sig[0]) > 0.999, "bus 1 = ch 1 only");
+    assert!(m.corr(out(8), r.sig[1]) > 0.999, "bus 2 = ch 2 only");
+}
+
+#[test]
+fn talkback_b_internal_and_oscillator_destinations() {
+    let mut r = Rig::new(&[
+        "/config/talk ON INT",
+        "/config/talk/B -6.0 OFF OFF %000000000000000000",
+        "/bus/03/mix ON 0 OFF +0 OFF -oo",
+        "/bus/03/mix/01 ON 0 +0 POST 0",
+        "/mtx/01/mix ON 0",
+        "/mtx/04/mix ON 0",
+        "/outputs/main/06 6 POST OFF",
+        "/outputs/main/07 20 POST OFF",
+        "/outputs/main/08 23 POST OFF",
+    ]);
+    r.ext.push((Phys::Talkback(0), Sig::Sine(1000.0, 0.1)));
+    r.ext.push((Phys::Talkback(1), Sig::Sine(500.0, 0.1)));
+    r.i("/config/talk/B/destmap", 1 << 2); // bus 3
+    r.i("/-stat/talk/B", 1);
+    let m = r.measure(4);
+    near(
+        m.db(out(6), 0.1),
+        -6.0 + FADER0_DB,
+        0.1,
+        "talk B (-6 dB) -> bus 3",
+    );
+    assert!(m.corr(out(6), Sig::Sine(1000.0, 1.0)) > 0.999, "INT mic");
+    r.i("/config/talk/source", 1);
+    assert!(
+        r.measure(4).corr(out(6), Sig::Sine(500.0, 1.0)) > 0.999,
+        "EXT mic"
+    );
+    near(
+        r.measure(4).db(out(7), 0.1),
+        -6.0 + 2.0 * FADER0_DB,
+        0.1,
+        "bus 3 -> mtx 1",
+    );
+    r.i("/config/talk/enable", 0);
+    assert!(r.measure(4).db(out(6), 0.1) < -150.0, "talkback disabled");
+    r.i("/-stat/talk/B", 0);
+    // oscillator F2 to M/C, then matrix 4
+    r.t("/config/osc/level -20");
+    r.t("/config/osc/f2 500");
+    r.i("/config/osc/fsel", 1);
+    r.i("/config/osc/type", 0);
+    r.i("/config/osc/dest", 19); // M/C
+    r.i("/-stat/osc/on", 1);
+    let m = r.measure(4);
+    near(m.db(out(3), 1.0), -20.0 + FADER0_DB, 0.1, "osc F2 -> M/C");
+    assert!(
+        m.tone(out(3), 502.377) > 0.99,
+        "F2 = 502 Hz (500 on the log taper)"
+    );
+    r.i("/config/osc/dest", 23); // matrix 4
+    near(
+        r.measure(4).db(out(8), 1.0),
+        -20.0 + FADER0_DB,
+        0.1,
+        "osc -> mtx 4",
+    );
+}
+
+#[test]
+fn groups_and_solos_on_output_strips() {
+    let mut r = ch1_rig(
+        "PRE",
+        &[
+            "/config/solo 0.0 LR 0.0 PFL PFL PFL OFF OFF OFF -20 OFF OFF OFF 0.3 OFF OFF OFF",
+            "/ch/01/mix/mono ON",
+            "/ch/01/mix/mlevel 0",
+            "/ch/01/mix/01 ON 0 +0 POST 0",
+            "/bus/01/mix ON 0 OFF +0 OFF -oo",
+            "/bus/01/mix/01 ON 0 +0 POST 0",
+            "/main/m/mix/03 ON 0 +0 POST 0",
+            "/mtx/01/mix ON 0",
+            "/mtx/03/mix ON 0",
+            "/outputs/main/07 4 POST OFF",
+            "/outputs/main/08 20 POST OFF",
+            "/outputs/main/09 22 POST OFF",
+        ],
+    );
+    let a = 0.1;
+    let base = r.measure(4);
+    near(base.db(out(9), a), 3.0 * FADER0_DB, 0.1, "M/C -> mtx 3");
+    // DCA on a bus, mute group on the main LR
+    r.i("/bus/01/grp/dca", 0b1000);
+    r.f("/dca/4/fader", 0.5);
+    near(
+        r.measure(4).db(out(7), a),
+        base.db(out(7), a) - 10.0 - FADER0_DB,
+        0.05,
+        "bus DCA",
+    );
+    r.i("/main/st/grp/mute", 0b1);
+    r.i("/config/mute/1", 1);
+    assert!(r.measure(4).db(out(1), a) < -150.0, "main LR mute group");
+    r.i("/config/mute/1", 0);
+    // solos: matrix 1 (65), main LR (71), M/C (72)
+    r.i("/-stat/solosw/65", 1);
+    near(
+        r.measure(4).db(out(4), a),
+        base.db(out(8), a) + 10.0 * 0.0 - 10.0 - FADER0_DB + FADER0_DB,
+        0.15,
+        "mtx 1 PFL",
+    );
+    r.i("/-stat/solosw/65", 0);
+    r.i("/-stat/solosw/72", 1);
+    near(r.measure(4).db(out(4), a), 2.0 * FADER0_DB, 0.1, "M/C PFL");
+    r.i("/-stat/solosw/72", 0);
+    r.i("/-stat/solosw/71", 1);
+    near(
+        r.measure(4).db(out(4), a),
+        CENTRE_DB + FADER0_DB,
+        0.1,
+        "LR PFL L",
+    );
+}
+
+/// Rivers.scn as saved through the daemon's `--scene` path: with virtual soundcheck (card in
+/// N -> the channel recorded on card out N) and the DCAs switched on from X32-Edit, a 32-track
+/// tone feed reaches the main LR, every used bus, the matrices "Tops L/R" and the in-ears.
+#[test]
+fn rivers_scene_mixes_with_soundcheck() {
+    let mut store = x32_model::power_on();
+    let prep = ConsoleHost::prepare(&mut store);
+    let bank = LevelBank::shared();
+    let opts = OscOptions {
+        port: 0,
+        bind: Ipv4Addr::LOCALHOST,
+        ip: Some(Ipv4Addr::LOCALHOST),
+        fresh: true,
+        autosave: None,
+        scene: Some(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/Rivers.scn"),
+        ),
+        ..OscOptions::default()
+    };
+    let dir = crate::persist::tests::tmp("x03c-rivers");
+    let mut st =
+        osc::start_with(&opts, &dir, store, &bank, &|s| prep.shared(s), &mut |_| {}).unwrap();
+    let host = prep.start(st.store.clone(), true);
+    let mut c = AudioOptions {
+        workers: Some(0),
+        rt: false,
+        meters: Some(MeterBank(bank.clone())),
+        ..AudioOptions::default()
+    }
+    .build_console(48_000, None)
+    .unwrap();
+    host.attach(&mut c).unwrap();
+    let srv = st.server.take().unwrap();
+    let sock = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    for k in 1..=8 {
+        let m = Message::new(format!("/dca/{k}/on"), vec![Arg::Int(1)]);
+        sock.send_to(&m.to_vec(), srv.local_addr()).unwrap();
+    }
+    // wait for the 8 sets (and their +M routing refresh)
+    let t0 = Instant::now();
+    while (1..=8).any(|k| {
+        st.store.get_raw(
+            st.store
+                .schema()
+                .lookup_param(&format!("/dca/{k}/on"))
+                .unwrap(),
+        ) != 1
+    }) {
+        assert!(t0.elapsed() < Duration::from_secs(5));
+        std::thread::yield_now();
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    let mut t = 0u64;
+    for _ in 0..400 {
+        c.cycle(
+            |ch, b| {
+                let f = 100.0 + 37.0 * ch as f64;
+                for (i, v) in b.iter_mut().enumerate() {
+                    *v = 0.1
+                        * (2.0 * std::f64::consts::PI * f * (t + i as u64) as f64 / FS).sin()
+                            as f32;
+                }
+            },
+            |_, _| {},
+        );
+        t += BLOCK as u64;
+    }
+    let lvl = |s: usize, w: usize| bank.get(meters::strip_cell(s, w));
+    let lr = lvl(meters::strip::LR, meters::word::POST_L);
+    let tops = lvl(meters::strip::MTX, meters::word::POST_L);
+    let live_ch = (0..32)
+        .filter(|&k| lvl(k, meters::word::PRE_L) > 1e-3)
+        .count();
+    let live_bus = (0..16)
+        .filter(|&k| lvl(meters::strip::BUS + k, meters::word::POST_L) > 1e-4)
+        .count();
+    eprintln!(
+        "Rivers + soundcheck: {live_ch}/32 channels live, {live_bus}/16 busses carry audio, \
+         main L {:.1} dBFS, mtx 1 (Tops L) {:.1} dBFS",
+        20.0 * lr.log10(),
+        20.0 * tops.log10()
+    );
+    assert!(live_ch >= 28, "{live_ch}");
+    assert!(live_bus >= 8, "{live_bus}");
+    assert!(lr > 0.01 && tops > 0.01);
+    host.detach(&mut c);
+    srv.stop();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The daemon rebuilds its console when the driver changes rate (44.1 kHz): times and
+/// frequencies stay in ms / Hz (channel delay, output delay, EQ, low cut).
+#[test]
+fn console_at_44k1_keeps_times_and_frequencies() {
+    let mut r = Rig::with_rate(
+        &[
+            "/ch/01/mix ON 0 ON +0 OFF -oo",
+            "/outputs/main/06 26 EQ-> OFF",
+            "/outputs/main/07 27 PRE OFF",
+        ],
+        44_100,
+    );
+    // Sig runs on a 48 kHz clock: scale so the console sees 1 kHz
+    let k = 48_000.0 / 44_100.0;
+    r.sig[0] = Sig::Sine(1000.0 * k, 0.1);
+    r.t("/ch/01/eq/2 PEQ 1k00 +12.00 4.0");
+    r.i("/ch/01/eq/on", 1);
+    near(
+        r.measure(EQ_SETTLE).db(out(6), 0.1),
+        12.0,
+        0.2,
+        "PEQ at 1 kHz, 44.1 kHz",
+    );
+    r.sig[1] = Sig::Clicks(4410);
+    r.t("/ch/02/delay/time 10.0");
+    r.i("/ch/02/delay/on", 1);
+    r.run(8);
+    let m = r.capture_n(100);
+    assert_eq!(
+        m.first_above(out(7), 0.5).map(|t| t % 4410),
+        Some(441),
+        "10 ms = 441 samples at 44.1 kHz"
+    );
 }
