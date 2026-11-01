@@ -2,10 +2,10 @@
 id: X022
 title: Host output bridge + routing config
 stage: S2
-status: todo
-owner: -
+status: in_progress
+owner: agent-X022
 depends: [X001, X021]
-branch: -
+branch: task/X022
 ---
 
 ## Goal
@@ -22,3 +22,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 ## Log
 - 2026-11-01 coordinator: created.
 - 2026-11-01 coordinator: from X001 — x32-hostio tap set is still Wing's (mon, main 1-4, bus, mtx 1-8, local_out); replace with X32 outputs. Also fix rustdoc link to private REBALANCE_CYCLES in x32-engine sched docs.
+- 2026-11-01 agent-X022: started on task/X022 (worktree .claude/worktrees/x022). Plan: X32 tap set in config.rs, router.rs (tap->port resolve, RT feed set with lock-free hot swap), daemon wiring (--hostio, control.sock, status.json forked from wing-sim T064), rustdoc fix.
