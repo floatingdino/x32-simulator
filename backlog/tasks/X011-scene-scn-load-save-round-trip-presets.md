@@ -2,7 +2,7 @@
 id: X011
 title: Scene .scn load/save round-trip (+ presets)
 stage: S1
-status: review
+status: done
 owner: agent-X011
 depends: [X010]
 branch: task/X011
@@ -56,3 +56,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   confirmed by sample.snp); (2) confirm the channel-preset scope byte (we use the low byte; high byte is 0x3f in
   all factory presets but one) and the safes group node sets on hardware; (3) headamp mapping for non-local
   sources (AES50) in channel presets; (4) decide whether ParamStore::new() should start at power-on state.
+- 2026-11-01 coordinator: merged. Decision on follow-up 4: keep ParamStore::new() at step 0 for tests; the daemon starts from power_on() (X014).

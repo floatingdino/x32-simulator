@@ -23,3 +23,4 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
 - 2026-11-01 coordinator: created.
 - 2026-11-01 coordinator (from X016): .shw format pinned (fixtures/formats/sample.shw, relative /-show/showfile/ lines); load data/schema/x32-defaults-internal.scn for -prefs/-stat/-libs defaults; human follow-up: diff real console show/snippet/preset saves vs fixtures/formats.
 - 2026-11-01 coordinator (from X012): implement x32-proto Library trait (/copy /add /save /load /rename /delete currently answer failure); handle /-action/goscene|gocue|gosnippet; define when a cue exists.
+- 2026-11-01 coordinator (from X011): build snippet line layout from filter masks (only first two channel filter bits confirmed); recall settings plug into X011's per-parameter guard; scene safes groups mapping needs hardware confirmation.
