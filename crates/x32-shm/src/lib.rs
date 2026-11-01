@@ -1,7 +1,7 @@
 //! Daemon side of the driver<->daemon shared-memory transport.
 //!
 //! Forked from wing-simulator wing-shm @ 957b406 (32x32 channels, shm name `/x32sim.audio.v1`,
-//! magic `'X32S'`; the C header `driver/include/x32_shm.h` arrives with the driver fork, X020).
+//! magic `'X32S'`; the C header is `driver/include/x32_shm.h`, X020).
 //!
 //! The X32 Simulator HAL driver (`driver/`, C++) and the `x32-sim` daemon
 //! exchange 32x32 channels of f32 audio through the POSIX shm object

@@ -108,15 +108,6 @@ fn compile_and_run(lang: &str, std: &str, src: &Path, out: &Path) -> Vec<u64> {
 
 #[test]
 fn c_header_matches_rust_layout() {
-    // The C header arrives with the driver fork (X020); until then there is nothing to compare.
-    let header = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../driver/include/x32_shm.h");
-    if !header.exists() {
-        println!(
-            "c_header_matches_rust_layout: skipped ({} not present yet)",
-            header.display()
-        );
-        return;
-    }
     let t = table();
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     let src = dir.join("x32_shm_layout_probe.c");
