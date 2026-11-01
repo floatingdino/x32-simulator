@@ -151,7 +151,7 @@ bump on the setting thread) and poll `ChangeWatch::take()` from their own loop. 
 
 ### Not bound yet (popped and ignored)
 
-`/config/mono/link`, solo / monitor (X038), `automix` (X03B), routing (`/config/routing`, `/outputs` src/pos,
+`/config/mono/link`, solo / monitor (X038), routing (`/config/routing`, `/outputs` src/pos,
 channel `source`: X023 `RoutingControl`), aux/fx links and the other `linkcfg` fields (parameter mirroring is the
 control-side `x32_blocks::assembly::link::LinkMirror`).
 
@@ -217,6 +217,17 @@ it recomputes its partner's send sum from the composer-mirrored gains (`param::P
 are mirrored by `LinkMirror`. Matrix "input trim" does not exist on the X32 (`/mtx/NN/preamp` = polarity
 only). Tests: `x32-blocks/tests/output_strips.rs`, `no_alloc_output_strips.rs`, `mix::tests`
 `bus_and_matrix_partner_sums_and_link_flags`, `tests/output_delay.rs`.
+
+### Automix (X03B)
+
+`mix::automix` (module docs: evidence, law, tap point). Channels 1-8 each own an `Automix` (attached by `topology` with
+`StripNode::with_automix`, one shared `AutomixShared` per graph). `/ch/01..08/automix/{group,weight}` -> plain
+`param::AUTOMIX_GROUP / AUTOMIX_WEIGHT`, `/config/amixenable/{X,Y}` -> fan-out `param::AUTOMIX_ENABLE + 0/1` to the 8
+channels. Per block the member detects its `PRE` signal, publishes its weighted power into the parity slot
+`cycle & 1` and shares against the other members' previous-block slot (schedule-independent, no barrier), then
+multiplies the ramped gain into `POST` and the pan taps. Telemetry `AUTOMIX_GR_DB` (block = channel) ->
+`meters::automix_cell` -> `/meters/16`. Cost 0.68 us per block for all 8 (`cargo bench -p x32-engine --bench automix`).
+Tests: `mix::automix::tests` (law), `tests/automix.rs` (console + meters), `tests/alloc_automix.rs` (zero alloc).
 
 ### X035 full-scene measurement (`cargo bench -p x32-blocks --bench strip_assembly`)
 

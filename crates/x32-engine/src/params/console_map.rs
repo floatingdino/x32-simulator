@@ -19,11 +19,13 @@
 //! | `/headamp/NNN/gain` | input router | `MIX` | `InputRouter::HEADAMP + NNN`, linear gain (X035: applied to the source) |
 //! | `/config/chlink/<pair>` | both channels of the pair | `MIX` | `param::LINK_PAIR`, 0/1 (fan-out) |
 //! | `/config/linkcfg/dyn` | ch 1-32 | `MIX` | `param::LINK_DYN`, 0/1 (fan-out) |
+//! | `/ch/01..08/automix/{group,weight}` | ch 1-8 | `MIX` | `param::AUTOMIX_GROUP` (0 OFF, 1 X, 2 Y), `AUTOMIX_WEIGHT` (dB) ([`crate::mix::automix`]) |
+//! | `/config/amixenable/{X,Y}` | ch 1-8 | `MIX` | `param::AUTOMIX_ENABLE + 0/1`, 0/1 (fan-out) |
 //!
 //! Values are engineering units ([`super::Conv::Eng`]) unless the table says otherwise. Not bound
 //! yet (popped and ignored): names/icons/colours, `/config/{aux,fx}link` and the other `linkcfg`
 //! fields (parameter mirroring is a control-side store hook, `x32_blocks::assembly::link`),
-//! `/config/mono/link`, solo / monitor (X038), `automix` (X03B), routing (`/config/routing`,
+//! `/config/mono/link`, solo / monitor (X038), `/ch/09..32/automix` (group is always OFF), routing (`/config/routing`,
 //! `/outputs` src/pos: X023 `RoutingControl`), and everything outside the scene (`/-stat`,
 //! `/-prefs`, ...).
 
@@ -298,6 +300,31 @@ pub fn bind_console_into(b: &mut ParamMapBuilder, t: &Topology) -> Result<(), Bi
         .map(|c| (t.strip(StripRef::Ch(c as u8)), block::MIX, param::LINK_DYN))
         .collect();
     b.bind_fanout("/config/linkcfg/dyn", &all, Conv::Eng)?;
+
+    // automixer (X03B): ch 1-8 group / weight, group enables fanned out to the 8 channels
+    let amix = crate::mix::automix::CHANNELS;
+    for c in 0..amix {
+        let node = t.strip(StripRef::Ch(c as u8));
+        let fields = [
+            ("group", param::AUTOMIX_GROUP),
+            ("weight", param::AUTOMIX_WEIGHT),
+        ];
+        b.bind_fields(
+            &format!("/ch/{:02}/automix", c + 1),
+            node,
+            block::MIX,
+            &fields,
+        )?;
+    }
+    for (k, g) in ["X", "Y"].iter().enumerate() {
+        let targets: Vec<_> = (0..amix)
+            .map(|c| {
+                let node = t.strip(StripRef::Ch(c as u8));
+                (node, block::MIX, param::AUTOMIX_ENABLE + k as u16)
+            })
+            .collect();
+        b.bind_fanout(&format!("/config/amixenable/{g}"), &targets, Conv::Eng)?;
+    }
 
     // FX slots
     for k in 0..FX_SLOTS {

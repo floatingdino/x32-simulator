@@ -34,8 +34,11 @@
 //!   as `param::LINK_PAIR` (`StripNode::with_partner_sum`).
 //! * **Smoothing**: the composer emits target gains; the strip nodes and send sums ramp every
 //!   changed gain linearly across the next block (no steps; `tests/recall.rs`).
+//! * **Automix** ([`automix`], X03B): Dugan-style gain sharing of ch 1-8 in groups X / Y, applied
+//!   by the channel strip node on its post-fader path.
 //! * Not modelled yet: `/config/mono/link` (M/C follows main LR), solo, monitor (X038).
 
+pub mod automix;
 pub mod compose;
 pub mod law;
 pub mod mute;

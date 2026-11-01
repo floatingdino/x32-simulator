@@ -96,7 +96,7 @@ USB recorder (2-track), 128 headamps (local + 2x AES50 48).
 | LR assign | `/ch/xx/mix/st` | | [O] |
 | M/C assign + level | `/ch/xx/mix/{mono, mlevel}` | mono/centre send level is post-fader (after the fader, independent of LR pan) [I] | [O][M] |
 | Sends | `/ch/xx/mix/01..16/{on,level}` + odd sends `/pan,/type` (+ fw4 5th field) | section 7 | [O][S] |
-| Automix | `/ch/xx/automix/{group OFF/X/Y, weight -12..+12 dB}` | all 32 channels in fw 4; position in chain [I] | [S] |
+| Automix | `/ch/xx/automix/{group OFF/X/Y, weight -12..+12 dB}`, `/config/amixenable X Y` | node on all 32 channels in fw 4 but only ch 1-8 offer X/Y (schema enum); fw 3.0 "Dugan-style gain sharing on two independent groups" for ch 1-8. X03B: detect on `PRE`, gain on the post-fader path (pre-fader sends not automixed) [I]; law `sqrt(Pw_i / sum Pw)` (`x32_engine::mix::automix`) | [S][W] |
 | DCA / mute grp | `/ch/xx/grp/{dca bitmap 8, mute bitmap 6}` | | [O][S] |
 
 Block diagram text for the channel (p. 70 [M]) reads, in order: `CH 1-32 | LOW CUT | GATE/DUCK | INSERT | 4-BAND EQ |
@@ -307,7 +307,10 @@ Linking is a control-plane mirror for most parameters; the DSP consequences are 
 4. Order of **dyn PRE vs insert PRE** (both "pre-EQ").
 5. **Pan law** (LR and LCR), balance law for stereo strips, M/C `mlevel` behaviour in LCR mode, `/config/mono/link`.
 6. `GRP` send semantics (send level applied? follows LR assign?).
-7. Automix gain-sharing point in the strip (pre/post fader) and law (X03B).
+7. Automix gain-sharing point in the strip (pre/post fader) and law (X03B implemented PRE detection, post-fader
+   gain, constant-power share, 5 ms / 100 ms detector, muted member leaves the sum). Test: ch 1 + 2 in X, equal pink
+   noise -> expect -3 dB each on a POST send and 0 dB on a PRE send; ch 1 weight +6 -> -1.0 / -7.0 dB; mute ch 2 ->
+   ch 1 back to 0 dB; compare `/meters/16` words with the measured gains.
 8. Oscillator injection (replaces or sums with the destination bus signal) and talkback compressor settings.
 9. Insert of a stereo FX on a mono strip; stereo FX on linked pair (L/R mapping).
 10. fw 4 extra fields: 5th field of odd sends, `/config/userrout`, output polarity, `/ch/xx/automix` (X003).

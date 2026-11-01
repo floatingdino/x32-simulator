@@ -538,6 +538,13 @@ pub mod param {
     pub const PAN_L: u16 = 5;
     /// Strip: linear gain of the right pan leg (X036).
     pub const PAN_R: u16 = 6;
+    /// Channel 1-8: automix group 0 OFF / 1 X / 2 Y (`/ch/NN/automix/group`, X03B,
+    /// [`crate::mix::automix`]).
+    pub const AUTOMIX_GROUP: u16 = 12;
+    /// Channel 1-8: automix weight, dB (`/ch/NN/automix/weight`).
+    pub const AUTOMIX_WEIGHT: u16 = 13;
+    /// Channel 1-8: automix group X (`+ 0`) / Y (`+ 1`) enabled, 0/1 (`/config/amixenable`).
+    pub const AUTOMIX_ENABLE: u16 = 14;
     /// Strip: linear gain of send-sum input `n` is parameter `SEND + n`.
     pub const SEND: u16 = 16;
     /// Bus / matrix strip: linear gain of input `n` in its odd/even partner's send sum
@@ -595,6 +602,8 @@ pub struct StripNode {
     /// `(post gain, pan L, pan R)` applied at the end of the last block (X03A ramps).
     applied: [f32; 3],
     partner: Option<Partner>,
+    /// Automixer of channels 1-8 (X03B).
+    automix: Option<crate::mix::automix::Automix>,
 }
 
 /// Stereo-link partner of a mono strip: while the pair (and, on input channels, its dynamics)
@@ -634,6 +643,7 @@ impl StripNode {
             stereo,
             applied: [1.0; 3],
             partner: None,
+            automix: None,
         }
     }
 
@@ -661,6 +671,18 @@ impl StripNode {
             buf: vec![0.0; block.max(1)].into_boxed_slice(),
         });
         self
+    }
+
+    /// Make this (mono) strip an automix member channel (X03B): the automix gain multiplies the
+    /// post-fader outputs, detected on `PRE`.
+    pub fn with_automix(mut self, am: crate::mix::automix::Automix) -> Self {
+        self.automix = Some(am);
+        self
+    }
+
+    /// The automixer of this strip, if it has one.
+    pub fn automix(&self) -> Option<&crate::mix::automix::Automix> {
+        self.automix.as_ref()
     }
 
     /// True while the gate/dynamics detect on the linked pair.
@@ -774,6 +796,9 @@ impl Processor for StripNode {
                     r[i] = gr * p;
                 }
             }
+            if let Some(am) = self.automix.as_mut() {
+                am.process(ctx, pre, self.fader.mute, &mut [post, l, r]);
+            }
         }
     }
 
@@ -815,6 +840,11 @@ impl Processor for StripNode {
                         sum.set_gain((p - param::PAIR_SEND) as usize, value);
                     }
                 }
+                p if crate::mix::automix::Automix::handles(p) => {
+                    if let Some(am) = self.automix.as_mut() {
+                        am.set_param(p, value);
+                    }
+                }
                 p if p >= param::SEND => {
                     self.sum.set_gain((p - param::SEND) as usize, value);
                 }
@@ -846,6 +876,13 @@ impl Processor for StripNode {
     fn telemetry(&mut self, out: &mut TelemetryWriter<'_>) {
         for s in Slot::ALL {
             self.chain.block_mut(s).telemetry(block::slot(s), out);
+        }
+        if let Some(am) = &self.automix {
+            out.push(
+                am.channel() as u8,
+                crate::params::telemetry_kind::AUTOMIX_GR_DB,
+                am.gain_reduction_db(),
+            );
         }
     }
 }

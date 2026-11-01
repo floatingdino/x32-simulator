@@ -26,13 +26,13 @@ impl StripBlock for Words {
 }
 const FX14_LAST: usize = m::FX14_WORDS - 1;
 
-/// A gate reporting its state, an automixer reporting gains (X03B), on ch 1.
+/// A gate reporting its state on ch 1 (automix telemetry comes from the real automixer of
+/// ch 1-8 since X03B: `tests/automix.rs`).
 struct GateAm;
 impl StripBlock for GateAm {
     fn process(&mut self, _: &ProcessCtx, _: &mut StripAudio<'_>) {}
     fn telemetry(&mut self, b: u8, out: &mut TelemetryWriter<'_>) {
         out.push(b, telemetry_kind::GATE_STATE, 0.25);
-        out.push(2, telemetry_kind::AUTOMIX_GR_DB, 3.0);
     }
 }
 
@@ -140,5 +140,6 @@ fn fx_sends_words_gate_state_and_automix() {
         bank.get(m::strip_cell(m::strip::CH, m::word::GATE_STATE)),
         0.75
     );
-    assert_eq!(bank.get(automix_cell(2)), 3.0);
+    // ch 3 is in no automix group: no gain reduction
+    assert_eq!(bank.get(automix_cell(2)), 0.0);
 }

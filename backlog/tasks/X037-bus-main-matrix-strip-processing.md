@@ -49,3 +49,8 @@ See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the
   - Proposed follow-ups: hardware-verify linked bus/matrix detection and which tap a bus key uses [I];
     main LR insert with a mono FX half (stereo strip) semantics (X040); skip the partner chain's EQ when
     the Dyn slot is off or POST-EQ-independent (perf).
+- 2026-11-01 agent-X037: merged main (X03B automix) into task/X037. Conflicts in crates/x32-engine/src/strip.rs
+  (kept `with_partner_sum` + `with_automix`; `set_param` arms PAIR_SEND (0x4000..) then automix (12..=15) then
+  SEND (16..): no number collisions, LINK_PAIR stays 3) and docs/research/engine.md (kept both the Output strips
+  (X037) and Automix (X03B) sections). topology.rs auto-merged (partner sum + automix both attached). `make check`
+  passes. Status stays review.
