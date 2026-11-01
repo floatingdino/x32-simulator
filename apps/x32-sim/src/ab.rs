@@ -848,7 +848,7 @@ mod tests {
     #[test]
     fn toggle_switches_audible_mix() {
         let mut store = power_on();
-        let prep = crate::console_host::ConsoleHost::prepare(&mut store);
+        let prep = x32_sim::console_host::ConsoleHost::prepare(&mut store);
         let store = Arc::new(store);
         let host = prep.start(store.clone(), true);
         let mut c = Console::placeholder(ConsoleConfig {
