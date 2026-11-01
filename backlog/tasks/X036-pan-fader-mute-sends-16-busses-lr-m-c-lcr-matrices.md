@@ -1,0 +1,23 @@
+---
+id: X036
+title: Pan, fader, mute, sends, 16 busses, LR, M/C (LCR), matrices
+stage: S3
+status: todo
+owner: -
+depends: [X035]
+branch: -
+---
+
+## Goal
+Fader taper, pan law, 16 sends with taps (IN/PreEQ/PostEQ/PRE/POST/GRP), bus linking, LR + mono/centre incl. LCR mode, 6 matrices with sends from busses/LR/MC.
+
+## Context
+See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the equivalent Wing task:
+/Users/sam/code/wing-simulator (backlog/tasks, docs/research) — read-only.
+
+## Acceptance criteria
+- [ ] Mix-sum tests for Rivers.scn send layout
+- [ ] Pan law test
+
+## Log
+- 2026-11-01 coordinator: created.

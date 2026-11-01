@@ -1,0 +1,49 @@
+# Backlog index
+
+Source of truth is each task file's header. `python3 tools/backlog.py [--ready]`.
+
+```
+X001  S0 todo        -            Repo scaffold: workspace + forked reusable crates
+X002  S0 todo        -            Research: X32 OSC protocol + X32-Edit session
+X003  S0 todo        -            Research: X32 parameter schema (every node)
+X004  S0 todo        -            Research: X32 signal flow + DSP model catalog
+X005  S0 todo        -            Research: X32 firmware container (timeboxed 2h)
+X006  S0 todo        -            Research: Wing Simulator reuse audit + DSP licensing
+X010  S1 todo        -            x32-model: generated node tree + values/tapers
+X011  S1 todo        -            Scene .scn load/save round-trip (+ presets)
+X012  S1 todo        -            OSC server UDP 10023 (get/set/node/subscriptions)
+X013  S1 todo        -            Meter transport (synthetic)
+X014  S1 todo        -            Milestone v0.1: X32-Edit control loop
+X015  S1 todo        -            Shows, scenes, snippets, cues, libraries + persistence
+X020  S2 todo        -            HAL driver: X32 Simulator 32x32
+X021  S2 todo        -            Engine RT host + parallel scheduler (X32 graph skeleton)
+X022  S2 todo        -            Host output bridge + routing config
+X023  S2 todo        -            X32 I/O routing (input blocks, user patch, output patch)
+X024  S2 todo        -            Milestone v0.2: audio passthrough
+X030  S3 todo        -            x32-dsp primitives (fork + X32 additions)
+X031  S3 todo        -            Preamp/trim, polarity, low cut, channel delay
+X032  S3 todo        -            Gate block (EXP2/EXP3/EXP4/GATE/DUCK + key)
+X033  S3 todo        -            EQ blocks: channel 4-band, bus/main/mtx 6-band
+X034  S3 todo        -            Dynamics block (COMP/EXP, RMS/PEAK, LIN/LOG, key)
+X035  S3 todo        -            Channel strip assembly + processing order
+X036  S3 todo        -            Pan, fader, mute, sends, 16 busses, LR, M/C (LCR), matrices
+X037  S3 todo        -            Bus/main/matrix strip processing
+X038  S3 todo        -            DCA, mute groups, solo/monitor, talkback, oscillator
+X039  S3 todo        -            Real metering (all /meters banks + RTA)
+X03A  S3 todo        -            Control->RT parameter pipeline
+X03B  S3 todo        -            Automixer (X/Y groups)
+X03C  S3 todo        -            Milestone v0.3: full standard mix
+X040  S4 todo        -            FX rack framework (8 slots, send/insert, stereo/dual)
+X041  S4 todo        -            EPIC: FX models (decompose after X004/X006)
+X050  S5 todo        -            Offline renderer (x32-render)
+X051  S5 todo        -            Record/bounce outputs from the daemon
+X052  S5 todo        -            A/B scenes + save console-compatible .scn
+X053  S5 todo        -            Scene diff tool (x32-diff)
+X054  S5 todo        -            Menu-bar app (X32SimMenu)
+X055  S5 todo        -            DAW sync: scene/snippet recall via OSC/MIDI
+X056  S5 todo        -            Engineer tools: LUFS/true-peak, correlation, reference A/B
+X060  S6 todo        -            Perf suite: full scene 32ch + 8 FX
+X061  S6 todo        -            Soak test 8h
+X062  S6 todo        -            Fidelity suite + report
+X063  S6 todo        -            Packaging, user docs, release CI
+```

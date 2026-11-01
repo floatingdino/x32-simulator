@@ -1,0 +1,22 @@
+---
+id: X03A
+title: Control->RT parameter pipeline
+stage: S3
+status: todo
+owner: -
+depends: [X010, X021]
+branch: -
+---
+
+## Goal
+Model changes -> param ids -> lock-free queue -> RT blocks with smoothing; scene recall bulk updates.
+
+## Context
+See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the equivalent Wing task:
+/Users/sam/code/wing-simulator (backlog/tasks, docs/research) — read-only.
+
+## Acceptance criteria
+- [ ] Scene recall of Rivers.scn applies within 2 blocks without glitches
+
+## Log
+- 2026-11-01 coordinator: created.

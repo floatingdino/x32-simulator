@@ -1,0 +1,22 @@
+---
+id: X054
+title: Menu-bar app (X32SimMenu)
+stage: S5
+status: todo
+owner: -
+depends: [X022, X024]
+branch: -
+---
+
+## Goal
+Port WingSimMenu: start/stop, status, host output routing, scenes, A/B, diff.
+
+## Context
+See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the equivalent Wing task:
+/Users/sam/code/wing-simulator (backlog/tasks, docs/research) — read-only.
+
+## Acceptance criteria
+- [ ] Swift tests + smoke test
+
+## Log
+- 2026-11-01 coordinator: created.

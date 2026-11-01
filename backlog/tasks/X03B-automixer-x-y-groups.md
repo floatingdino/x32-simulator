@@ -1,0 +1,22 @@
+---
+id: X03B
+title: Automixer (X/Y groups)
+stage: S3
+status: todo
+owner: -
+depends: [X036]
+branch: -
+---
+
+## Goal
+X32 gain-sharing automixer on channels 1-8 groups X/Y with weights (/config/amixenable, /ch/NN/automix).
+
+## Context
+See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the equivalent Wing task:
+/Users/sam/code/wing-simulator (backlog/tasks, docs/research) — read-only.
+
+## Acceptance criteria
+- [ ] Gain-sharing behaviour tests
+
+## Log
+- 2026-11-01 coordinator: created.

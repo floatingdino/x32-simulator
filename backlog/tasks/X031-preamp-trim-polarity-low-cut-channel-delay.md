@@ -1,0 +1,23 @@
+---
+id: X031
+title: Preamp/trim, polarity, low cut, channel delay
+stage: S3
+status: todo
+owner: -
+depends: [X030, X004]
+branch: -
+---
+
+## Goal
+Headamp gain/trim per source, polarity, phantom flag (no-op), low cut (X32 slope/shape per X004), channel delay 0.3–500 ms.
+
+## Context
+See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the equivalent Wing task:
+/Users/sam/code/wing-simulator (backlog/tasks, docs/research) — read-only.
+
+## Acceptance criteria
+- [ ] FR within 0.1 dB of spec
+- [ ] bench
+
+## Log
+- 2026-11-01 coordinator: created.

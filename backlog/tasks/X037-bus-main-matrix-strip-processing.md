@@ -1,0 +1,22 @@
+---
+id: X037
+title: Bus/main/matrix strip processing
+stage: S3
+status: todo
+owner: -
+depends: [X036]
+branch: -
+---
+
+## Goal
+Dynamics, 6-band EQ, insert, fader/mute on busses/main/matrices.
+
+## Context
+See docs/ARCHITECTURE.md and backlog/README.md. Reference implementation for the equivalent Wing task:
+/Users/sam/code/wing-simulator (backlog/tasks, docs/research) — read-only.
+
+## Acceptance criteria
+- [ ] Tests per strip type
+
+## Log
+- 2026-11-01 coordinator: created.

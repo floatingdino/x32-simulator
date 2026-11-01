@@ -1,0 +1,17 @@
+.DS_Store
+target/
+build/
+.claude/worktrees/
+.claude/settings.local.json
+/scratch/
+*.wav
+!fixtures/audio/*.wav
+__pycache__/
+.build/
+.swiftpm/
+/dist/
+# Proprietary inputs: analyse, never commit
+fixtures/*.zip
+fixtures/*.update
+fixtures/X32-Edit.app/
+fixtures/extracted/
