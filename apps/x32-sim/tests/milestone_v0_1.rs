@@ -336,7 +336,7 @@ fn x32_edit_control_loop_rivers() {
     );
     let push = find(&got_b, "/ch/01/mix/fader");
     assert_eq!(push.len(), 1, "{got_b:?}");
-    assert_eq!(push[0].args, [q.clone()]);
+    assert_eq!(push[0].args, std::slice::from_ref(&q));
     assert_eq!(find(&got_b, "/ch/01/mix/on")[0].args, [Arg::Int(0)]);
     assert_eq!(find(&got_b, "/ch/02/config/name")[0].args, [s("EditA")]);
     assert!(got_a.is_empty(), "no echo to the sender: {got_a:?}");

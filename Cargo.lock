@@ -555,6 +555,7 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
+ "x32-blocks",
  "x32-engine",
  "x32-hostio",
  "x32-model",

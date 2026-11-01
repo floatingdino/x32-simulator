@@ -95,9 +95,12 @@ impl Default for AudioOptions {
 }
 
 impl AudioOptions {
-    /// Build the console for this service (placeholder blocks) and attach the meter bank.
+    /// Build the console for this service with the real X32 strip blocks (X035
+    /// `x32_blocks::assembly::build_console`: input/low cut, gate, dyn, EQ, inserts) and attach
+    /// the meter bank.
     fn build_console(&self, rate: u32, wi: Option<&WorkInterval>) -> Result<Console, String> {
-        let mut c = Console::placeholder(self.console_config(rate, wi))
+        // the key bank lives on in the strips that publish / read it
+        let (mut c, _keys) = x32_blocks::assembly::build_console(self.console_config(rate, wi))
             .map_err(|e| format!("building the console: {e}"))?;
         if let Some(m) = &self.meters {
             c.set_meters(m.0.clone());
@@ -994,7 +997,9 @@ mod tests {
             "card out 1 = AES50-B 1 (stage box), not the DAW"
         );
         let p = peak(&peaks, 0, 0);
-        assert!((0.09..=0.13).contains(&p), "P16 14: peak {p}");
+        // real strip processing (X035): ch 24's compressor (Rivers: on, -35 dB, 3:1) pulls the
+        // -20 dBFS tone down
+        assert!((0.03..0.095).contains(&p), "P16 14: peak {p}");
         assert_eq!(peak(&peaks, 0, 1), 0.0, "P16 15");
         let rep = host.report();
         assert!(!rep.attached, "detached after the run");
@@ -1130,8 +1135,9 @@ mod tests {
         (host, console)
     }
 
-    /// X024 milestone: DAW -> driver ring -> daemon service -> the daemon's console with unity
-    /// strips (card in N -> ch N, 0 dB -> Out / P16 N -> card out N) -> driver ring -> DAW, all
+    /// X024 milestone: DAW -> driver ring -> daemon service -> the daemon's console (real X035
+    /// strip blocks at their power-on settings: trim 0 dB, low cut / gate / dyn off, EQ flat) with
+    /// card in N -> ch N -> Out / P16 N -> card out N -> driver ring -> DAW, all
     /// 32 channels **bit-exact**; the round trip (DAW output -> DAW input) is exactly the
     /// driver's input delay (128 frames = 2.67 ms at 48 kHz), which the driver reports to the
     /// HAL as input latency so the DAW compensates it. The engine block adds nothing: blocks are
@@ -1212,7 +1218,7 @@ mod tests {
     }
 
     /// X024 milestone, Rivers virtual-soundcheck path in driver mode: a DAW plays 32 tracks
-    /// (card in N = DC 0.01 N) through the driver ring into the daemon's console with
+    /// (card in N = 1 kHz at 0.01 N peak) through the driver ring into the daemon's console with
     /// Rivers.scn as saved (`REC`, virtual soundcheck on, so ch N <- card in N), DCAs switched
     /// on (the scene has them off); the FOH mix (main LR -> mtx 1/2 "Tops L/R" -> Out 15/16 ->
     /// local XLR 15/16) and the in-ear click (ch 23 -> P16 15) reach a simulated host device;
@@ -1257,11 +1263,6 @@ mod tests {
         let cop = card_out_peak.clone();
         let daw = std::thread::spawn(move || {
             let mut io = vec![0.0f32; 256 * CHANNELS];
-            for f in 0..256 {
-                for c in 0..CHANNELS {
-                    io[f * CHANNELS + c] = 0.01 * (c + 1) as f32;
-                }
-            }
             let mut back = vec![0.0f32; 256 * CHANNELS];
             let mut k = 0i64;
             let t0 = Instant::now();
@@ -1269,6 +1270,13 @@ mod tests {
                 drv.read_input((k - 1) * 256, &mut back, 256, CHANNELS);
                 let p = back.iter().fold(0.0f32, |m, x| m.max(x.abs()));
                 cop.fetch_max(p.to_bits(), Relaxed);
+                for f in 0..256 {
+                    let t = ((k + 1) * 256 + f as i64) as f32 / 48_000.0;
+                    let x = (std::f32::consts::TAU * 1000.0 * t).sin();
+                    for c in 0..CHANNELS {
+                        io[f * CHANNELS + c] = 0.01 * (c + 1) as f32 * x;
+                    }
+                }
                 drv.write_output((k + 1) * 256, &io, 256, CHANNELS);
                 k += 1;
                 let due = t0 + Duration::from_secs_f64(k as f64 * 256.0 / 48_000.0);
