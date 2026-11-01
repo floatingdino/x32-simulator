@@ -13,4 +13,6 @@ pub mod geq; // X040 reference (family F1: X041a)
 pub static MODELS: &[ModelEntry] = &[
     geq::GEQ,  // X040
     geq::GEQ2, // X040
+    geq::TEQ,  // X041a
+    geq::TEQ2, // X041a
 ];

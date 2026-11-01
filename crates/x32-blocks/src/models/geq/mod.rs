@@ -8,16 +8,23 @@
 //! (`HalfMap::Split(32)`; each half is a one-channel [`Geq`]).
 //!
 //! DSP: 31 peaking sections in series (f64 TDF-II, `x32_dsp::design::peak_orfanidis`, exact gain at
-//! the centre), proportional Q `Q = 4.32 * 10^(|g| / 40)` (WING `fx_parchg_geq` STD law, the
-//! hypothesis of docs/research/reference-curves.md section 4 [H]: no X32 GEQ oracle exists). A 0 dB
+//! the centre), constant Q = 4.32 (exactly 1/3 octave between the dB-midpoint frequencies at every
+//! gain; see [`Q_BASE`] for why WING's `4.32 * 10^(|g|/40)` is constant-Q) with WING's HF Q scaling
+//! ([`hf_q`]). WING `fx_parchg_geq` STD lineage [H]: no X32 GEQ oracle exists (reference-curves.md
+//! section 4); D. Brashler's WING Smaart measurement (a 5-band +9 dB plateau reads ~+15 dB at 1 kHz)
+//! agrees with constant-Q 1/3-octave bands (+14.5 dB), not with bands narrowing with gain (+11.3). A 0 dB
 //! band is the identity and is skipped, so all bands and `Lvl` at 0 dB pass audio bit-exact. A
 //! commit ramps every changed section's coefficients linearly over [`RAMP`] samples and the level
 //! over the same time (no zipper noise).
+
+use std::sync::Arc;
 
 use x32_dsp::biquad::Coeffs;
 use x32_dsp::design::peak_orfanidis;
 
 use crate::fx::{Build, FxModel, HalfMap, ModelEntry, ParamBank, TypeSpec};
+
+pub mod truq;
 
 /// Number of bands.
 pub const BANDS: usize = 31;
@@ -31,8 +38,27 @@ pub const FREQS: [f64; BANDS] = [
 pub const LEVEL: u16 = 31;
 /// Coefficient / level ramp after a change (samples).
 pub const RAMP: u32 = 256;
-/// Proportional-Q base (WING STD law [H]).
+/// STD band Q (RBJ / dB-midpoint definition, constant): exactly a 1/3-octave band.
+///
+/// WING-Edit's `fx_parchg_geq` passes `4.32 * 10^(|g|/40)` to `Cbiquad::hqpeq`, which divides its Q
+/// argument by `sqrt(G) = 10^(|g|/40)` before designing (wing-simulator `wingcoef::peq`, `qp = q /
+/// gb.sqrt()`), so the effective band is constant-Q 4.32 at every gain. (The X040 reference model
+/// passed the undivided value, i.e. bands that narrowed with gain; corrected in X041a.)
 pub const Q_BASE: f64 = 4.32;
+/// `hqpeq`'s Q factor above [`HF_W`]: `Q * HF_Q_RATE^(w0 - HF_W)` (WING `hf_q`).
+pub const HF_Q_RATE: f64 = 1.4;
+/// Angular frequency (rad/sample) above which `hqpeq` scales Q (WING `W_HI`, 13.9 kHz at 48 kHz).
+pub const HF_W: f64 = 1.822_123_74;
+
+/// WING `hqpeq` high-frequency Q scaling for a band at `f` Hz.
+pub fn hf_q(fs: f64, f: f64, q: f64) -> f64 {
+    let w0 = 2.0 * std::f64::consts::PI * f / fs;
+    if w0 > HF_W {
+        q * HF_Q_RATE.powf(w0 - HF_W)
+    } else {
+        q
+    }
+}
 
 /// Registry entry of `GEQ`.
 pub const GEQ: ModelEntry = ModelEntry {
@@ -49,10 +75,24 @@ pub const GEQ2: ModelEntry = ModelEntry {
     },
 };
 
+/// Registry entry of `TEQ` (Stereo TruEQ).
+pub const TEQ: ModelEntry = ModelEntry {
+    token: "TEQ",
+    build: Build::Stereo(|fs, _| Box::new(Geq::new("TEQ", fs, 2))),
+};
+
+/// Registry entry of `TEQ2` (Dual TruEQ, two one-channel halves).
+pub const TEQ2: ModelEntry = ModelEntry {
+    token: "TEQ2",
+    build: Build::Dual {
+        half: |fs, _| Box::new(Geq::new("TEQ2", fs, 1)),
+        map: HalfMap::Split(32),
+    },
+};
+
 /// Band `i`'s section for gain `g` dB.
 pub fn band(fs: f64, i: usize, g: f64) -> Coeffs {
-    let q = Q_BASE * 10f64.powf(g.abs() / 40.0);
-    peak_orfanidis(fs, FREQS[i], q, g)
+    peak_orfanidis(fs, FREQS[i], hf_q(fs, FREQS[i], Q_BASE), g)
 }
 
 const IDENT: [f64; 5] = [1.0, 0.0, 0.0, 0.0, 0.0];
@@ -136,20 +176,37 @@ impl Band {
     }
 }
 
-/// The graphic EQ (stereo with 2 channels, a dual half with 1).
+/// Band law of a [`Geq`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Law {
+    /// `GEQ` / `GEQ2`: each fader drives its own proportional-Q section ([`band`]).
+    Std,
+    /// `TEQ` / `TEQ2`: internal gains solved so the response follows the faders ([`truq`]).
+    Tru,
+}
+
+/// The graphic EQ (stereo with 2 channels, a dual half with 1), STD or TRU law.
 pub struct Geq {
     params: ParamBank,
     fs: f64,
     channels: usize,
+    law: Law,
     bands: [Band; BANDS],
+    /// Internal gains (dB) behind the band targets (the faders for STD).
+    internal: [f64; BANDS],
     level: f32,
     level_target: f32,
     level_step: f32,
     level_left: u32,
+    /// TRU: solver mailbox, last posted request id, last result sequence seen.
+    mailbox: Option<Arc<truq::Mailbox>>,
+    posted: u32,
+    seen: u32,
 }
 
 impl Geq {
-    /// `token` `GEQ` (2 channels, 32 positions) or `GEQ2` (a half: 1 channel, 32 positions).
+    /// `token` `GEQ` / `TEQ` (2 channels, 32 positions) or `GEQ2` / `TEQ2` (a half: 1 channel, 32
+    /// positions). TRU instances register a solver mailbox (control thread only).
     pub fn new(token: &str, fs: f64, channels: usize) -> Self {
         let spec = TypeSpec::by_token(token).expect("GEQ type");
         let params = if channels == 1 {
@@ -157,44 +214,138 @@ impl Geq {
         } else {
             ParamBank::new(spec)
         };
+        let law = if token.starts_with("TEQ") {
+            Law::Tru
+        } else {
+            Law::Std
+        };
         let mut g = Self {
             params,
             fs,
             channels: channels.clamp(1, 2),
+            law,
             bands: [Band::new(); BANDS],
+            internal: [0.0; BANDS],
             level: 1.0,
             level_target: 1.0,
             level_step: 0.0,
             level_left: 0,
+            mailbox: (law == Law::Tru).then(|| truq::register(fs)),
+            posted: 0,
+            seen: 0,
         };
         g.apply(false);
         g
     }
 
-    /// Magnitude response (dB) of the committed settings at `f` Hz.
+    /// The band law.
+    pub fn law(&self) -> Law {
+        self.law
+    }
+
+    /// Internal gains (dB) of the band targets: the faders (STD), the closed-form estimate until
+    /// the solve lands, then the solved gains (TRU).
+    pub fn internal_gains(&self) -> &[f64; BANDS] {
+        &self.internal
+    }
+
+    /// The band section of band `i` at internal gain `g` under this law.
+    fn section(&self, i: usize, g: f64) -> [f64; 5] {
+        if g == 0.0 {
+            return IDENT;
+        }
+        arr(match self.law {
+            Law::Std => band(self.fs, i, g),
+            Law::Tru => truq::tru_band(self.fs, i, g),
+        })
+    }
+
+    /// Magnitude response (dB) of the band targets and level at `f` Hz.
     pub fn response_db(&self, f: f64) -> f64 {
         let mut db = 20.0 * (self.level_target as f64).log10();
-        for (i, b) in self.bands.iter().enumerate() {
-            let g = self.params.get(i as u16) as f64;
-            if b.target != IDENT {
-                db += band(self.fs, i, g).magnitude_db(self.fs, f);
+        for (i, &g) in self.internal.iter().enumerate() {
+            if g != 0.0 {
+                let c = self.section(i, g);
+                let c = Coeffs {
+                    b0: c[0],
+                    b1: c[1],
+                    b2: c[2],
+                    a1: c[3],
+                    a2: c[4],
+                };
+                db += truq::section_db(&c, self.fs, f);
             }
         }
         db
     }
 
+    /// TRU: whether the band targets are the solved gains for the committed faders.
+    pub fn solved(&self) -> bool {
+        self.law == Law::Std || self.posted == 0
+    }
+
+    /// TRU: solve the posted faders on this thread and apply them now (tests and offline renders;
+    /// not for RT threads). No-op for STD.
+    pub fn solve_blocking(&mut self) {
+        if let Some(mb) = &self.mailbox {
+            mb.serve();
+        }
+        self.poll_solver();
+    }
+
+    /// Set every band's target to `x` (ramped or not).
+    fn set_internal(&mut self, x: &[f64; BANDS], ramp: bool) {
+        for (i, &g) in x.iter().enumerate() {
+            let t = self.section(i, g);
+            if t != self.bands[i].target || !ramp {
+                self.bands[i].set_target(t, ramp);
+            }
+        }
+        self.internal = *x;
+    }
+
+    /// TRU: pick up a solved result for the latest request (block start; lock-free).
+    #[inline]
+    fn poll_solver(&mut self) {
+        if self.posted == 0 {
+            return;
+        }
+        let Some(mb) = &self.mailbox else { return };
+        if let Some(x) = mb.poll(self.posted, &mut self.seen) {
+            self.posted = 0;
+            self.set_internal(&x, true);
+        }
+    }
+
     fn apply(&mut self, ramp: bool) {
         let dirty = self.params.take_dirty();
-        for i in 0..BANDS {
-            if dirty & (1 << i) != 0 {
-                let g = self.params.get(i as u16) as f64;
-                let t = if g == 0.0 {
-                    IDENT
-                } else {
-                    arr(band(self.fs, i, g))
-                };
-                if t != self.bands[i].target || !ramp {
-                    self.bands[i].set_target(t, ramp);
+        let band_mask = (1u64 << BANDS) - 1;
+        if dirty & band_mask != 0 {
+            match self.law {
+                Law::Std => {
+                    for i in 0..BANDS {
+                        if dirty & (1 << i) != 0 {
+                            let g = self.params.get(i as u16) as f64;
+                            let t = self.section(i, g);
+                            self.internal[i] = g;
+                            if t != self.bands[i].target || !ramp {
+                                self.bands[i].set_target(t, ramp);
+                            }
+                        }
+                    }
+                }
+                Law::Tru => {
+                    let faders: [f32; BANDS] = std::array::from_fn(|i| self.params.get(i as u16));
+                    if faders.iter().all(|&g| g == 0.0) {
+                        // exact: flat needs no solve
+                        self.set_internal(&[0.0; BANDS], ramp);
+                        self.posted = 0;
+                    } else {
+                        self.set_internal(&truq::estimate(&faders), ramp);
+                        if let Some(mb) = &self.mailbox {
+                            self.posted = mb.post(&faders);
+                        }
+                    }
                 }
             }
         }
@@ -274,6 +425,7 @@ impl FxModel for Geq {
         self.level_left = 0;
     }
     fn process(&mut self, l: &mut [f32], r: &mut [f32]) {
+        self.poll_solver();
         if self.channels == 1 {
             self.run_channel(0, l, true);
             return;
@@ -282,6 +434,7 @@ impl FxModel for Geq {
         self.run_channel(1, r, true);
     }
     fn process_mono(&mut self, x: &mut [f32]) {
+        self.poll_solver();
         self.run_channel(0, x, true);
     }
 }
