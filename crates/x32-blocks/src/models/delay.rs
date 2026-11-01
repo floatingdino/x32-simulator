@@ -938,7 +938,11 @@ mod tests {
         assert!(run(&mut d, 0.5) > 0.1, "DLY echoes through the arena");
         // the tap delay fills the shared memory, then DLY must start clean on silence
         assert!(run(&mut t, 0.5) > 0.1);
-        assert_eq!(run(&mut d, 0.0), 0.0, "arena changed hands: DLY reset itself");
+        assert_eq!(
+            run(&mut d, 0.0),
+            0.0,
+            "arena changed hands: DLY reset itself"
+        );
     }
 
     #[test]
