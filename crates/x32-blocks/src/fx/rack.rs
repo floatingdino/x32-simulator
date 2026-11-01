@@ -1001,6 +1001,16 @@ impl FxRack {
         }
     }
 
+    /// Latency the insert of strip `s` adds (its owned halves: model, + one block if deferred).
+    pub fn strip_latency(&self, s: StripRef) -> usize {
+        let Some(id) = insert_id(s) else { return 0 };
+        (0..FX_SLOTS)
+            .flat_map(|k| (0..2).map(move |h| (k, h)))
+            .map(|(k, h)| self.insert_latency(id, k, h))
+            .max()
+            .unwrap_or(0)
+    }
+
     // ---- telemetry (driver thread) -----------------------------------------------------------
 
     fn active(&self, k: usize) -> bool {
