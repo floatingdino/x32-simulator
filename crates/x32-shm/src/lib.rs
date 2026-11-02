@@ -41,7 +41,7 @@ pub use wake::{Mechanism, Waiter, WakeMode};
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sim::DriverSim;
+    use crate::sim::{DriverSim, RECOVER_FRAMES};
     use std::sync::atomic::AtomicUsize;
     use std::sync::atomic::Ordering::{Relaxed, SeqCst};
     use std::time::Duration;
@@ -492,6 +492,103 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// X069: at an IO restart (StopIO, pause, BeginEpoch, StartIO) the driver relies on the
+    /// daemon from its first read only if it sees the daemon on the new epoch before its first
+    /// read that reaches sample time 0 (validFrom_). The daemon adopts the next epoch ahead when
+    /// the IO stops, so even a daemon that wakes only after the DAW's first write of the new
+    /// epoch is relied on from the first read: no fallback to loopback, no underrun, the DAW
+    /// records the daemon's fresh output bit-exact from sample 0. (Before, a late wake cost a
+    /// fallback, and at buffers up to the input delay an underrun.)
+    #[test]
+    fn io_restart_late_daemon_wake_is_seamless() {
+        for buf in [64usize, 128, 512, 1024] {
+            let name = TmpName::new();
+            let drv = DriverSim::new(Segment::open(&name.0, &create()).unwrap(), 48_000);
+            let delay = drv.segment().header().input_delay_frames as i64;
+            let n = buf as i64;
+            let mut link =
+                DaemonLink::attach(&name.0, &OpenOptions::default(), WakeMode::Auto).unwrap();
+            let mut io = vec![0.0f32; buf * CHANNELS];
+            // one HAL cycle; returns the frames (at sample time >= 0) that were not the
+            // daemon's output, bit-exact
+            let mut cycle = |link: &mut DaemonLink, k: i64| -> usize {
+                let ti = k * n - n;
+                drv.read_input(ti, &mut io, buf, CHANNELS);
+                let mut bad = 0;
+                for f in 0..buf {
+                    let src = ti + f as i64 - delay;
+                    // the DAW's first write of an epoch starts at sample time n: silence below
+                    let want = |c| if src >= n { GAIN * sig(c, src) } else { 0.0 };
+                    if src >= 0 {
+                        bad += !(0..CHANNELS).all(|c| io[f * CHANNELS + c] == want(c)) as usize;
+                    }
+                }
+                let to = k * n + n;
+                for f in 0..buf {
+                    for c in 0..CHANNELS {
+                        io[f * CHANNELS + c] = sig(c, to + f as i64);
+                    }
+                }
+                drv.write_output(to, &io, buf, CHANNELS);
+                link.heartbeat();
+                daemon_process(link, GAIN);
+                bad
+            };
+            // a running session, the daemon adopted at the epoch's wake
+            drv.begin_epoch(48_000);
+            drv.set_running(true);
+            daemon_process(&mut link, GAIN);
+            for k in 0..40 {
+                assert_eq!(
+                    cycle(&mut link, k),
+                    0,
+                    "buf {buf} cycle {k} {:?} {:?}",
+                    drv.stats(),
+                    link.stats()
+                );
+            }
+            for restart in 0..3 {
+                // StopIO; the daemon runs during the pause; BeginEpoch + StartIO; the first IO
+                // cycle comes before the daemon wakes (it runs after the cycle's write)
+                drv.set_running(false);
+                link.heartbeat();
+                daemon_process(&mut link, GAIN);
+                drv.begin_epoch(48_000);
+                drv.set_running(true);
+                let mut bad = 0;
+                for k in 0..(2 * RECOVER_FRAMES as i64 / n).max(10) {
+                    bad += cycle(&mut link, k);
+                }
+                let what = format!("buf {buf} restart {restart}");
+                assert_eq!(
+                    bad,
+                    0,
+                    "{what}: frames not the daemon's output {:?} {:?}",
+                    drv.stats(),
+                    link.stats()
+                );
+                assert_eq!(drv.stats().to_fallback, 0, "{what}");
+                assert_eq!(link.stats().underruns, 0, "{what}");
+                assert!(
+                    drv.daemon_is_source() && drv.daemon_weight() == 1.0,
+                    "{what}"
+                );
+            }
+            // IO running again without a new epoch (not done by the driver): the publication
+            // ahead is taken back and the daemon continues
+            drv.set_running(false);
+            daemon_process(&mut link, GAIN);
+            drv.set_running(true);
+            daemon_process(&mut link, GAIN);
+            let h = drv.segment().header();
+            assert_eq!(
+                h.from_daemon.epoch.load(Relaxed),
+                h.io_epoch.load(Relaxed),
+                "buf {buf}"
+            );
         }
     }
 

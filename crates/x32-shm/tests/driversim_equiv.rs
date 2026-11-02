@@ -1,7 +1,7 @@
 //! X069: `x32_shm::sim::DriverSim` against the real driver code. One deterministic ring script
 //! (a daemon joining mid-epoch, a stall, a pid change, the daemon dying and coming back with
 //! stale ring data, IO restarts at 512 / 64 / 256 frames with the daemon adopting the epoch
-//! before or after the DAW's first write, a record-only epoch, 32 / 34-channel IO) runs
+//! before or after the DAW's first write or published ahead at StopIO, a record-only epoch, 32 / 34-channel IO) runs
 //! through `driver/src/ShmLink.cpp` (compiled with the system C++ compiler, as
 //! `cpp_selftest` does; `tests/driversim_equiv.cpp` executes the script) and through the Rust
 //! port; every input sample the DAW receives and the driver's counters after every read must
@@ -28,12 +28,14 @@ fn val(seed: i64, c: i64, s: i64) -> f32 {
 }
 
 /// Seeds of the DAW's output in each epoch (to tell epochs apart in the input).
-const DAW_SEEDS: [i64; 8] = [1, 2, 3, 4, 5, 6, 7, 8];
+const DAW_SEEDS: [i64; 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 struct Script {
     ops: Vec<String>,
     epoch: usize,
     reads: Vec<ReadInfo>,
+    /// Reads `[a, b)` of the epochs the daemon published ahead.
+    ahead: (usize, usize),
 }
 
 /// What a read in the script is, for the semantic checks.
@@ -83,6 +85,7 @@ fn script() -> Script {
         ops: Vec::new(),
         epoch: 0,
         reads: Vec::new(),
+        ahead: (0, 0),
     };
     let ch = 4;
     // epoch 1 (opening the segment): no daemon, loopback
@@ -147,6 +150,18 @@ fn script() -> Script {
     for k in 1..40 {
         s.cycle(k, 64, ch, Some(56));
     }
+    // IO restarts at 512 and 64 with the daemon publishing the next epoch ahead at StopIO
+    // (X069) and waking only after the DAW's first write: relied on from the first read
+    s.ahead = (s.reads.len(), 0);
+    for (n, seed) in [(512usize, 60), (64, 61)] {
+        s.op("N".into());
+        s.begin();
+        s.cycle(0, n, ch, Some(seed));
+        for k in 1..(4096 / n as i64) {
+            s.cycle(k, n, ch, Some(seed));
+        }
+    }
+    s.ahead.1 = s.reads.len();
     // record-only epoch (input IO, no output): the daemon clocks from input_time
     s.begin();
     s.op("D 0".into());
@@ -200,6 +215,12 @@ fn run_rust(script: &[String]) -> (Vec<f32>, Vec<String>) {
             "D" => {
                 h.from_daemon.write_time.store(n(1), Release);
                 h.from_daemon.epoch.store(h.io_epoch.load(Acquire), Release);
+            }
+            "N" => {
+                h.from_daemon.write_time.store(0, Release);
+                h.from_daemon
+                    .epoch
+                    .store(h.io_epoch.load(Acquire).wrapping_add(1), Release);
             }
             "Q" => {
                 let w = h.to_daemon.write_time.load(Acquire);
@@ -355,6 +376,26 @@ fn driversim_matches_shmlink_cpp() {
         );
         at += n;
     }
+
+    // the real driver relies on a daemon that published the epoch ahead from the first read:
+    // no fallback, no underrun across those restarts
+    let (a, b) = s.ahead;
+    assert!(a > 0 && b > a);
+    // (all counters but the gap fills, one per epoch)
+    let no_gaps = |l: &str| {
+        let mut v: Vec<&str> = l.split(' ').collect();
+        v.remove(6);
+        v.join(" ")
+    };
+    assert_eq!(
+        no_gaps(&cpp_stats[a - 1]),
+        no_gaps(&cpp_stats[b - 1]),
+        "counters changed across the restarts with the epoch published ahead"
+    );
+    assert!(
+        cpp_stats[b - 1].split(' ').nth(1) == Some("0"),
+        "ends on the daemon"
+    );
 
     // what the DAW hears with the real driver code after an IO restart without a daemon
     // (the last epoch, first write at 128): never the earlier epochs' audio still in the ring

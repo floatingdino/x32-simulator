@@ -7,7 +7,7 @@
 //   driversim_equiv <shm-name> <script> <out.f32> <out-stats.txt>
 //
 // Script: one op per line (see driversim_equiv.rs for the meaning):
-//   B rate | H alive pid | D wt | Q seed | W t frames channels seed | R t frames channels
+//   B rate | H alive pid | D wt | N | Q seed | W t frames channels seed | R t frames channels
 #include "ShmLink.hpp"
 
 #include <mach/mach_time.h>
@@ -89,6 +89,11 @@ int main(int argc, char** argv)
             in >> wt;
             X32_STORE_REL(&h->from_daemon.write_time, wt);
             X32_STORE_REL(&h->from_daemon.epoch, X32_LOAD_ACQ(&h->io_epoch));
+            break;
+        }
+        case 'N': { // the daemon publishes the next epoch ahead at write position 0 (StopIO)
+            X32_STORE_REL(&h->from_daemon.write_time, int64_t{0});
+            X32_STORE_REL(&h->from_daemon.epoch, X32_LOAD_ACQ(&h->io_epoch) + 1u);
             break;
         }
         case 'Q': {
