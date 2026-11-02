@@ -41,7 +41,7 @@ pub use wake::{Mechanism, Waiter, WakeMode};
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sim::DriverSim;
+    use crate::sim::{DriverSim, RECOVER_FRAMES};
     use std::sync::atomic::AtomicUsize;
     use std::sync::atomic::Ordering::{Relaxed, SeqCst};
     use std::time::Duration;
@@ -210,6 +210,9 @@ mod tests {
             DaemonLink::attach(&name.0, &OpenOptions::default(), WakeMode::Auto).unwrap();
         assert!(drv.daemon_alive());
         drv.begin_epoch(48_000);
+        // the epoch's wake: the daemon adopts it before the first IO cycle, so the driver's
+        // first observation of it (validFrom_) is at sample time 0
+        daemon_process(&mut link, GAIN);
         let mut tot = (0, 0);
         for k in 0..200 {
             let r = cycle(
@@ -229,8 +232,9 @@ mod tests {
             (0, 0, false)
         );
 
-        // IO restart: sample time back to 0, daemon follows.
+        // IO restart: sample time back to 0, daemon follows (at the epoch's wake).
         drv.begin_epoch(44_100);
+        daemon_process(&mut link, GAIN);
         let mut tot = (0, 0);
         for k in 0..100 {
             let r = cycle(
@@ -302,13 +306,15 @@ mod tests {
         assert!(link.in_current_epoch());
     }
 
-    /// X068: a daemon joining a running driver epoch starts at the driver's read position, so
-    /// the driver's first read of daemon data (and every one after it) is this daemon's fresh
-    /// output, bit-exact, with no underrun. It used to start at `w - 512`: at a 512-frame
-    /// buffer the next read (one buffer + the input delay before `w`) got stale ring content
-    /// (here zeros), not counted as an underrun.
+    /// X068/X069: a daemon joining a running driver epoch (quiet attach, X067) starts at the
+    /// driver's read position; with the driver's join semantics (X069: `DriverSim` = ShmLink)
+    /// the DAW hears its own playback (loopback, bit-exact) until the daemon has delivered
+    /// `RECOVER_FRAMES` frames on time from the first `write_time` the driver saw, then one
+    /// `FADE_FRAMES` crossfade, then only the daemon's fresh output, bit-exact; never stale
+    /// ring content, no underrun.
     #[test]
-    fn mid_epoch_join_first_read_is_fresh_output() {
+    fn mid_epoch_join_crossfades_to_fresh_output() {
+        use crate::sim::{FADE_FRAMES, RECOVER_FRAMES};
         for buf in [64usize, 128, 512, 1024] {
             let name = TmpName::new();
             let drv = DriverSim::new(Segment::open(&name.0, &create()).unwrap(), 48_000);
@@ -317,15 +323,19 @@ mod tests {
             let n = buf as i64;
             let mut io = vec![0.0f32; buf * CHANNELS];
             // one HAL cycle at `now`: ReadInput(now - buf), WriteMix(now + buf); returns
-            // whether the read was this daemon's output for every frame (bit-exact)
-            let mut cycle = |k: i64| -> bool {
+            // (frames that were the DAW's loopback, frames that were the daemon's output),
+            // bit-exact
+            let mut cycle = |k: i64| -> (usize, usize) {
                 let now = k * n;
                 let ti = now - n;
                 drv.read_input(ti, &mut io, buf, CHANNELS);
-                let fresh = (0..buf).all(|f| {
+                let (mut lb, mut dm) = (0, 0);
+                for f in 0..buf {
                     let src = ti + f as i64 - delay;
-                    (0..CHANNELS).all(|c| io[f * CHANNELS + c] == GAIN * sig(c, src))
-                });
+                    let v = &io[f * CHANNELS..(f + 1) * CHANNELS];
+                    lb += (0..CHANNELS).all(|c| v[c] == sig(c, src)) as usize;
+                    dm += (0..CHANNELS).all(|c| v[c] == GAIN * sig(c, src)) as usize;
+                }
                 let to = now + n;
                 for f in 0..buf {
                     for c in 0..CHANNELS {
@@ -333,34 +343,252 @@ mod tests {
                     }
                 }
                 drv.write_output(to, &io, buf, CHANNELS);
-                fresh
+                (lb, dm)
             };
             for k in 0..40 {
                 cycle(k);
             }
             let mut link =
                 DaemonLink::attach_quiet(&name.0, &OpenOptions::default(), WakeMode::Auto).unwrap();
-            let mut first_read = None;
-            for k in 40..80 {
+            // reads: loopback, then at most FADE_FRAMES mixed frames, then daemon to the end
+            let (mut phase, mut mixed, mut switched_at) = (0, 0, None);
+            let bound = 40 + 3 + (FADE_FRAMES as i64 + RECOVER_FRAMES as i64 + n - 1) / n;
+            for k in 40..bound + 20 {
                 if link.in_current_epoch() {
                     link.heartbeat();
                 }
                 if daemon_process(&mut link, GAIN) > 0 {
                     link.heartbeat();
                 }
-                let alive = drv.daemon_alive();
-                let fresh = cycle(k);
-                if alive {
-                    first_read.get_or_insert(k);
-                    assert!(
-                        fresh,
-                        "buf {buf}: read at cycle {k} is not the daemon's output"
-                    );
+                let (lb, dm) = cycle(k);
+                let mix = buf - lb - dm;
+                if phase == 0 && lb < buf {
+                    phase = 1;
+                    switched_at = Some(k);
+                }
+                if phase == 1 && lb > 0 && mix == 0 && dm == 0 {
+                    panic!("buf {buf}: back to loopback at cycle {k}");
+                }
+                if phase >= 1 {
+                    mixed += mix;
+                    if dm == buf {
+                        phase = 2;
+                    } else {
+                        assert!(phase == 1, "buf {buf}: cycle {k} not the daemon's output");
+                    }
                 }
             }
-            assert_eq!(first_read, Some(40), "buf {buf}");
+            assert_eq!(phase, 2, "buf {buf}: never switched to the daemon");
+            // the reads the fade spans (the rest of the switching read runs through the
+            // crossfade path at gain 1: l + (d - l), within an ulp of the daemon's output)
+            assert!(
+                mixed <= (FADE_FRAMES as usize).max(buf),
+                "buf {buf}: {mixed} crossfade frames"
+            );
+            let at = switched_at.unwrap();
+            assert!(
+                at <= bound,
+                "buf {buf}: switched at cycle {at}, bound {bound}"
+            );
+            assert!(drv.daemon_is_source());
             let st = link.stats();
             assert_eq!((st.underruns, st.overruns), (0, 0), "buf {buf}");
+            assert_eq!(drv.stats().to_daemon, 1, "buf {buf}");
+        }
+    }
+
+    /// X069: at an IO restart the to_daemon ring still holds the previous epoch's DAW output
+    /// below the new epoch's first write. The driver zero-fills that gap (`ShmLink::WriteOutput`,
+    /// ported to `DriverSim::write_output`), so the daemon never processes the old audio and the
+    /// DAW never records it, whether the daemon adopts the new epoch at its wake (before the first
+    /// IO cycle) or only after the DAW's first write, at any buffer size. Without the gap fill
+    /// (`write_output_raw`) the daemon does read it: the protection is the driver's.
+    #[test]
+    fn io_restart_never_processes_stale_ring_data() {
+        const STALE: f32 = 0.875; // outside sig()'s range
+                                  // the daemon: gain; returns the number of STALE input samples it processed
+        fn process(link: &mut DaemonLink) -> usize {
+            let mut x = [0.0f32; 256];
+            let mut seen = 0;
+            while let Some(b) = link.next_block(x.len()) {
+                link.heartbeat();
+                for ch in 0..CHANNELS {
+                    let x = &mut x[..b.frames];
+                    link.read_input(&b, ch, x);
+                    seen += x.iter().filter(|&&v| v == STALE).count();
+                    x.iter_mut().for_each(|v| *v *= GAIN);
+                    link.write_output(&b, ch, x);
+                }
+                link.commit(&b);
+            }
+            seen
+        }
+        for gap_fill in [true, false] {
+            for buf in [64usize, 128, 512, 1024] {
+                for late in [false, true] {
+                    let name = TmpName::new();
+                    let drv = DriverSim::new(Segment::open(&name.0, &create()).unwrap(), 48_000);
+                    drv.set_running(true);
+                    let n = buf as i64;
+                    let mut link =
+                        DaemonLink::attach(&name.0, &OpenOptions::default(), WakeMode::Auto)
+                            .unwrap();
+                    let (mut seen, mut heard) = (0usize, 0usize);
+                    let mut io = vec![0.0f32; buf * CHANNELS];
+                    // epoch 1: the DAW plays STALE long enough to fill the whole ring
+                    let stale = vec![STALE; buf * CHANNELS];
+                    let mut k = 0;
+                    while k * n < 2 * RING_FRAMES as i64 {
+                        drv.read_input(k * n - n, &mut io, buf, CHANNELS);
+                        drv.write_output(k * n + n, &stale, buf, CHANNELS);
+                        process(&mut link);
+                        k += 1;
+                    }
+                    // IO restart: StopIO, new epoch, StartIO
+                    drv.begin_epoch(48_000);
+                    if !late {
+                        seen += process(&mut link);
+                    }
+                    let mut underruns_at_restart = link.stats().underruns;
+                    let fallbacks_at_restart = drv.stats().to_fallback;
+                    for k in 0..(4 * RING_FRAMES as i64 / n).max(40) {
+                        let ti = k * n - n;
+                        drv.read_input(ti, &mut io, buf, CHANNELS);
+                        heard += io
+                            .iter()
+                            .filter(|&&v| v == STALE || v == GAIN * STALE)
+                            .count();
+                        let to = k * n + n;
+                        for f in 0..buf {
+                            for c in 0..CHANNELS {
+                                io[f * CHANNELS + c] = sig(c, to + f as i64);
+                            }
+                        }
+                        if gap_fill {
+                            drv.write_output(to, &io, buf, CHANNELS);
+                        } else {
+                            drv.write_output_raw(to, &io, buf, CHANNELS);
+                        }
+                        seen += process(&mut link);
+                        if k == 0 {
+                            underruns_at_restart = link.stats().underruns;
+                        }
+                    }
+                    let what = format!("buf {buf} late {late} gap fill {gap_fill}");
+                    if gap_fill {
+                        assert_eq!((seen, heard), (0, 0), "{what}: stale samples");
+                        // adopting at the epoch's wake (the real daemon's order), the daemon is
+                        // relied on from the first read without a late block; adopting only after
+                        // the DAW's first write, it has output beyond the driver's next read when
+                        // the driver first sees it (validFrom_), so the driver falls back (an
+                        // underrun once a read starts at or after sample 0) and recovers
+                        if !late {
+                            assert_eq!(link.stats().underruns, underruns_at_restart, "{what}");
+                            assert_eq!(drv.stats().to_fallback, fallbacks_at_restart, "{what}");
+                        }
+                        assert!(drv.daemon_is_source(), "{what}");
+                    } else {
+                        assert!(seen > 0, "{what}: the daemon reads the old epoch's audio");
+                    }
+                }
+            }
+        }
+    }
+
+    /// X069: at an IO restart (StopIO, pause, BeginEpoch, StartIO) the driver relies on the
+    /// daemon from its first read only if it sees the daemon on the new epoch before its first
+    /// read that reaches sample time 0 (validFrom_). The daemon adopts the next epoch ahead when
+    /// the IO stops, so even a daemon that wakes only after the DAW's first write of the new
+    /// epoch is relied on from the first read: no fallback to loopback, no underrun, the DAW
+    /// records the daemon's fresh output bit-exact from sample 0. (Before, a late wake cost a
+    /// fallback, and at buffers up to the input delay an underrun.)
+    #[test]
+    fn io_restart_late_daemon_wake_is_seamless() {
+        for buf in [64usize, 128, 512, 1024] {
+            let name = TmpName::new();
+            let drv = DriverSim::new(Segment::open(&name.0, &create()).unwrap(), 48_000);
+            let delay = drv.segment().header().input_delay_frames as i64;
+            let n = buf as i64;
+            let mut link =
+                DaemonLink::attach(&name.0, &OpenOptions::default(), WakeMode::Auto).unwrap();
+            let mut io = vec![0.0f32; buf * CHANNELS];
+            // one HAL cycle; returns the frames (at sample time >= 0) that were not the
+            // daemon's output, bit-exact
+            let mut cycle = |link: &mut DaemonLink, k: i64| -> usize {
+                let ti = k * n - n;
+                drv.read_input(ti, &mut io, buf, CHANNELS);
+                let mut bad = 0;
+                for f in 0..buf {
+                    let src = ti + f as i64 - delay;
+                    // the DAW's first write of an epoch starts at sample time n: silence below
+                    let want = |c| if src >= n { GAIN * sig(c, src) } else { 0.0 };
+                    if src >= 0 {
+                        bad += !(0..CHANNELS).all(|c| io[f * CHANNELS + c] == want(c)) as usize;
+                    }
+                }
+                let to = k * n + n;
+                for f in 0..buf {
+                    for c in 0..CHANNELS {
+                        io[f * CHANNELS + c] = sig(c, to + f as i64);
+                    }
+                }
+                drv.write_output(to, &io, buf, CHANNELS);
+                link.heartbeat();
+                daemon_process(link, GAIN);
+                bad
+            };
+            // a running session, the daemon adopted at the epoch's wake
+            drv.begin_epoch(48_000);
+            drv.set_running(true);
+            daemon_process(&mut link, GAIN);
+            for k in 0..40 {
+                assert_eq!(
+                    cycle(&mut link, k),
+                    0,
+                    "buf {buf} cycle {k} {:?} {:?}",
+                    drv.stats(),
+                    link.stats()
+                );
+            }
+            for restart in 0..3 {
+                // StopIO; the daemon runs during the pause; BeginEpoch + StartIO; the first IO
+                // cycle comes before the daemon wakes (it runs after the cycle's write)
+                drv.set_running(false);
+                link.heartbeat();
+                daemon_process(&mut link, GAIN);
+                drv.begin_epoch(48_000);
+                drv.set_running(true);
+                let mut bad = 0;
+                for k in 0..(2 * RECOVER_FRAMES as i64 / n).max(10) {
+                    bad += cycle(&mut link, k);
+                }
+                let what = format!("buf {buf} restart {restart}");
+                assert_eq!(
+                    bad,
+                    0,
+                    "{what}: frames not the daemon's output {:?} {:?}",
+                    drv.stats(),
+                    link.stats()
+                );
+                assert_eq!(drv.stats().to_fallback, 0, "{what}");
+                assert_eq!(link.stats().underruns, 0, "{what}");
+                assert!(
+                    drv.daemon_is_source() && drv.daemon_weight() == 1.0,
+                    "{what}"
+                );
+            }
+            // IO running again without a new epoch (not done by the driver): the publication
+            // ahead is taken back and the daemon continues
+            drv.set_running(false);
+            daemon_process(&mut link, GAIN);
+            drv.set_running(true);
+            daemon_process(&mut link, GAIN);
+            let h = drv.segment().header();
+            assert_eq!(
+                h.from_daemon.epoch.load(Relaxed),
+                h.io_epoch.load(Relaxed),
+                "buf {buf}"
+            );
         }
     }
 

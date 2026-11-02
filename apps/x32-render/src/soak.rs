@@ -130,7 +130,9 @@ pub struct Row {
     pub xr_engine_total: u64,
     /// Xruns right after a late HAL wake-up (the harness, not the daemon), cumulative.
     pub xr_harness_total: u64,
-    /// HAL cycles the driver looped back itself (daemon heartbeat stale), cumulative.
+    /// HAL cycles whose input was not the daemon's output alone (the driver in loopback or
+    /// crossfading: daemon heartbeat lost, a late block, a reconnect before the driver's
+    /// recovery; X069), cumulative.
     pub loopback_total: u64,
     /// Latest HAL wake-up in the interval (µs after its deadline).
     pub hal_late_max_us: f64,
@@ -489,7 +491,7 @@ pub fn evaluate(rows: &[Row], tot: &Totals, lim: &Limits) -> Summary {
         detail: format!(
             "{eng} attributable to the engine, {harn} after a late harness HAL wake-up \
              ({und} driver underruns, {ovr} daemon overruns); {lb} HAL cycles in driver \
-             loopback (daemon heartbeat lost); limit {}",
+             loopback / crossfade (daemon heartbeat lost, late or reconnecting); limit {}",
             lim.max_engine_xruns
         ),
     });

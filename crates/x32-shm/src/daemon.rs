@@ -95,6 +95,11 @@ pub struct DaemonLink {
     seen_seq: u32,
     input_delay: i64,
     missed_wakes: u32,
+    /// The driver's IO ran (`io_running`) in the adopted epoch.
+    seen_running: bool,
+    /// Epoch published ahead to the driver while its IO is stopped (see
+    /// [`DaemonLink::next_block`]).
+    prepublished: Option<u32>,
 }
 
 impl DaemonLink {
@@ -139,6 +144,8 @@ impl DaemonLink {
             seen_seq,
             input_delay,
             missed_wakes: 0,
+            seen_running: false,
+            prepublished: None,
         };
         let h = link.header();
         h.daemon_pid.store(std::process::id() as u64, Release);
@@ -234,6 +241,28 @@ impl DaemonLink {
     /// the cursor starts at the driver's next read position (input time - input delay,
     /// clamped to the driver's written output), so the driver's first read of daemon data
     /// is this daemon's fresh output (X068).
+    ///
+    /// After an IO restart the `to_daemon` ring still holds the previous epoch's DAW output; the
+    /// frames of the new epoch below the DAW's first write read as silence because the driver
+    /// zero-fills that gap before it publishes the write (`ShmLink::WriteOutput`, modelled by
+    /// [`DriverSim::write_output`](crate::sim::DriverSim::write_output)), so the old audio is never
+    /// processed (X069). The driver relies on this daemon only from the `from_daemon` write
+    /// position it first observes in an epoch (`validFrom_`): adopting the epoch at its wake,
+    /// before the first IO cycle (the RT loop's [`wait`](Self::wait) returns on the driver's
+    /// `BeginEpoch` signal), lets it rely on the daemon from the first read; adopting it only after
+    /// the DAW's first write costs a fallback to loopback until the driver's recovery
+    /// ([`RECOVER_FRAMES`](crate::sim::RECOVER_FRAMES) frames, then a crossfade).
+    ///
+    /// So the daemon does not race the driver's first IO cycle at an IO restart, it adopts the
+    /// next epoch ahead (X069): once the driver's IO stops (`io_running` 1 -> 0 within the
+    /// adopted epoch, the HAL's StopIO), it publishes `from_daemon` epoch + 1 at write position
+    /// 0 and produces nothing more for the stopped epoch. StartIO's `BeginEpoch` makes that the
+    /// current epoch, so the driver's first read (entirely before sample time 0) already observes
+    /// the daemon at 0 and relies on it from the start, however late the daemon wakes; the
+    /// daemon then continues contiguously from 0. If the next epoch turns out to be another one
+    /// (two `BeginEpoch`s, e.g. a rate change while stopped), the published one never matches
+    /// and the daemon adopts as usual. The first StartIO after an attach (IO never seen running)
+    /// relies on the epoch's wake.
     pub fn next_block(&mut self, max_frames: usize) -> Option<Block> {
         let h = self.seg.header();
         let e = h.io_epoch.load(Acquire);
@@ -244,13 +273,37 @@ impl DaemonLink {
         if self.epoch != Some(e) {
             // New driver IO session (or first attach, possibly mid-epoch).
             self.epoch = Some(e);
-            self.cursor = if record_only {
-                w.max(it - self.input_delay)
+            self.seen_running = h.io_running.load(Acquire) != 0;
+            if self.prepublished.take() == Some(e) {
+                // published ahead at write position 0 (the driver may already rely on it)
+                self.cursor = 0;
             } else {
-                join_cursor(w, it, self.input_delay)
-            };
-            h.from_daemon.write_time.store(self.cursor, Release);
-            h.from_daemon.epoch.store(e, Release);
+                self.cursor = if record_only {
+                    w.max(it - self.input_delay)
+                } else {
+                    join_cursor(w, it, self.input_delay)
+                };
+                h.from_daemon.write_time.store(self.cursor, Release);
+                h.from_daemon.epoch.store(e, Release);
+            }
+        } else if self.prepublished.is_some() {
+            // the stopped epoch is over for us, unless its IO runs again without a new epoch
+            // (not something the driver does): then take the publication back
+            if h.io_running.load(Acquire) != 0 && h.io_epoch.load(Acquire) == e {
+                self.prepublished = None;
+                h.from_daemon.write_time.store(self.cursor, Release);
+                h.from_daemon.epoch.store(e, Release);
+            }
+            return None;
+        } else if h.io_running.load(Acquire) != 0 {
+            self.seen_running = true;
+        } else if self.seen_running {
+            // StopIO: the next StartIO begins epoch e + 1 at sample time 0
+            let next = e.wrapping_add(1);
+            h.from_daemon.write_time.store(0, Release);
+            h.from_daemon.epoch.store(next, Release);
+            self.prepublished = Some(next);
+            return None;
         }
 
         let target = if record_only {

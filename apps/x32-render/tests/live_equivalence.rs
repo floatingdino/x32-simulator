@@ -129,6 +129,12 @@ fn live(
     let mut link = DaemonLink::attach(&name.0, &OpenOptions::default(), WakeMode::Auto).unwrap();
     let mut router = x32_hostio::router(x32_hostio::FeedSet::default(), BLOCK).1;
     drv.begin_epoch(FS);
+    // the epoch's wake: the daemon adopts it before the first IO cycle, so the driver relies on
+    // it from the first read (X069: DriverSim models the driver's join hysteresis)
+    assert_eq!(
+        x32_sim::session::service(&mut link, &mut s.console, &mut router),
+        0
+    );
     let delay = drv.segment().header().input_delay_frames as usize;
 
     // the DAW's playback: the same files through the same reader as a DAW would play them
