@@ -65,5 +65,7 @@ X063  S6 done        agent-X063   Packaging, user docs, release CI
 X064  S3 done        agent-X064   Harden load-sensitive timing tests
 X065  S3 done        agent-X065   Bind remaining audio params (mono/link, solo masterctrl/mute, tape gains)
 X066  S6 done        agent-X066   Host output bridge stuck in Priming / underruns on the live daemon
-X067  S6 todo        -            Follow-ups: flaky recorder test, soak warm-up/RSS trend, host bridge in soak
+X067  S6 done        agent-X067   Follow-ups: flaky recorder test, soak warm-up/RSS trend, host bridge in soak
+X068  S6 done        agent-X068   Daemon joins a running driver epoch at the read position; bridge drift-sign docs
+X069  S6 done        agent-X069   Silence stale ring data at IO restart; DriverSim models the real driver's join/recover
 ```

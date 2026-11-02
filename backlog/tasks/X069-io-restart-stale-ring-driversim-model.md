@@ -2,7 +2,7 @@
 id: X069
 title: Silence stale ring data at IO restart; DriverSim models the real driver's join/recover
 stage: S6
-status: review
+status: done
 owner: agent-X069
 depends: [X068]
 branch: task/X069
@@ -82,3 +82,4 @@ tests see what the user hears. Regression tests for both; 20-min soak still pass
   position) would cover it but needs a driver reinstall (sudo); (b) a mid-epoch join could start ~2 cycles sooner if
   the daemon held its output at the driver's next read until first observed (needs a valve for output-only IO);
   (c) 8 h soak with the faithful driver model.
+- 2026-11-02 coordinator: merged (make check passes). Follow-up (a) needs a driver change + sudo reinstall -> HUMAN-ACTIONS #17 (user decision).
