@@ -178,6 +178,20 @@ across 5 IO restarts; cycles p99 98 / max 197 µs; bridges 0 underruns / skews /
 -39.9 ppm (device +40 ppm), latency 16.8-17.2 ms; RSS 63.5 -> 63.5 MB; margin 128 frames throughout;
 OSC p99 0.69 ms, 0 lost.
 
+### 20-minute run with the faithful driver model (X069, 2026-11-02): **PASS**
+
+`SOAK_LABEL=2026-11-02-20min-x069 tools/soak/soak.sh 20 --quiet` (setup as the X067 run). `DriverSim` now
+models the driver's input selection exactly, and the loopback count includes every HAL cycle whose input
+was not the daemon's output alone. A first run with the X068 daemon **failed**: every IO restart cost a
+driver fallback to loopback (the harness's first IO cycle came before the daemon had adopted the new epoch,
+and the driver only relies on a daemon from the first write position it observes), with an underrun at
+each restart to 64 frames (3 underruns, 62 loopback / crossfade cycles in 20 min). The daemon now publishes
+the next epoch ahead when the IO stops (`DaemonLink::next_block`), and the rerun gives: 0 driver underruns,
+0 daemon overruns, 0 loopback / crossfade cycles across 5 IO restarts (3 at the initial join in the
+warm-up: the driver's recovery hysteresis); cycles p99 98 / max 164 µs; bridges 0 underruns / skews /
+resyncs, drift estimate -39.9 ppm, latency 16.9-17.1 ms; margin 128 frames throughout; OSC p99 0.31 ms,
+0 lost. Raw data: `docs/soak/2026-11-02-20min-x069.csv`, `docs/soak/2026-11-02-20min-x069-summary.md`.
+
 ### Full 8 h run (2026-11-01 23:07 - 2026-11-02 07:08): **PASS**
 
 `SOAK_LABEL=2026-11-01-8h tools/soak/soak.sh 480 --quiet`. Raw data: `docs/soak/2026-11-01-8h.csv`
