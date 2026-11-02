@@ -234,6 +234,17 @@ impl DaemonLink {
     /// the cursor starts at the driver's next read position (input time - input delay,
     /// clamped to the driver's written output), so the driver's first read of daemon data
     /// is this daemon's fresh output (X068).
+    ///
+    /// After an IO restart the `to_daemon` ring still holds the previous epoch's DAW output; the
+    /// frames of the new epoch below the DAW's first write read as silence because the driver
+    /// zero-fills that gap before it publishes the write (`ShmLink::WriteOutput`, modelled by
+    /// [`DriverSim::write_output`](crate::sim::DriverSim::write_output)), so the old audio is never
+    /// processed (X069). The driver relies on this daemon only from the `from_daemon` write
+    /// position it first observes in an epoch (`validFrom_`): adopting the epoch at its wake,
+    /// before the first IO cycle (the RT loop's [`wait`](Self::wait) returns on the driver's
+    /// `BeginEpoch` signal), lets it rely on the daemon from the first read; adopting it only after
+    /// the DAW's first write costs a fallback to loopback until the driver's recovery
+    /// ([`RECOVER_FRAMES`](crate::sim::RECOVER_FRAMES) frames, then a crossfade).
     pub fn next_block(&mut self, max_frames: usize) -> Option<Block> {
         let h = self.seg.header();
         let e = h.io_epoch.load(Acquire);

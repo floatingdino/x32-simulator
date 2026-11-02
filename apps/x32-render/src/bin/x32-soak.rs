@@ -462,6 +462,8 @@ mod mac {
         cycles: AtomicU64,
         xr_engine: AtomicU64,
         xr_harness: AtomicU64,
+        /// HAL cycles (after the daemon first attached) whose input was not the daemon's
+        /// output alone: the driver in loopback or crossfading.
         loopback: AtomicU64,
         starved: AtomicU64,
         /// Latest wake-up since the sampler last took it (ns after the deadline).
@@ -568,10 +570,13 @@ mod mac {
                 hal.starved.fetch_add(1, Relaxed);
             }
             drv.write_output(now + buf as i64, &play[..buf * CHANNELS], buf, CHANNELS);
-            let alive = drv.daemon_alive();
-            if alive {
+            if drv.daemon_alive() {
                 hal.attached.store(true, Relaxed);
-            } else if hal.attached.load(Relaxed) {
+            }
+            // what the DAW recorded: the daemon's output alone, or (also) the driver's loopback
+            // (X069: DriverSim models the driver's fallback / recovery / crossfade, so a
+            // heartbeat loss, a late daemon block or a reconnect all show here)
+            if hal.attached.load(Relaxed) && drv.daemon_weight() < 1.0 {
                 hal.loopback.fetch_add(1, Relaxed);
             }
             let x = xr();

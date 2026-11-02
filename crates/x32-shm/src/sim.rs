@@ -211,6 +211,12 @@ impl DriverSim {
         self.state.target.load(Relaxed)
     }
 
+    /// The daemon's weight in the input after the last read (`ShmLink::gain_`: 1 = daemon only,
+    /// 0 = loopback only, in between while crossfading).
+    pub fn daemon_weight(&self) -> f32 {
+        f32::from_bits(self.state.gain.load(Relaxed))
+    }
+
     /// `ShmLink::BeginEpoch`.
     pub fn begin_epoch(&self, sample_rate: u32) {
         let h = self.seg.header();

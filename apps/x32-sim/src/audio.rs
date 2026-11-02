@@ -891,6 +891,9 @@ mod tests {
         let mut console = Console::placeholder(opts().console_config(48_000, None)).unwrap();
         let mut router = no_router();
         drv.begin_epoch(48_000);
+        // the epoch's wake: the daemon adopts it before the first IO cycle (the driver then
+        // relies on it from the first read, X069)
+        service(&mut link, &mut console, &mut router);
         let delay = drv.segment().header().input_delay_frames as i64;
         let mut io = vec![0.0f32; BUF * CHANNELS];
         let (mut checked, mut bad, mut processed) = (0, 0, 0);
@@ -1230,6 +1233,8 @@ mod tests {
             let rep = host.report();
             assert_eq!((rep.switch.as_str(), rep.card_strips), ("PLAY", 32));
             let mut router = no_router();
+            // the epoch's wake: the daemon adopts it before the first IO cycle (X069)
+            service(&mut link, &mut console, &mut router);
             let delay = drv.segment().header().input_delay_frames as i64;
             assert_eq!(delay, 128);
             let g = if invert { -1.0 } else { 1.0 };
@@ -1330,10 +1335,12 @@ mod tests {
             let mut k = 0i64;
             let t0 = Instant::now();
             while !st.load(Relaxed) {
+                let pure = drv.daemon_weight() >= 1.0;
                 drv.read_input((k - 1) * 256, &mut back, 256, CHANNELS);
                 // a stalled daemon (loaded machine) makes the driver loop the DAW back itself:
-                // only blocks the daemon served say what the card outs carry (X064)
-                if drv.segment().header().loopback_active.load(Relaxed) == 0 {
+                // only blocks the daemon served alone say what the card outs carry (X064; X069:
+                // the driver crossfades from and to loopback)
+                if pure && drv.daemon_weight() >= 1.0 {
                     let p = back.iter().fold(0.0f32, |m, x| m.max(x.abs()));
                     cop.fetch_max(p.to_bits(), Relaxed);
                 }
