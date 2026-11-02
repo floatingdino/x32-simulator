@@ -452,13 +452,13 @@ impl DriverSim {
                     (g - step).max(0.0)
                 };
                 let o = &mut out[f * channels..(f + 1) * channels];
-                for c in 0..chans {
+                for (c, (oc, held)) in o.iter_mut().zip(st.held.iter_mut()).enumerate().take(chans)
+                {
                     if d_ok {
-                        st.held[c] = self.from.get(c, s);
+                        *held = self.from.get(c, s);
                     }
-                    let d = st.held[c];
                     let l = if l_ok { self.to.get(c, s) } else { 0.0 };
-                    o[c] = l + g * (d - l);
+                    *oc = l + g * (*held - l);
                 }
                 o[chans..].fill(0.0);
             }
