@@ -194,3 +194,10 @@ Note: this run's memory verdict compared the first and last 5 minutes after a 60
 the daemon's RSS was still settling (+4.5 % here, flat afterwards). Since X067 runs from 1 h are
 judged on the trend of the second half instead (this run: +0.08 MB/h over the last 4 h = +0.52 %,
 limit 2.5 %) and the default warm-up is longer (15 min for 8 h).
+
+### 8 h run with host bridge + IO restarts (2026-11-02, X068): **PASS**
+
+`SOAK_LABEL=2026-11-02-8h-x068 tools/soak/soak.sh 480`: 21.6 M cycles, 0 engine xruns (from the first sample), p99 90 µs
+(6.8 %), max 213 µs; RSS tail trend +1.37 % (limit 2.5 %); fds/threads flat; margin 128 frames throughout; 2 bridges on
+simulated devices Running in all 2761 settled samples, 0 underruns/skews/resyncs, drift -39.8 ppm (expected -40),
+latency 16.8–17.2 ms across 120 IO restarts; OSC p99 0.32 ms, 0 lost. Data: `docs/soak/2026-11-02-8h-x068.{csv,-summary.md}`.
