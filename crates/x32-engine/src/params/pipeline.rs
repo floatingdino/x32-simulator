@@ -386,8 +386,8 @@ impl ParamPipeline {
             );
         };
         if force {
-            for t in 0..grp.n_types as usize {
-                for &i in &grp.inputs[t] {
+            for inputs in grp.inputs.iter().take(grp.n_types as usize) {
+                for &i in inputs {
                     if i != NO_INPUT && !new.contains(&i) {
                         set(self, procs, i, 0.0);
                     }

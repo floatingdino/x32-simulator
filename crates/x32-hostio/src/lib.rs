@@ -25,7 +25,7 @@
 //!   lock-free, allocation-free (RT side) hot reconfiguration.
 //! * [`mod@reference`] (X056): a reference track held in memory, looped, crossfaded in place of the
 //!   monitor on the `cr` / `phones` lanes only (RT side inside [`HostRouter::push_block`]).
-//! * [`coreaudio`] (macOS): device enumeration and [`coreaudio::HostOutput`], a HAL IO-proc
+//! * `coreaudio` (macOS only): device enumeration and `coreaudio::HostOutput`, a HAL IO-proc
 //!   client with automatic reconnect and sample-rate / buffer-size change handling.
 //!
 //! CoreAudio access is hand-written FFI against the HAL C API (`AudioDeviceCreateIOProcID`

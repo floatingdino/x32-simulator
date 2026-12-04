@@ -127,7 +127,15 @@ impl KeyBank {
 
     fn release(&self, src: usize) {
         if let Some(d) = self.0.demand.get(src) {
-            let _ = d.fetch_update(Relaxed, Relaxed, |n| n.checked_sub(1));
+            // saturating decrement (a CAS loop: `fetch_update` is deprecated in favour of
+            // `try_update`, which older stable toolchains lack)
+            let mut n = d.load(Relaxed);
+            while n > 0 {
+                match d.compare_exchange_weak(n, n - 1, Relaxed, Relaxed) {
+                    Ok(_) => break,
+                    Err(cur) => n = cur,
+                }
+            }
         }
     }
 

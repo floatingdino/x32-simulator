@@ -342,8 +342,8 @@ pub fn bind_console_into(b: &mut ParamMapBuilder, t: &Topology) -> Result<(), Bi
     }
 
     // FX slots
-    for k in 0..FX_SLOTS {
-        b.bind_fx(k + 1, t.fx[k], block::FX_EFFECT)?;
+    for (k, &fx) in t.fx.iter().enumerate().take(FX_SLOTS) {
+        b.bind_fx(k + 1, fx, block::FX_EFFECT)?;
         if k < FX_WITH_RETURNS {
             let src = Conv::Affine {
                 scale: 1.0,
@@ -352,7 +352,7 @@ pub fn bind_console_into(b: &mut ParamMapBuilder, t: &Topology) -> Result<(), Bi
             for (side, f) in ["l", "r"].iter().enumerate() {
                 b.bind_param(
                     &format!("/fx/{}/source/{f}", k + 1),
-                    t.fx[k],
+                    fx,
                     block::MIX,
                     param::ROUTE + side as u16,
                     src,

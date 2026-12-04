@@ -508,11 +508,11 @@ mod tests {
             let mut c = Console::placeholder(cfg(workers)).unwrap();
             let t = c.topology().clone();
             let tx = c.param_sender();
-            for b in 0..16 {
+            for (b, item) in t.buses.iter().enumerate().take(16) {
                 for s in 0..48 {
                     let g = 0.01 * ((b * 48 + s) % 7) as f32;
                     tx.set(
-                        t.buses[b],
+                        *item,
                         block::MIX,
                         param::SEND
                             + Topology::bus_send(

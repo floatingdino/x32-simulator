@@ -694,8 +694,8 @@ impl FxRack {
                 if let Some(m) = (*s.stereo.get()).models[t as usize].as_mut() {
                     m.reset();
                 }
-                for h in 0..2 {
-                    let half = &mut *s.half[h].get();
+                for item in s.half.iter().take(2) {
+                    let half = &mut *(*item).get();
                     if let Some(m) = half.models[t as usize].as_mut() {
                         m.reset();
                     }

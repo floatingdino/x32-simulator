@@ -289,8 +289,8 @@ impl LoudnessMeter {
         let pct = |p: f64| {
             let target = ((gated - 1) as f64 * p).round() as u64;
             let mut acc = 0u64;
-            for i in first..HIST_BINS {
-                acc += self.st_n[i] as u64;
+            for (i, &n) in self.st_n.iter().enumerate().take(HIST_BINS).skip(first) {
+                acc += n as u64;
                 if acc > target {
                     return bin_lufs(i);
                 }

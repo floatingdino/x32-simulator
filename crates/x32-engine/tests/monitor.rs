@@ -317,16 +317,16 @@ fn talkback_reaches_its_destinations_and_dims_the_monitor() {
     );
     let lvl = |c: &Console, p: Port| c.port(p)[63];
     let base = mon(&mut c);
-    for b in 0..16 {
-        assert_eq!(lvl(&c, Port::node(t.buses[b], tap::IN)), 0.0);
+    for item in t.buses.iter().take(16) {
+        assert_eq!(lvl(&c, Port::node(*item, tap::IN)), 0.0);
     }
     set(&st, &["/-stat/talk/A ON"]);
     let dimmed = mon(&mut c);
     close(dimmed.0, base.0 * 0.1, "talk A dims the monitor");
-    for b in 0..16 {
+    for (b, item) in t.buses.iter().enumerate().take(16) {
         let want = if b == 0 || b == 2 { 0.25 } else { 0.0 };
         close(
-            lvl(&c, Port::node(t.buses[b], tap::IN)),
+            lvl(&c, Port::node(*item, tap::IN)),
             want,
             &format!("bus {}", b + 1),
         );
