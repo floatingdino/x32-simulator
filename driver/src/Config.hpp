@@ -12,6 +12,9 @@
 // Keys:
 //   InputDelayFrames  frames the input is delayed behind the output so the
 //                     daemon has time to process (reported as input latency).
+//   AlwaysVisible     true: publish the device even when no x32-sim daemon is
+//                     running (it is then a plain loopback). Default false: the
+//                     device only exists while a daemon is alive (Driver.cpp).
 #pragma once
 
 #include <cstdint>
@@ -24,6 +27,7 @@ namespace x32sim {
 struct DriverConfig
 {
     uint32_t inputDelayFrames = 0;
+    bool alwaysVisible = false;
     std::string source;  // file the values came from, or "default"
     std::string warning; // non-empty if the file was unreadable / a value was rejected
 };

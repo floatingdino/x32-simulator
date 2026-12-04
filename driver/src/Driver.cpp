@@ -6,8 +6,13 @@
 //   32 input channels   simulator -> DAW  (X32 "card out" 1..32)
 //   44.1 kHz / 48 kHz, float32 interleaved.
 // Audio is exchanged with the x32-sim daemon through ShmLink (POSIX shm).
-// Without a live daemon the device loops output back to input; switching
-// between the two is crossfaded (see ShmLink.hpp).
+// If the daemon stops answering mid-stream the device loops output back to
+// input; switching between the two is crossfaded (see ShmLink.hpp).
+//
+// Visibility: the device is only published to the HAL while a x32-sim daemon
+// is alive (DeviceVisibility below), so it does not clutter the system's
+// device lists when the simulator is not running. Config key AlwaysVisible
+// (Config.hpp) restores the always-present loopback device.
 //
 // Latency reporting: input(T) = source(T - inputDelay), where inputDelay is the
 // configurable window that gives the daemon time to process (Config.hpp). It
@@ -27,10 +32,14 @@
 #include <CoreAudio/AudioServerPlugIn.h>
 #include <os/log.h>
 
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 
 namespace {
 
@@ -44,6 +53,13 @@ constexpr UInt32 kDefaultInputDelayFrames = X32_SHM_DEFAULT_INPUT_DELAY_FRAMES;
 constexpr UInt32 kDeviceLatencyFrames = 0;
 constexpr UInt32 kSafetyOffsetFrames = 0;
 constexpr Float64 kRates[] = {44100.0, 48000.0};
+
+// Device visibility (DeviceVisibility): how often the daemon heartbeat is
+// checked, and how long it must stay dead before the device is withdrawn. The
+// grace period keeps the device (crossfaded to loopback) across a daemon
+// restart, crash-and-relaunch or sample-rate session change.
+constexpr auto kVisibilityPoll = std::chrono::milliseconds(250);
+constexpr auto kHideGrace = std::chrono::seconds(3);
 
 constexpr const char* kDeviceName = "X32 Simulator";
 constexpr const char* kManufacturer = "X32 Simulator Project";
@@ -255,17 +271,24 @@ private:
 class X32Handler : public aspl::ControlRequestHandler, public aspl::IORequestHandler
 {
 public:
-    X32Handler(x32sim::ShmLink& link, aspl::Device*& device)
+    X32Handler(x32sim::ShmLink& link, aspl::Device*& device, std::mutex& mapMutex)
         : link_(link)
         , device_(device)
+        , mapMutex_(mapMutex)
     {
     }
+
+    // True between the first StartIO and the last StopIO.
+    bool IoActive() const { return ioActive_.load(std::memory_order_acquire); }
 
     // Not realtime (HAL StartIO, IO is stopped): may re-map shm and log.
     OSStatus OnStartIO() override
     {
         const auto rate = static_cast<uint32_t>(
             device_ ? device_->GetNominalSampleRate() : static_cast<Float64>(kDefaultRate));
+        // The visibility monitor reads the mapping; never remap under it.
+        std::lock_guard lock(mapMutex_);
+        ioActive_.store(true, std::memory_order_release);
         if (link_.Revalidate(rate)) {
             os_log(Log(), "X32 Simulator: shm %{public}s re-attached (shared=%d) %{public}s",
                 link_.Name().c_str(), link_.IsShared() ? 1 : 0, link_.LastError().c_str());
@@ -282,6 +305,7 @@ public:
     void OnStopIO() override
     {
         link_.SetRunning(false);
+        ioActive_.store(false, std::memory_order_release);
         const auto s = link_.GetStats();
         os_log(Log(),
             "X32 Simulator: StopIO; totals: to-fallback %llu, to-daemon %llu, "
@@ -327,12 +351,85 @@ public:
 private:
     x32sim::ShmLink& link_;
     aspl::Device*& device_;
+    std::mutex& mapMutex_;
+    std::atomic<bool> ioActive_{false};
+};
+
+// Publishes the device to the HAL only while a x32-sim daemon is alive.
+//
+// A normal-priority thread polls the daemon heartbeat every kVisibilityPoll:
+// the device is added as soon as the heartbeat is fresh and removed once it
+// has been dead for kHideGrace. While the device is hidden nobody calls
+// StartIO, so the thread also does StartIO's job of re-attaching to a segment
+// that a daemon (re)created under the same name. Lives for the life of the
+// driver host process (never joined).
+class DeviceVisibility
+{
+public:
+    DeviceVisibility(std::shared_ptr<aspl::Plugin> plugin,
+        std::shared_ptr<aspl::Device> device,
+        std::shared_ptr<X32Handler> handler,
+        x32sim::ShmLink& link,
+        std::mutex& mapMutex)
+        : plugin_(std::move(plugin))
+        , device_(std::move(device))
+        , handler_(std::move(handler))
+        , link_(link)
+        , mapMutex_(mapMutex)
+    {
+    }
+
+    void Start()
+    {
+        Poll();
+        std::thread([this] {
+            for (;;) {
+                std::this_thread::sleep_for(kVisibilityPoll);
+                Poll();
+            }
+        }).detach();
+    }
+
+private:
+    void Poll()
+    {
+        const auto now = std::chrono::steady_clock::now();
+        bool alive;
+        {
+            std::lock_guard lock(mapMutex_);
+            if (!visible_ && !handler_->IoActive()) {
+                link_.Revalidate(static_cast<uint32_t>(device_->GetNominalSampleRate()));
+            }
+            alive = link_.DaemonAlive();
+        }
+        if (alive) {
+            lastAlive_ = now;
+            if (!visible_) {
+                plugin_->AddDevice(device_);
+                visible_ = true;
+                os_log(Log(), "X32 Simulator: daemon alive, device published");
+            }
+        } else if (visible_ && now - lastAlive_ >= kHideGrace) {
+            plugin_->RemoveDevice(device_);
+            visible_ = false;
+            os_log(Log(), "X32 Simulator: no daemon, device withdrawn");
+        }
+    }
+
+    std::shared_ptr<aspl::Plugin> plugin_;
+    std::shared_ptr<aspl::Device> device_;
+    std::shared_ptr<X32Handler> handler_;
+    x32sim::ShmLink& link_;
+    std::mutex& mapMutex_;
+    bool visible_ = false;
+    std::chrono::steady_clock::time_point lastAlive_{};
 };
 
 std::shared_ptr<aspl::Driver> CreateDriver()
 {
     static x32sim::ShmLink link;
     static aspl::Device* devicePtr = nullptr;
+    static std::mutex mapMutex;
 
     // Test hook: the in-process smoke test loads this bundle outside coreaudiod
     // and must not touch a live segment. Never set inside coreaudiod.
@@ -343,8 +440,8 @@ std::shared_ptr<aspl::Driver> CreateDriver()
 
     const auto cfg =
         x32sim::LoadDriverConfig(kDefaultInputDelayFrames, x32sim::ShmLink::kMaxInputDelayFrames);
-    os_log(Log(), "X32 Simulator: input delay %u frames (%{public}s)", cfg.inputDelayFrames,
-        cfg.source.c_str());
+    os_log(Log(), "X32 Simulator: input delay %u frames, always visible %d (%{public}s)",
+        cfg.inputDelayFrames, cfg.alwaysVisible ? 1 : 0, cfg.source.c_str());
     if (!cfg.warning.empty()) {
         os_log_error(Log(), "X32 Simulator: config: %{public}s", cfg.warning.c_str());
     }
@@ -395,12 +492,17 @@ std::shared_ptr<aspl::Driver> CreateDriver()
         device->AddStreamAsync(stream);
     }
 
-    auto handler = std::make_shared<X32Handler>(link, devicePtr);
+    auto handler = std::make_shared<X32Handler>(link, devicePtr, mapMutex);
     device->SetControlHandler(handler);
     device->SetIOHandler(handler);
 
     auto plugin = std::make_shared<aspl::Plugin>(context);
-    plugin->AddDevice(device);
+    if (cfg.alwaysVisible) {
+        plugin->AddDevice(device);
+    } else {
+        static DeviceVisibility visibility(plugin, device, handler, link, mapMutex);
+        visibility.Start();
+    }
 
     return std::make_shared<aspl::Driver>(context, plugin);
 }

@@ -19,6 +19,57 @@ func tempDir(_ tag: String) throws -> URL {
     return d
 }
 
+@Suite struct UninstallTests {
+    /// A fake install: home with ~/.local/bin tools, an app bundle and a driver bundle.
+    func install(_ tag: String) throws -> (home: URL, app: URL, driver: URL) {
+        let root = try tempDir(tag)
+        let fm = FileManager.default
+        let bin = root.appending(path: "home/.local/bin")
+        try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+        for t in ["x32-sim", "x32-diff", "unrelated"] {
+            fm.createFile(atPath: bin.appending(path: t).path(percentEncoded: false), contents: nil)
+        }
+        let app = root.appending(path: "Applications/X32SimMenu.app")
+        let driver = root.appending(path: "HAL/X32Simulator.driver")
+        try fm.createDirectory(at: app, withIntermediateDirectories: true)
+        try fm.createDirectory(at: driver, withIntermediateDirectories: true)
+        return (root.appending(path: "home"), app, driver)
+    }
+
+    @Test func `an installed copy removes the driver, its tools and the app`() throws {
+        let i = try install("uninst")
+        let plan = Uninstaller.plan(bundleURL: i.app, repoRoot: "", home: i.home, driverURL: i.driver)
+        #expect(plan.driver == i.driver && plan.app == i.app)
+        #expect(plan.tools.map(\.lastPathComponent) == ["x32-sim", "x32-diff"])
+        #expect(plan.summary.count == 3)
+
+        var trashed: [URL] = []
+        try Uninstaller.removeUserFiles(plan) { trashed.append($0) }
+        #expect(trashed == [i.app])
+        let left = try FileManager.default.contentsOfDirectory(
+            atPath: i.home.appending(path: ".local/bin").path(percentEncoded: false))
+        #expect(left == ["unrelated"])
+    }
+
+    @Test func `a development build only offers the driver`() throws {
+        let i = try install("uninst-dev")
+        let plan = Uninstaller.plan(bundleURL: i.app, repoRoot: "/repo", home: i.home, driverURL: i.driver)
+        #expect(plan == UninstallPlan(driver: i.driver))
+        try FileManager.default.removeItem(at: i.driver)
+        #expect(Uninstaller.plan(bundleURL: i.app, repoRoot: "/repo", home: i.home, driverURL: i.driver).isEmpty)
+    }
+
+    @Test func `the privileged command removes only the driver bundle and restarts coreaudiod`() {
+        let cmd = Uninstaller.privilegedCommand(driver: Uninstaller.driverURL)
+        #expect(cmd.hasPrefix("/bin/rm -rf '/Library/Audio/Plug-Ins/HAL/X32Simulator.driver' && "))
+        #expect(cmd.contains("launchctl kickstart -k system/com.apple.audio.coreaudiod"))
+        #expect(Uninstaller.privilegedCommand(driver: URL(filePath: "/a'b")).contains("'/a'\\''b'"))
+        let script = Uninstaller.appleScript(command: "echo \"x\\y\"")
+        #expect(script.hasPrefix("do shell script \"echo \\\"x\\\\y\\\"\" with prompt "))
+        #expect(script.hasSuffix("with administrator privileges"))
+    }
+}
+
 @Suite struct StatusTests {
     /// `fixtures/control/status.json` is also checked against the Rust serializer
     /// (`control::tests::status_matches_shared_fixture`).

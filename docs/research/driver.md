@@ -25,6 +25,7 @@ Status (2026-11-01): builds, ctest and the Rust cross-checks pass. Not yet insta
 | shm magic | `0x53323358` (`'X32S'` little-endian), layout version 2 | `0x474E4957` (`'WING'`) |
 | Config plist | `/Library/Preferences/Audio/com.x32sim.driver.plist`, key `InputDelayFrames` (0..2048, default 128) | `com.wingsimulator.driver.plist` |
 | Test env vars | `X32SIM_CONFIG`, `X32SIM_SHM_NAME` | `WINGSIM_*` |
+| Visibility (X070) | The device is published only while a daemon heartbeat is fresh and withdrawn 3 s after it stops (monitor thread in `Driver.cpp`, 250 ms poll; re-attaches to a recreated segment while hidden). Plist key `AlwaysVisible -bool true` keeps it always present; `driver/verify.sh` needs that for its loopback steps | same change made in wing-simulator separately |
 
 Every identifier the HAL, launch services or the filesystem uses to tell plug-ins apart (bundle directory
 name, bundle id, factory UUID, entry point symbol, device and model UID, device name, shm name, prefs

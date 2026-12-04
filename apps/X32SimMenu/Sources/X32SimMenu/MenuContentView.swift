@@ -62,6 +62,9 @@ struct MenuContentView: View {
             }
             Divider()
             HStack {
+                Button("Uninstall…") { model.uninstall() }
+                    .disabled(model.busy)
+                    .help("Remove the audio driver, the command-line tools and this app")
                 Spacer()
                 Button("Quit X32SimMenu") { NSApp.terminate(nil) }
                     .keyboardShortcut("q")

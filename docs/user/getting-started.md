@@ -31,7 +31,9 @@ root-owned `/Library/Audio/Plug-Ins/HAL`. Quit REAPER and other audio apps (macO
 sudo "$HOME/Library/Application Support/X32Simulator/kit/install-driver.sh"
 ```
 
-Check: Audio MIDI Setup lists **X32 Simulator** with 32 inputs and 32 outputs ("Card In/Out n").
+The device only exists while `x32-sim` runs: it appears within a second of **Start** in the menu-bar app and is
+withdrawn about 3 s after the daemon stops, so it does not clutter your device lists otherwise. Check, with x32-sim
+running: Audio MIDI Setup lists **X32 Simulator** with 32 inputs and 32 outputs ("Card In/Out n").
 
 The builds are ad-hoc signed, not notarised. The installer clears the download quarantine on the copies it installs;
 if macOS still says it cannot verify the developer, right-click X32SimMenu > **Open** once.
@@ -39,8 +41,10 @@ if macOS still says it cannot verify the developer, right-click X32SimMenu > **O
 **From source** (developers): `make dist` builds `dist/X32Simulator-<version>/` with the same `install.sh`; or
 `driver/build.sh && sudo driver/install.sh` and `make app` for a development setup (see the README).
 
-Uninstall: `"$HOME/Library/Application Support/X32Simulator/kit/uninstall.sh"` (removes the app and tools, keeps your
-scenes and shows unless `--purge-state`, and prints the sudo command that removes the driver).
+Uninstall: **Uninstall…** in the menu-bar app (removes the driver after the macOS administrator prompt, the tools and
+the app; keeps your scenes and shows), or `"$HOME/Library/Application Support/X32Simulator/kit/uninstall.sh"` (removes
+the app and tools, keeps your scenes and shows unless `--purge-state`, and prints the sudo command that removes the
+driver).
 
 ## 2. Start the simulator
 
@@ -124,7 +128,7 @@ Save from X32-Edit's library or with **Save A/B as Scene…**; the `.scn` loads 
 
 | Symptom | Check |
 |---|---|
-| No "X32 Simulator" device | Driver not installed: run the `sudo .../install-driver.sh` step; `system_profiler SPAudioDataType \| grep -A3 "X32 Simulator"` |
+| No "X32 Simulator" device | It is hidden while `x32-sim` is not running: start it from the menu-bar app. Otherwise the driver is not installed: run the `sudo .../install-driver.sh` step; `system_profiler SPAudioDataType \| grep -A3 "X32 Simulator"` |
 | Menu shows audio not attached | A DAW must run the device (REAPER playing or monitoring); `x32-sim --ctl status` `audio.message` |
 | Silence on the interface | Host output route (menu > Host Output Routing), DCAs/mutes in the scene, virtual soundcheck on, device sample rate |
 | X32-Edit does not find X32-SIM | Enter `127.0.0.1`; only one `x32-sim` may use UDP 10023; a firewall prompt for x32-sim must be allowed for LAN clients |

@@ -19,6 +19,14 @@
 #   8. robustness: daemon stalled (SIGSTOP/SIGCONT) and killed (SIGKILL) during
 #      IO -> no clicks; loopback after the crash; a restarted daemon is picked up
 #
+# The device is only published while a daemon is alive (Driver.cpp), so the
+# loopback steps 3, 4 and 8 need the AlwaysVisible driver setting:
+#   sudo defaults write /Library/Preferences/Audio/com.x32sim.driver AlwaysVisible -bool true
+#   sudo launchctl kickstart -k system/com.apple.audio.coreaudiod
+# Without it (the default) they are skipped and the run checks instead that the
+# device is hidden without a daemon, appears when one attaches and is withdrawn
+# after it exits (steps V1-V3). Run both ways for full coverage.
+#
 # Environment: VERIFY_SECONDS (xrun run length, default 60),
 #              VERIFY_BUFFERS (default "64 128 256").
 # The terminal app needs Microphone permission (x32_hal_probe captures input).
@@ -81,6 +89,21 @@ fi
 default_delay="$(awk '/#define X32_SHM_DEFAULT_INPUT_DELAY_FRAMES/{ sub(/u$/,"",$3); print $3 }' "$here/include/x32_shm.h")"
 delay="$(defaults read /Library/Preferences/Audio/com.x32sim.driver InputDelayFrames 2>/dev/null || echo "$default_delay")"
 echo "expected input delay: $delay frames (default $default_delay)"
+always="$(defaults read /Library/Preferences/Audio/com.x32sim.driver AlwaysVisible 2>/dev/null || echo 0)"
+case "$always" in 1|true|YES) always=1 ;; *) always=0 ;; esac
+if [ "$always" = 1 ]; then
+    echo "AlwaysVisible is set: running the loopback steps, skipping the visibility steps"
+else
+    echo "AlwaysVisible is not set (default): running the visibility steps, skipping loopback steps 3, 4, 8"
+fi
+device_present() { "$probe" --info >/dev/null 2>&1; }
+wait_device() { # present|absent, tries (0.25 s each)
+    for _ in $(seq 1 "$2"); do
+        if device_present; then [ "$1" = present ] && return 0; else [ "$1" = absent ] && return 0; fi
+        sleep 0.25
+    done
+    return 1
+}
 echo "logs: $logdir"
 
 # ---- 1. installed build ----
@@ -92,6 +115,18 @@ log show --last 30m --style compact --predicate 'subsystem == "com.x32sim.driver
 grep -q "shm $shm attached" "$logdir/driver_log_start.txt" ||
     echo "(note: no 'shm attached' line in the last 30 min of the driver log; check: log show --last 1h --predicate 'subsystem == \"com.x32sim.driver\"')"
 
+# ---- V1/V2. visibility ----
+if [ "$always" = 0 ]; then
+    step "V1. no daemon: device hidden"
+    wait_device absent 24
+    result $? "'X32 Simulator' is not in the device list"
+    step "V2. daemon attached: device published"
+    start_daemon
+    result $? "gain_client attached (heartbeat fresh)"
+    wait_device present 12
+    result $? "'X32 Simulator' appears within 3 s"
+fi
+
 # ---- 2. device properties ----
 step "2. device properties"
 "$probe" --info --expect-latency "$delay"
@@ -100,6 +135,7 @@ result $? "32x32, names, latency (input $delay, output 0)"
 grep -q "^segment        v2, 32 ch, ring 8192 frames, input delay $delay frames" "$logdir/status_start.txt"
 result $? "shm segment v2 with input delay $delay"
 
+if [ "$always" = 1 ]; then
 # ---- 3. loopback ----
 step "3. loopback (no daemon)"
 "$probe" --seconds 3 --expect-gain 1 --strict --shm "$shm"
@@ -113,11 +149,14 @@ for r in 44100 48000; do
     "$gc" --status --name "$shm" | grep -q "rate $r," || rc=1
     result $rc "rate $r: device + shm header (daemon notification)"
 done
+fi
 
 # ---- 5. daemon path ----
 step "5. gain_client (Rust daemon side) attached: gain -1"
-start_daemon
-result $? "gain_client attached (heartbeat fresh)"
+if [ -z "$gc_pid" ]; then
+    start_daemon
+    result $? "gain_client attached (heartbeat fresh)"
+fi
 "$probe" --seconds 5 --expect-gain -1 --strict --shm "$shm"
 result $? "gain -1 end to end, strict"
 
@@ -139,6 +178,13 @@ for b in $buffers; do
     result $? "no xruns/glitches/underruns at buffer $b"
 done
 
+if [ "$always" = 0 ]; then
+# ---- V3. withdrawn after the daemon exits ----
+step "V3. daemon exits: device withdrawn"
+cleanup; gc_pid=""
+wait_device absent 32
+result $? "'X32 Simulator' disappears within 8 s"
+else
 # ---- 8. robustness ----
 step "8. daemon stall + crash during IO: no clicks"
 "$probe" --seconds 9 --transition --shm "$shm" >"$logdir/probe_transition.txt" 2>&1 &
@@ -157,6 +203,7 @@ result $? "restarted gain_client attached"
 "$probe" --seconds 3 --expect-gain -1 --strict --shm "$shm"
 result $? "restarted daemon picked up (gain -1)"
 cleanup; gc_pid=""
+fi
 
 # ---- summary ----
 step "driver log (StopIO totals, min daemon slack per IO session)"
