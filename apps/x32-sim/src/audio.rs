@@ -901,6 +901,9 @@ mod tests {
             let now = k * BUF as i64;
             // HAL cycle: ReadInput(now - BUF), WriteMix(now + BUF), then the daemon runs.
             let ti = now - BUF as i64;
+            // refreshed right before the read: the driver's liveness check is wall-clock
+            // (100 ms), and a slow machine can spend longer than that in the cycles below
+            link.heartbeat();
             drv.read_input(ti, &mut io, BUF, CHANNELS);
             for f in 0..BUF {
                 let src = ti + f as i64 - delay;
@@ -1245,6 +1248,9 @@ mod tests {
             for k in 0..400i64 {
                 let now = k * BUF as i64;
                 let ti = now - BUF as i64;
+                // refreshed right before the read: the driver's liveness check is wall-clock
+                // (100 ms), and a slow machine can spend longer than that in the cycles below
+                link.heartbeat();
                 drv.read_input(ti, &mut io, BUF, CHANNELS);
                 for f in 0..BUF {
                     let src = ti + f as i64 - delay;

@@ -156,13 +156,12 @@ fn daemon_driver_mode_unity_passthrough_bit_exact() {
     let mut cycle = || -> Rec {
         let now = k * BUF as i64;
         let u0 = underruns(&drv);
+        // the driver crossfades from and to its loopback: only a block read with the daemon's
+        // weight at 1 before and after is the daemon's alone (`loopback_active` clears as soon
+        // as the fade back starts)
+        let pure = drv.daemon_weight() >= 1.0;
         let block = hal_cycle(&drv, now, &mut io);
-        let loopback = drv
-            .segment()
-            .header()
-            .loopback_active
-            .load(std::sync::atomic::Ordering::Relaxed)
-            != 0;
+        let loopback = !pure || drv.daemon_weight() < 1.0;
         let underrun = underruns(&drv) != u0;
         let overruns = drv
             .segment()
