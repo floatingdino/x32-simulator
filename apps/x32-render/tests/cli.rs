@@ -74,7 +74,9 @@ fn renders_taps_and_writes_a_report() {
         .output()
         .unwrap();
     assert!(o.status.success());
-    assert!(String::from_utf8_lossy(&o.stdout).contains("cr -> ./cr.wav"));
+    // the path is printed with the platform's separator
+    let want = format!("cr -> {}", Path::new(".").join("cr.wav").display());
+    assert!(String::from_utf8_lossy(&o.stdout).contains(&want));
     let o = Command::new(bin)
         .arg("--inputs")
         .arg(&inp)

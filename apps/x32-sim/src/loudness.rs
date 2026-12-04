@@ -888,10 +888,17 @@ mod tests {
         );
         assert!(L::parse("source aux").is_err() && L::parse("bogus").is_err());
         assert_eq!(R::parse("status"), Ok(R::Status));
+        // an absolute path of this platform, with a space
+        let abs = if cfg!(windows) {
+            r"C:\a b\c.wav"
+        } else {
+            "/a b/c.wav"
+        };
         assert_eq!(
-            R::parse("load /a b/c.wav"),
-            Ok(R::Load(PathBuf::from("/a b/c.wav")))
+            R::parse(&format!("load {abs}")),
+            Ok(R::Load(PathBuf::from(abs)))
         );
+        assert!(R::parse("load a/c.wav").is_err());
         assert_eq!(R::parse("toggle"), Ok(R::On(None)));
         assert_eq!(R::parse("off"), Ok(R::On(Some(false))));
         assert_eq!(R::parse("match on"), Ok(R::Match(true)));

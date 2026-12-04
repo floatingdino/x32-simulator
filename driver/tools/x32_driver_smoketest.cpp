@@ -23,6 +23,7 @@
 #include <mach/mach_time.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -211,7 +212,7 @@ struct FakeDaemon
     }
 };
 
-std::string WriteConfig(uint32_t delay)
+std::string WriteConfig(uint32_t delay, bool alwaysVisible)
 {
     char path[] = "/tmp/x32sim_smoke_cfg_XXXXXX";
     int fd = mkstemp(path);
@@ -220,10 +221,60 @@ std::string WriteConfig(uint32_t delay)
                       "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
                       "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
                       "<plist version=\"1.0\"><dict><key>InputDelayFrames</key><integer>" +
-                      std::to_string(delay) + "</integer></dict></plist>\n";
+                      std::to_string(delay) + "</integer><key>AlwaysVisible</key><" +
+                      (alwaysVisible ? "true" : "false") + "/></dict></plist>\n";
     const bool ok = write(fd, xml.data(), xml.size()) == (ssize_t)xml.size();
     close(fd);
     return ok ? path : "";
+}
+
+// Default configuration: the device exists only while a daemon heartbeat is
+// fresh, and survives a short daemon outage (the driver's hide grace period).
+int RunVisibility(const char* shmName)
+{
+    using clock = std::chrono::steady_clock;
+    const auto count = [] {
+        return GetVec<AudioObjectID>(kAudioObjectPlugInObject, kAudioPlugInPropertyDeviceList)
+            .size();
+    };
+    // Heartbeat (or not) for `d`, returning early once the device count is `until`.
+    x32_shm_header* hdr = nullptr;
+    const auto run = [&](std::chrono::milliseconds d, bool beat, size_t until) {
+        const auto end = clock::now() + d;
+        while (clock::now() < end) {
+            if (beat) {
+                X32_STORE_REL(&hdr->daemon_pid, (uint64_t)getpid());
+                X32_STORE_REL(&hdr->daemon_heartbeat, mach_absolute_time());
+            }
+            if (count() == until) return true;
+            usleep(5000);
+        }
+        return count() == until;
+    };
+
+    Check(count() == 0, "no daemon: device hidden");
+    int fd = shm_open(shmName, O_RDWR, 0);
+    Check(fd >= 0, "driver created POSIX shm segment");
+    if (fd < 0) return 1;
+    hdr = static_cast<x32_shm_header*>(
+        mmap(nullptr, X32_SHM_TOTAL_BYTES, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0));
+    close(fd);
+    if (hdr == MAP_FAILED) return 1;
+
+    usleep(600000);
+    Check(count() == 0, "still hidden after two polls without a daemon");
+    Check(run(std::chrono::milliseconds(2000), true, 1), "daemon alive: device published");
+    const auto devices =
+        GetVec<AudioObjectID>(kAudioObjectPlugInObject, kAudioPlugInPropertyDeviceList);
+    Check(!devices.empty() && GetStr(devices[0], kAudioObjectPropertyName) == "X32 Simulator",
+        "published device is 'X32 Simulator'");
+
+    // A short outage (daemon restart) keeps the device; a long one withdraws it.
+    Check(!run(std::chrono::milliseconds(1500), false, 0), "1.5 s daemon outage: device kept");
+    Check(run(std::chrono::milliseconds(1000), true, 1), "daemon back: device still there");
+    Check(run(std::chrono::milliseconds(6000), false, 0), "daemon gone: device withdrawn");
+    Check(run(std::chrono::milliseconds(2000), true, 1), "daemon restarted: device published again");
+    return g_fail ? 1 : 0;
 }
 
 } // namespace
@@ -231,21 +282,27 @@ std::string WriteConfig(uint32_t delay)
 int main(int argc, char** argv)
 {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: x32_driver_smoketest X32Simulator.driver [--delay N]\n");
+        std::fprintf(stderr,
+            "usage: x32_driver_smoketest X32Simulator.driver [--delay N] [--visibility]\n");
         return 2;
     }
     uint32_t wantDelay = X32_SHM_DEFAULT_INPUT_DELAY_FRAMES;
-    std::string cfgPath;
+    bool visibility = false;
     for (int i = 2; i < argc; i++) {
         if (std::string(argv[i]) == "--delay" && i + 1 < argc) {
             wantDelay = (uint32_t)std::strtoul(argv[++i], nullptr, 10);
-            cfgPath = WriteConfig(wantDelay);
-            Check(!cfgPath.empty(), "write config plist (InputDelayFrames " +
-                                        std::to_string(wantDelay) + ")");
+        } else if (std::string(argv[i]) == "--visibility") {
+            visibility = true;
         }
     }
     // Never pick up the developer's real /Library/Preferences/Audio config.
-    setenv("X32SIM_CONFIG", cfgPath.empty() ? "/nonexistent/x32sim.plist" : cfgPath.c_str(), 1);
+    // The device/IO checks run without a daemon, so they need AlwaysVisible;
+    // --visibility checks the default (device only while a daemon is alive).
+    const std::string cfgPath = WriteConfig(wantDelay, !visibility);
+    Check(!cfgPath.empty(), "write config plist (InputDelayFrames " + std::to_string(wantDelay) +
+                                ", AlwaysVisible " + (visibility ? "false" : "true") + ")");
+    if (cfgPath.empty()) return 1;
+    setenv("X32SIM_CONFIG", cfgPath.c_str(), 1);
 
     char shmName[32];
     std::snprintf(shmName, sizeof shmName, "/x32sim.smoke.%d", (int)getpid());
@@ -268,7 +325,14 @@ int main(int argc, char** argv)
 
     Check((*g_drv)->Initialize(g_drv, &g_host) == noErr, "Initialize");
     RunPendingChanges();
-    if (!cfgPath.empty()) unlink(cfgPath.c_str()); // read once at load
+    unlink(cfgPath.c_str()); // read once at load
+
+    if (visibility) {
+        const int rc = RunVisibility(shmName);
+        shm_unlink(shmName);
+        std::printf("%s (%d failures)\n", g_fail ? "FAILED" : "ALL PASSED", g_fail);
+        return rc;
+    }
 
     auto devices = GetVec<AudioObjectID>(kAudioObjectPlugInObject, kAudioPlugInPropertyDeviceList);
     Check(devices.size() == 1, "one device");

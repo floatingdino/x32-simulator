@@ -453,9 +453,9 @@ mod tests {
         assert!(r.db(1) < -20.0);
         r.all(param::ENABLE, 0.0); // X off
         r.run(2, amps(&[(0, 0.3), (1, 0.01)]), LIVE);
-        for k in 0..CHANNELS {
-            assert_eq!(r.am[k].gain(), 1.0);
-            assert_eq!(r.am[k].gain_reduction_db(), 0.0);
+        for item in r.am.iter().take(CHANNELS) {
+            assert_eq!((*item).gain(), 1.0);
+            assert_eq!((*item).gain_reduction_db(), 0.0);
         }
         // unity passes the samples bit-exactly; Y enable does not affect X
         r.all(param::ENABLE + 1, 0.0);

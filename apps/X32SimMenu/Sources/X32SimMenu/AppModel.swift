@@ -461,6 +461,63 @@ final class AppModel {
         }
     }
 
+    // MARK: uninstall
+
+    /// Confirm, stop the daemon, remove the driver (administrator prompt), the installed tools
+    /// and the app, then quit. Scenes and settings in the state folder are kept.
+    func uninstall() {
+        let plan = Uninstaller.plan(
+            bundleURL: Bundle.main.bundleURL,
+            repoRoot: Bundle.main.object(forInfoDictionaryKey: DaemonPaths.repoRootKey) as? String)
+        guard !plan.isEmpty else {
+            report("Nothing to uninstall: the audio driver is not installed and this is a development build.")
+            return
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Uninstall X32 Simulator?"
+        alert.informativeText = "This removes:\n"
+            + plan.summary.map { "• \($0)" }.joined(separator: "\n")
+            + (plan.driver == nil ? "" : "\n\nQuit your DAW and other audio apps first.")
+            + "\n\nScenes and settings in \(paths.stateDir.path(percentEncoded: false)) are kept."
+        alert.addButton(withTitle: "Uninstall")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        busy = true
+        report("Uninstalling…")
+        let client = client
+        Task {
+            defer { busy = false }
+            if isRunning {
+                _ = try? await client.request("quit")
+                for _ in 0..<50 where isRunning {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    refresh()
+                }
+                child?.terminate()
+            }
+            do {
+                if let driver = plan.driver {
+                    try await Uninstaller.removeDriver(driver)
+                }
+                try Uninstaller.removeUserFiles(plan)
+            } catch is UninstallCancelled {
+                report("Uninstall cancelled; nothing was removed (x32-sim was stopped if it was running).")
+                return
+            } catch {
+                report("Uninstall failed: \(error)", error: true)
+                return
+            }
+            if plan.app != nil {
+                NSApp.terminate(nil)
+            } else {
+                report("Audio driver removed.")
+            }
+        }
+    }
+
     // MARK: misc
 
     func openLog() {

@@ -86,8 +86,13 @@ pub struct StartRequest {
     pub path: Option<PathBuf>,
 }
 
+/// Whether `tok` starts the path argument: `/...`, `~...`, `./...`, or a Windows drive
+/// (`C:\...`, `C:/...`) or UNC (`\\host\...`) path. No tap name looks like any of these.
 fn is_path(tok: &str) -> bool {
-    tok.starts_with('/') || tok.starts_with('~') || tok.starts_with('.')
+    let b = tok.as_bytes();
+    let drive =
+        b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/');
+    tok.starts_with(['/', '~', '.']) || tok.starts_with("\\\\") || drive
 }
 
 fn expand_home(p: &str) -> PathBuf {

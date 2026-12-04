@@ -139,10 +139,10 @@ fn rivers_recall_state_within_two_blocks() {
     let mut on_sends = 0;
     for i in 0..INPUT_STRIPS {
         let pre = strip_prefix(StripRef::input(i));
-        for bus in 0..BUSES {
+        for (bus, item) in t.buses.iter().enumerate().take(BUSES) {
             let want = r.send(&pre, "bus", bus);
             for (tp, &w) in want.iter().enumerate() {
-                let got = send(t.buses[bus], Topology::bus_send(i, tp as u32));
+                let got = send(*item, Topology::bus_send(i, tp as u32));
                 assert!(
                     (got - w).abs() <= 1e-6 * w.max(1.0),
                     "{pre} -> bus {bus} tap {tp}"

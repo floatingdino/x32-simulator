@@ -97,14 +97,9 @@ fn rivers_channel_sources_table() {
             continue;
         }
         let t = c.topology().clone();
-        for k in 0..32 {
+        for (k, item) in t.inputs.iter().enumerate().take(32) {
             let want = if k == 23 { 28.0 } else { k as f32 + 1.0 };
-            assert_eq!(
-                c.port(Port::node(t.inputs[k], tap::IN))[0],
-                want,
-                "ch{}",
-                k + 1
-            );
+            assert_eq!(c.port(Port::node(*item, tap::IN))[0], want, "ch{}", k + 1);
         }
     }
     // REC: channels hear AES50-B (silence unless a test signal is injected).
@@ -431,14 +426,9 @@ fn rivers_virtual_soundcheck() {
     c.input_mut(Phys::Aes50B(27)).fill(0.25); // the (silent) stage box is no longer heard
     c.cycle(|ch, b| b.fill(ch as f32 + 1.0), |_, _| {});
     let t = c.topology().clone();
-    for k in 0..32 {
+    for (k, item) in t.inputs.iter().enumerate().take(32) {
         let want = if k == 23 { 28.0 } else { k as f32 + 1.0 };
-        assert_eq!(
-            c.port(Port::node(t.inputs[k], tap::IN))[0],
-            want,
-            "ch{}",
-            k + 1
-        );
+        assert_eq!(c.port(Port::node(*item, tap::IN))[0], want, "ch{}", k + 1);
     }
     // off again: back to the scene's REC routing (stage box)
     rc.set_soundcheck(false);

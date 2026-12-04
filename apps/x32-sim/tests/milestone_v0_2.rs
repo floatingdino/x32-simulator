@@ -156,13 +156,12 @@ fn daemon_driver_mode_unity_passthrough_bit_exact() {
     let mut cycle = || -> Rec {
         let now = k * BUF as i64;
         let u0 = underruns(&drv);
+        // the driver crossfades from and to its loopback: only a block read with the daemon's
+        // weight at 1 before and after is the daemon's alone (`loopback_active` clears as soon
+        // as the fade back starts)
+        let pure = drv.daemon_weight() >= 1.0;
         let block = hal_cycle(&drv, now, &mut io);
-        let loopback = drv
-            .segment()
-            .header()
-            .loopback_active
-            .load(std::sync::atomic::Ordering::Relaxed)
-            != 0;
+        let loopback = !pure || drv.daemon_weight() < 1.0;
         let underrun = underruns(&drv) != u0;
         let overruns = drv
             .segment()
@@ -213,6 +212,12 @@ fn daemon_driver_mode_unity_passthrough_bit_exact() {
             // the audio around the skip is legitimately broken, start the window again
             resyncs += 1;
             (checked, bad, first_bad, served, probe) = (0, 0, None, 0, None);
+            continue;
+        }
+        if loopback && !perf_mode() {
+            // the daemon stalled (loaded machine): while the driver fades to its loopback the
+            // frames the daemon never delivered are its last sample held, so a fading block is
+            // not bit-exact; the strict perf suite still checks every block
             continue;
         }
         let mut hole = false;

@@ -96,3 +96,6 @@ add_test(NAME driver_smoketest
 # Same with a configured (non-default) input delay read from a config plist.
 add_test(NAME driver_smoketest_delay
   COMMAND x32_driver_smoketest $<TARGET_BUNDLE_DIR:${DRIVER_NAME}> --delay 96)
+# Default visibility: the device exists only while a daemon heartbeat is fresh.
+add_test(NAME driver_smoketest_visibility
+  COMMAND x32_driver_smoketest $<TARGET_BUNDLE_DIR:${DRIVER_NAME}> --visibility)

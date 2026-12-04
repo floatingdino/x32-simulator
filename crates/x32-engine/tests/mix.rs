@@ -167,24 +167,24 @@ fn rivers_composer_matches_reference_and_routing_mutes() {
                 close(get(t.mc, param::SEND + mc), mono, &format!("{ctx} M/C"));
             }
             if i < INPUT_STRIPS {
-                for b in 0..BUSES {
+                for (b, item) in t.buses.iter().enumerate().take(BUSES) {
                     let want = r.send(&pre, "bus", b);
                     for (tp, &w) in want.iter().enumerate() {
-                        let got = get(t.buses[b], param::SEND + Topology::bus_send(i, tp as u32));
+                        let got = get(*item, param::SEND + Topology::bus_send(i, tp as u32));
                         close(got, w, &format!("{ctx} -> bus {} tap {tp}", b + 1));
                         audible_sends += (got > 0.0) as usize;
                     }
                 }
             }
             if matches!(s, StripRef::Bus(_) | StripRef::Mc) {
-                for m in 0..MATRICES {
+                for (m, item) in t.matrices.iter().enumerate().take(MATRICES) {
                     let want = r.send(&pre, "mtx", m);
                     for (tp, &w) in want.iter().enumerate().take(5) {
                         let input = match s {
                             StripRef::Bus(b) => Topology::mtx_send_bus(b as usize, tp as u32),
                             _ => Topology::mtx_send_mc(tp as u32),
                         };
-                        let got = get(t.matrices[m], param::SEND + input);
+                        let got = get(*item, param::SEND + input);
                         close(got, w, &format!("{ctx} -> mtx {} tap {tp}", m + 1));
                     }
                 }
@@ -273,7 +273,7 @@ fn rivers_send_layout_bus_sums() {
         );
     }
     let mut nonzero = 0;
-    for b in 0..BUSES {
+    for (b, item) in t.buses.iter().enumerate().take(BUSES) {
         let mut want = 0.0;
         for i in 0..INPUT_STRIPS {
             let pre = strip_prefix(StripRef::input(i));
@@ -284,7 +284,7 @@ fn rivers_send_layout_bus_sums() {
                 }
             }
         }
-        let got = level(&c, Port::node(t.buses[b], tap::IN));
+        let got = level(&c, Port::node(*item, tap::IN));
         close(got, want, &format!("bus {}", b + 1));
         nonzero += (got.abs() > 1e-4) as usize;
     }
@@ -306,10 +306,10 @@ fn rivers_send_layout_bus_sums() {
     // matrices: bus, main LR and M/C taps (mtxlink 1-2, 5-6 in Rivers)
     for m in 0..MATRICES {
         let mut want = 0.0;
-        for b in 0..BUSES {
+        for (b, item) in t.buses.iter().enumerate().take(BUSES) {
             let g = r.send(&strip_prefix(StripRef::Bus(b as u8)), "mtx", m);
             for (tp, &gain) in g.iter().enumerate().take(5) {
-                want += gain * level(&c, Port::node(t.buses[b], tp as u32));
+                want += gain * level(&c, Port::node(*item, tp as u32));
             }
         }
         let g = r.send("/main/m", "mtx", m);

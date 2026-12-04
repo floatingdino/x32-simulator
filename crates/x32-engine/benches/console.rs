@@ -79,9 +79,9 @@ fn console(loaded: bool, workers: usize, rt_workers: bool) -> Console {
             param::SEND + Topology::mc_send_bus(b),
             0.1,
         );
-        for m in 0..MATRICES {
+        for item in t.matrices.iter().take(MATRICES) {
             let _ = tx.set(
-                t.matrices[m],
+                *item,
                 block::MIX,
                 param::SEND + Topology::mtx_send_bus(b, x32_engine::strip::tap::POST),
                 0.1,

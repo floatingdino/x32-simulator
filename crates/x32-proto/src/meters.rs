@@ -268,8 +268,8 @@ pub fn encode(f: &MeterFrame, meter: usize, args: [i32; 2], out: &mut [u8]) {
         }
         16 => {
             let g = |x: f32| (x.clamp(0.0, 1.0) * 32767.0).round() as i32;
-            for k in 0..32 {
-                w.i16(g(f.gate_gain[k]));
+            for item in f.gate_gain.iter().take(32) {
+                w.i16(g(*item));
             }
             for k in (0..32).chain(strip::BUS..STRIPS) {
                 w.i16(g(f.dyn_gain[k]));
@@ -491,8 +491,8 @@ impl BankMeters {
             f.outputs[k] = o(out::LOCAL + k);
             f.p16[k] = o(out::P16 + k);
         }
-        for k in 0..6 {
-            f.aux_out[k] = o(out::AUX + k);
+        for (k, item) in f.aux_out.iter_mut().enumerate().take(6) {
+            (*item) = o(out::AUX + k);
         }
         f.aes = [o(out::AES), o(out::AES + 1)];
         f.monitor_out = [o(out::MON), o(out::MON + 1)];

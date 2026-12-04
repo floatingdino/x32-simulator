@@ -28,6 +28,10 @@ bool ReadFile(const char* path, std::vector<uint8_t>& out)
 // Integer value (CFNumber, or a CFString holding a decimal number).
 bool ToInt(CFTypeRef v, long long& out)
 {
+    if (CFGetTypeID(v) == CFBooleanGetTypeID()) {
+        out = CFBooleanGetValue(static_cast<CFBooleanRef>(v)) ? 1 : 0;
+        return true;
+    }
     if (CFGetTypeID(v) == CFNumberGetTypeID()) {
         return CFNumberGetValue(static_cast<CFNumberRef>(v), kCFNumberLongLongType, &out);
     }
@@ -81,6 +85,17 @@ DriverConfig LoadDriverConfig(uint32_t defaultInputDelay, uint32_t maxInputDelay
                           std::to_string(maxInputDelay);
         } else {
             cfg.inputDelayFrames = static_cast<uint32_t>(n);
+        }
+    }
+    if (CFTypeRef v = CFDictionaryGetValue(dict, CFSTR("AlwaysVisible"))) {
+        long long n = 0;
+        if (ToInt(v, n)) {
+            cfg.alwaysVisible = n != 0;
+        } else {
+            if (!cfg.warning.empty()) {
+                cfg.warning += "; ";
+            }
+            cfg.warning += "AlwaysVisible: not a boolean, using default";
         }
     }
     CFRelease(plist);
