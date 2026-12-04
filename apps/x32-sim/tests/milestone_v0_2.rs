@@ -214,6 +214,12 @@ fn daemon_driver_mode_unity_passthrough_bit_exact() {
             (checked, bad, first_bad, served, probe) = (0, 0, None, 0, None);
             continue;
         }
+        if loopback && !perf_mode() {
+            // the daemon stalled (loaded machine): while the driver fades to its loopback the
+            // frames the daemon never delivered are its last sample held, so a fading block is
+            // not bit-exact; the strict perf suite still checks every block
+            continue;
+        }
         let mut hole = false;
         for f in 0..BUF {
             if underrun && silent(&block, f) {
