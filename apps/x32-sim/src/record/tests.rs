@@ -371,3 +371,14 @@ fn usb_recorder_follows_the_panel() {
     drop(audio.join().unwrap());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn start_request_takes_windows_paths() {
+    for p in [r"C:\Users\x\rec", "c:/rec/x.wav", r"\\host\share\rec"] {
+        let req = StartRequest::parse(&format!("ch/1@in f32 {p}")).unwrap();
+        assert_eq!(req.path.as_deref(), Some(std::path::Path::new(p)), "{p}");
+        assert_eq!(req.taps.len(), 1);
+    }
+    // a tap is never taken for a path
+    assert_eq!(StartRequest::parse("mainlr ch/01-02").unwrap().path, None);
+}
