@@ -11,7 +11,8 @@
 //! - Changes are coalesced per parameter (a burst of fader moves sends the latest value once per
 //!   tick) and pushed as `<param path> ,<i|f|s> <value>`.
 //! - Get of a node address answers all its fields in one message (`/ch/01/eq/1 ,ifff`, as
-//!   Maillot's emulator). Unknown get/set addresses are ignored, like the console.
+//!   Maillot's emulator). Unknown get/set addresses are ignored, like the console, except gets of
+//!   the USB stick listing (`/-usb/dir/...`, `/-usb/path|title`), answered as an empty listing.
 //! - `/node` of an unknown path answers `node ,s "/<path>\n"` so a Mixer -> PC sync never stalls
 //!   (5.3).
 //! - `/subscribe` streams the value every `50 ms x tf`; `/renew` matches a subscription by name
@@ -496,7 +497,7 @@ impl Service {
                 ));
             }
             path if a.is_empty() => {
-                if let Some(m) = self.value_message(path) {
+                if let Some(m) = self.value_message(path).or_else(|| usb_listing(path)) {
                     reply(m);
                 }
             }
@@ -924,6 +925,25 @@ fn s(v: impl Into<String>) -> Arg {
     Arg::Str(v.into())
 }
 
+/// Get of a USB stick listing leaf the model does not hold: an empty listing (`/-usb/dir/NNN/name`,
+/// `/-usb/path`, `/-usb/title` -> `""`, `/-usb/dir/dirpos|maxpos` -> 0). Remote apps that sync the
+/// listing (Mixing Station) wait for these replies, so silence fails their sync.
+fn usb_listing(path: &str) -> Option<Message> {
+    let rest = path.strip_prefix("/-usb/")?;
+    let arg = match rest {
+        "path" | "title" => Arg::Str(String::new()),
+        "dir/dirpos" | "dir/maxpos" => Arg::Int(0),
+        _ => {
+            let n = rest.strip_prefix("dir/")?.strip_suffix("/name")?;
+            if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            Arg::Str(String::new())
+        }
+    };
+    Some(Message::new(path, vec![arg]))
+}
+
 fn ints_of(a: &[Arg]) -> Vec<i32> {
     a.iter()
         .filter_map(|x| match x {
@@ -1032,6 +1052,32 @@ mod tests {
             .starts_with("/ch/01/mix/fader "));
         assert_eq!(svc.node_text("no/such/node"), "/no/such/node\n");
         assert!(svc.node_text("-prefs").ends_with('\n'));
+    }
+
+    #[test]
+    fn usb_directory_gets_are_answered() {
+        // Mixing Station's sync waits for /-usb/dir/NNN/name and fails without a reply; the
+        // simulator has no USB stick listing, so it answers an empty one.
+        let svc = svc();
+        let t = Instant::now();
+        let get = |p: &str| req(&svc, 1, Message::new(p, vec![]), t);
+        for p in [
+            "/-usb/dir/046/name",
+            "/-usb/dir/111/name",
+            "/-usb/path",
+            "/-usb/title",
+        ] {
+            assert_eq!(
+                get(p),
+                [Message::new(p, vec![Arg::Str(String::new())])],
+                "{p}"
+            );
+        }
+        for p in ["/-usb/dir/dirpos", "/-usb/dir/maxpos"] {
+            assert_eq!(get(p), [Message::new(p, vec![Arg::Int(0)])], "{p}");
+        }
+        // other unknown gets stay unanswered, like the console
+        assert!(get("/no/such/param").is_empty());
     }
 
     #[test]
