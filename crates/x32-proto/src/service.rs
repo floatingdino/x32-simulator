@@ -12,7 +12,8 @@
 //!   tick) and pushed as `<param path> ,<i|f|s> <value>`.
 //! - Get of a node address answers all its fields in one message (`/ch/01/eq/1 ,ifff`, as
 //!   Maillot's emulator). Unknown get/set addresses are ignored, like the console, except gets of
-//!   the USB stick listing (`/-usb/dir/...`, `/-usb/path|title`), answered as an empty listing.
+//!   the USB stick listing (`/-usb/dir/...`, `/-usb/path|title`), answered as an empty listing,
+//!   and `/-ha/NN/index` (headamp of input NN from the routing).
 //! - `/node` of an unknown path answers `node ,s "/<path>\n"` so a Mixer -> PC sync never stalls
 //!   (5.3).
 //! - `/subscribe` streams the value every `50 ms x tf`; `/renew` matches a subscription by name
@@ -497,7 +498,11 @@ impl Service {
                 ));
             }
             path if a.is_empty() => {
-                if let Some(m) = self.value_message(path).or_else(|| usb_listing(path)) {
+                let m = self.value_message(path);
+                if let Some(m) = m
+                    .or_else(|| usb_listing(path))
+                    .or_else(|| self.headamp_index(path))
+                {
                     reply(m);
                 }
             }
@@ -514,6 +519,23 @@ impl Service {
             c.xremote_until = Some(now + self.cfg.lifetime);
             self.feed.active.store(true, Relaxed);
         }
+    }
+
+    /// Reply to `/-ha/NN/index`: the headamp feeding input NN (00-31 routed inputs, 32-39 aux
+    /// ins), -1 for none.
+    fn headamp_index(&self, path: &str) -> Option<Message> {
+        let n: usize = path
+            .strip_prefix("/-ha/")?
+            .strip_suffix("/index")?
+            .parse()
+            .ok()?;
+        let v = match n {
+            0..=31 => x32_model::input_headamp(&self.store, n + 1).map_or(-1, i32::from),
+            // ponytail: aux ins report no headamp; aux routed from AES50 would have one
+            32..=39 => -1,
+            _ => return None,
+        };
+        Some(Message::new(path, vec![Arg::Int(v)]))
     }
 
     /// Text of a `/node` reply: `/<path> <values>\n` (5.3).
@@ -1078,6 +1100,41 @@ mod tests {
         }
         // other unknown gets stay unanswered, like the console
         assert!(get("/no/such/param").is_empty());
+    }
+
+    #[test]
+    fn headamp_index_follows_input_routing() {
+        // Mixing Station's sync reads /-ha/00..39/index (headamp feeding input NN, -1: none).
+        let svc = svc();
+        let t = Instant::now();
+        let get = |p: &str| req(&svc, 1, Message::new(p, vec![]), t);
+        let ha = |n: i32| Message::new(format!("/-ha/{n:02}/index"), vec![Arg::Int(n)]);
+        // console default routing: inputs 1-32 from the local headamps 0-31
+        svc.store
+            .apply_line(
+                "/config/routing/IN AN1-8 AN9-16 AN17-24 AN25-32 AUX1-4",
+                ORIGIN_LOCAL,
+            )
+            .unwrap();
+        assert_eq!(get("/-ha/00/index"), [ha(0)]);
+        assert_eq!(get("/-ha/21/index"), [ha(21)]);
+        // inputs 17-24 from AES50-A 1-8: headamps 32-39
+        svc.store
+            .apply_line(
+                "/config/routing/IN AN1-8 AN9-16 A1-8 AN25-32 AUX1-4",
+                ORIGIN_LOCAL,
+            )
+            .unwrap();
+        assert_eq!(
+            get("/-ha/16/index"),
+            [Message::new("/-ha/16/index", vec![Arg::Int(32)])]
+        );
+        // aux inputs (32-39) have no headamp
+        assert_eq!(
+            get("/-ha/35/index"),
+            [Message::new("/-ha/35/index", vec![Arg::Int(-1)])]
+        );
+        assert!(get("/-ha/40/index").is_empty());
     }
 
     #[test]
