@@ -214,6 +214,50 @@ pub fn headamp_of(store: &ParamStore, strip: &str) -> Option<String> {
         .then(|| format!("/headamp/{:03}", src - 1))
 }
 
+/// `/headamp/NNN` index (0-127: local, AES50-A, AES50-B) of routed input `k` (1..=32) under the
+/// store's input routing (`/config/routing`, user in patch); `None` for card inputs or no source.
+pub fn input_headamp(st: &ParamStore, k: usize) -> Option<u16> {
+    let s = st.schema();
+    let raw = |path: &str| s.lookup_param(path).map(|p| st.get_raw(p));
+    let block = ["1-8", "9-16", "17-24", "25-32"].get((k - 1) / 8)?;
+    let set = if raw("/config/routing/routswitch")? == 1 {
+        "PLAY"
+    } else {
+        "IN"
+    };
+    let p = s.lookup_param(&format!("/config/routing/{set}/{block}"))?;
+    let token = st
+        .def(p)
+        .enum_values()
+        .get(st.get_raw(p) as usize)?
+        .to_string();
+    let off = ((k - 1) % 8) as u16;
+    let start = |rest: &str| -> Option<u16> { rest.split('-').next()?.parse::<u16>().ok() };
+    if let Some(r) = token.strip_prefix("AN") {
+        return Some(start(r)? - 1 + off);
+    }
+    if let Some(r) = token.strip_prefix("UIN") {
+        let u = start(r)? + off;
+        let v = raw(&format!("/config/userrout/in/{u:02}"))?;
+        return match v {
+            1..=32 => Some(v as u16 - 1),
+            33..=80 => Some(32 + (v - 33) as u16),
+            81..=128 => Some(80 + (v - 81) as u16),
+            _ => None,
+        };
+    }
+    if token.starts_with("CARD") {
+        return None;
+    }
+    if let Some(r) = token.strip_prefix('A') {
+        return Some(32 + start(r)? - 1 + off);
+    }
+    if let Some(r) = token.strip_prefix('B') {
+        return Some(80 + start(r)? - 1 + off);
+    }
+    None
+}
+
 /// A preset: header (`None` for the headerless FX-window `.efx`) and body layout.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Preset {

@@ -36,7 +36,8 @@ pub use files::{
 };
 pub use line::{unquote, Tokens};
 pub use preset::{
-    load_preset, new_preset, save_preset, ChannelScope, LibraryHeader, Preset, PresetTarget,
+    input_headamp, load_preset, new_preset, save_preset, ChannelScope, LibraryHeader, Preset,
+    PresetTarget,
 };
 pub use scene::{
     load_scene, load_scene_with_safes, load_snippet, power_on, reset_to_power_on, save_scene,

@@ -34,50 +34,6 @@ pub struct Ctx<'a> {
     headamps: HashMap<u16, String>,
 }
 
-/// `/headamp/NNN` index of routed input `k` (1..=32) under the store's input routing.
-pub fn input_headamp(l: &Loaded, k: usize) -> Option<u16> {
-    let st = &l.store;
-    let s = st.schema();
-    let raw = |path: &str| s.lookup_param(path).map(|p| st.get_raw(p));
-    let block = ["1-8", "9-16", "17-24", "25-32"].get((k - 1) / 8)?;
-    let set = if raw("/config/routing/routswitch")? == 1 {
-        "PLAY"
-    } else {
-        "IN"
-    };
-    let p = s.lookup_param(&format!("/config/routing/{set}/{block}"))?;
-    let token = st
-        .def(p)
-        .enum_values()
-        .get(st.get_raw(p) as usize)?
-        .to_string();
-    let off = ((k - 1) % 8) as u16;
-    let start = |rest: &str| -> Option<u16> { rest.split('-').next()?.parse::<u16>().ok() };
-    if let Some(r) = token.strip_prefix("AN") {
-        return Some(start(r)? - 1 + off);
-    }
-    if let Some(r) = token.strip_prefix("UIN") {
-        let u = start(r)? + off;
-        let v = raw(&format!("/config/userrout/in/{u:02}"))?;
-        return match v {
-            1..=32 => Some(v as u16 - 1),
-            33..=80 => Some(32 + (v - 33) as u16),
-            81..=128 => Some(80 + (v - 81) as u16),
-            _ => None,
-        };
-    }
-    if token.starts_with("CARD") {
-        return None;
-    }
-    if let Some(r) = token.strip_prefix('A') {
-        return Some(32 + start(r)? - 1 + off);
-    }
-    if let Some(r) = token.strip_prefix('B') {
-        return Some(80 + start(r)? - 1 + off);
-    }
-    None
-}
-
 /// `Local 01`, `AES50-A 05`, `AES50-B 10` for a headamp index.
 pub fn headamp_name(i: u16) -> String {
     match i {
@@ -247,7 +203,7 @@ impl<'a> Ctx<'a> {
                         .lookup_param(&format!("/{cat}/{i:02}/config/source"))
                         .map(|p| l.store.get_raw(p));
                     if let Some(k @ 1..=32) = src {
-                        if let Some(h) = input_headamp(l, k as usize) {
+                        if let Some(h) = x32_model::input_headamp(&l.store, k as usize) {
                             headamps.entry(h).or_insert(format!("{cat}/{i:02}"));
                         }
                     }
