@@ -13,7 +13,8 @@
 //! - Get of a node address answers all its fields in one message (`/ch/01/eq/1 ,ifff`, as
 //!   Maillot's emulator). Unknown get/set addresses are ignored, like the console, except gets of
 //!   the USB stick listing (`/-usb/dir/...`, `/-usb/path|title`), answered as an empty listing,
-//!   and `/-ha/NN/index` (headamp of input NN from the routing).
+//!   and `/-ha/NN/index` (headamp of input NN from the routing). Other unanswered gets
+//!   are logged to stderr once per path.
 //! - `/node` of an unknown path answers `node ,s "/<path>\n"` so a Mixer -> PC sync never stalls
 //!   (5.3).
 //! - `/subscribe` streams the value every `50 ms x tf`; `/renew` matches a subscription by name
@@ -237,6 +238,8 @@ struct State {
     clients: HashMap<SocketAddr, Client>,
     next_origin: Origin,
     subs: Vec<Sub>,
+    /// Get paths already logged as unanswered.
+    unanswered: std::collections::HashSet<String>,
 }
 
 impl State {
@@ -504,6 +507,8 @@ impl Service {
                     .or_else(|| self.headamp_index(path))
                 {
                     reply(m);
+                } else {
+                    self.note_unanswered(path);
                 }
             }
             path => self.set(path, a, origin),
@@ -536,6 +541,15 @@ impl Service {
             _ => return None,
         };
         Some(Message::new(path, vec![Arg::Int(v)]))
+    }
+
+    /// Log a get nobody answers, once per path (a remote app's sync may wait for it; the daemon's
+    /// stderr is its log). Bounded like the client table.
+    fn note_unanswered(&self, path: &str) {
+        let mut st = self.lock();
+        if st.unanswered.len() < MAX_CLIENTS && st.unanswered.insert(path.to_string()) {
+            eprintln!("osc: no reply for get {path}");
+        }
     }
 
     /// Text of a `/node` reply: `/<path> <values>\n` (5.3).
